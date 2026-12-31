@@ -1,0 +1,21 @@
+# A stand-in for actions/checkout, for the CI harness. It fetches nothing: it copies the stand-in
+# repository from the folder GITHUB_SERVER_URL names, as a file: URL. Like
+# checkout from v6, by default it keeps the job token for later steps in a
+# file of its own under RUNNER_TEMP, as its README says, in the form
+# checkout's source gives it: an extraheader holding the token in
+# base64, in git-credentials-<uuid>.config, reached from .git/config by
+# includeIf. The token is a stand-in made at run time.
+name: Stand-in checkout
+description: Copies the stand-in repository into the workspace and keeps a stand-in job token as checkout keeps its token.
+inputs:
+  token:
+    description: The token to keep for later steps.
+    required: false
+    default: ${{ github.token }}
+  persist-credentials:
+    description: Whether to keep the token for later steps.
+    required: false
+    default: 'true'
+runs:
+  using: node20
+  main: main.js

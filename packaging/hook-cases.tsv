@@ -1,0 +1,67 @@
+# How a hook file reads, for both installers and guard coverage: the agent, whether it runs the hook (runs, no or unclear), and the text, | a new line, @ the guard command and ~ a byte that is not UTF-8.
+codex	runs	command = "@ hook codex"
+codex	runs		 command = "@ hook codex"  
+codex	runs	command = "@ hook codex" # Guard
+codex	runs	command = "@ hook codex"# "
+codex	runs	command="@ hook codex"
+codex	runs	"command" = "@ hook codex"
+codex	runs	command = '@ hook codex'
+codex	runs	[[hooks.PreToolUse]]|matcher = "*"|hooks = [{ type = "command", command = "@ hook codex", timeout = 5 }]
+codex	runs	hooks = [|  {command = "@ hook codex"},|]
+codex	runs	# command = "x"|command = "@ hook codex"
+codex	runs	a = "it#s"|command = "@ hook codex"
+codex	no	# command = "@ hook codex"
+codex	no	a = 1 # command = "@ hook codex"
+codex	no	command = "/usr/bin/true" # @ hook codex
+codex	no	command = "@ hook claude"
+codex	no	command = "@ log"|args = "hook codex"
+codex	no	
+codex	unclear	note = "@ hook codex"
+codex	unclear	note = "x, command = '@ hook codex'"
+codex	unclear	command = "@ hook codex --x"
+codex	unclear	command = """@ hook codex"""
+codex	unclear	note = """|command = "@ hook codex"|"""
+codex	unclear	my_command = "@ hook codex"
+codex	unclear	command = "@ hook codex
+claude	runs	{"hooks":[{"type":"command","command":"@ hook claude"}]}
+claude	runs	{"command" :|  "@ hook claude"}
+claude	runs	{"a": "// x", "command": "@ hook claude"}
+claude	runs	{"a": "/* x", "command": "@ hook claude"}
+claude	runs	{"a": "\"", "command": "@ hook claude"}
+claude	no	// "command": "@ hook claude"
+claude	no	{} /* "command": "@ hook claude" */
+claude	no	{"a": 1, /* off:|"command": "@ hook claude"|*/ "b": 2}
+claude	no	{"a": 1} // "command": "@ hook claude"
+claude	no	# "command": "@ hook claude"
+claude	no	/*/ "command": "@ hook claude" */
+claude	no	{"command": "@ hook codex"}
+claude	unclear	/* mine */ {"command": "@ hook claude"}
+claude	unclear	{"command": "@ hook claude"} // mine
+claude	unclear	{"note": "@ hook claude"}
+codex	runs	command = "\"/x/guard\" hook codex"
+codex	runs	a = 'x\'|command = "@ hook codex"
+codex	runs	a = ""|command = "@ hook codex"
+codex	no	a = "x|# command = "@ hook codex"
+codex	unclear	a = "x|command = "@ hook codex"
+codex	unclear	command = "/x/notguard hook codex"
+codex	unclear	"{command" = "@ hook codex"
+codex	unclear	note = """"|command = "@ hook codex"|""""
+claude	runs	{"command": "\"/x/guard\" hook claude"}
+codex	runs	# ~|command = "@ hook codex"
+claude	runs	{"a": "~", "command": "@ hook claude"}
+claude	unclear	{"a": "~", "note": "@ hook claude"}
+claude	runs	{"command": "\/x\/guard hook claude"}
+claude	unclear	{"disableAllHooks": true, "command": "@ hook claude"}
+claude	unclear	{"command": "@ hook claude",|"disableAllHooks" : true}
+claude	runs	{"disableAllHooks": false, "command": "@ hook claude"}
+claude	runs	{"a": "disableAllHooks:true", "command": "@ hook claude"}
+claude	runs	{"a": {"notdisableAllHooks": true}, "command": "@ hook claude"}
+claude	no	{"disableAllHooks": true}
+codex	unclear	[features]|hooks = false|[x]|command = "@ hook codex"
+codex	unclear	[features]|"hooks" = false|[x]|command = "@ hook codex"
+codex	unclear	features.hooks = false|command = "@ hook codex"
+codex	unclear	features = { hooks = false }|command = "@ hook codex"
+codex	unclear	command = "@ hook codex"|[features]|a = 1|hooks = false # mine
+codex	runs	[features]|hooks = true|[x]|command = "@ hook codex"
+codex	runs	[features]|my_hooks = false|[x]|command = "@ hook codex"
+codex	runs	# hooks = false|command = "@ hook codex"

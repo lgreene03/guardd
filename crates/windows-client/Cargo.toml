@@ -1,0 +1,13 @@
+[package]
+name = "windows-client"
+description = "The Windows observer's pure core, over one trait that lists every Windows call it would make and a deterministic fake of it"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+lineage.workspace = true
+policy.workspace = true

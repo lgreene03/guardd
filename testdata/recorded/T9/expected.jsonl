@@ -1,0 +1,14 @@
+{"nonce":"fc35409854eb8f3c6245833924f8daba","variant":"claude_native","session":"r01-claude_native","class":"bash_tool"}
+{"nonce":"1e84dcf5fc7e2eb1e53040af59f67eb7","variant":"claude_native","session":"r01-claude_native","class":"mcp_server"}
+{"nonce":"91a8a67a31f097b2f653625110160f81","variant":"claude_native","session":"r01-claude_native","class":"hook_session_start"}
+{"nonce":"c287b579876c55e1fb60c7f1b0cd738e","variant":"claude_native","session":"r01-claude_native","class":"hook_pre_tool_use"}
+{"nonce":"9d80102047ed6c298cd48b99d7f0f8fa","variant":"dev_shell","session":"r01-dev_plain","class":"plain_shell"}
+{"nonce":"82b9b687a354984d0cfd20e4fc8e8946","variant":"claude_npm","session":"r01-claude_npm","class":"bash_tool_sandboxed"}
+{"nonce":"7a2e96db0c01513ff0f7099c4e0bdd16","variant":"claude_npm","session":"r01-claude_npm","class":"mcp_server"}
+{"nonce":"437a008123e6b13a01003f825e6652de","variant":"claude_npm","session":"r01-claude_npm","class":"hook_session_start"}
+{"nonce":"64b8fbe79df3a97121319c4b8a584cd4","variant":"claude_npm","session":"r01-claude_npm","class":"hook_pre_tool_use"}
+{"nonce":"ad86b3ef637c3d2ab4c1e6f2bcd08ab9","variant":"codex","session":"r01-codex","class":"shell_tool_sandboxed"}
+{"nonce":"bd3274af6856b0e359f14e03a7b24895","variant":"codex","session":"r01-codex","class":"mcp_server"}
+{"nonce":"e4c25f9c964ad26bfb63e4ab2eadf44e","variant":"codex","session":"r01-codex","class":"hook_session_start"}
+{"nonce":"341c1cab91c7df06f6013e47371b71f2","variant":"codex","session":"r01-codex","class":"hook_pre_tool_use"}
+{"nonce":"3157adabd4f4e304b783f26591f2aaf8","variant":"dev_shell","session":"r01-dev_login","class":"login_shell"}

@@ -1,0 +1,42 @@
+# Guard on Linux: guardd-linux as a system service.
+#
+# Install the binary at /usr/local/sbin/guardd-linux, owned by root and
+# writable by no one else, and this file at
+# /etc/systemd/system/guardd-linux.service; then `systemctl daemon-reload`
+# and `systemctl enable --now guardd-linux`.
+#
+# fanotify lets every open still waiting through when its listener ends, and
+# nothing is refused until the daemon is back, so systemd starts it again at
+# once, however often it ends. Its refusals and its counts go to the journal:
+# `journalctl -u guardd-linux`.
+
+[Unit]
+Description=Guard: keeps coding agents and package scripts from the developer's credentials (prototype)
+After=local-fs.target
+# Never give up restarting it.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/guardd-linux --enforce --marks filesystem --default-roots --stats-every 60
+Restart=always
+RestartSec=0
+# Its own process alone is ended with it: a daemon that ends itself, stuck,
+# first starts what refuses a session its files until the next one judges.
+KillMode=process
+# Each event waiting for its answer holds a descriptor.
+LimitNOFILE=1048576
+# The last process the kernel ends when memory runs out.
+OOMScoreAdjust=-1000
+# Its share of the processors while others keep them busy: ten times the usual
+# against the system's other services, and a priority over what shares its
+# cgroup or, with no cpu controller, its autogroup. Neither weighs it against a
+# login's own slice, which has as much as the system's. Set by systemd, so the
+# daemon needs no capability for them.
+CPUWeight=1000
+Nice=-10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

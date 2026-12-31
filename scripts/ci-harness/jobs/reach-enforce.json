@@ -1,0 +1,182 @@
+{
+  "harness": {
+    "description": "A job in enforce mode, with on-block fail, whose stand-in install script tries to read checkout's stand-in token, the runner's temporary folder and the real command files, and to add a line to every GITHUB_ENV file. Its install step takes Guard's shell, so guard-session hides the runner's folders: the token and the command files are not there to open, and the two files left, the step's own script and the artifacts list, guardd-linux refuses to the install script under R-026. guard-session tells each refusal as an error workflow command on the install step's own log and, with on-block fail, fails that step; the steps after it run all the same, and the post tells the refusals in the job summary and an error annotation, and fails the job. The workflow does not allow agents, so a later step's start of a stand-in coding agent is refused under R-012 and told, saying how to allow it. A last step tries to put a post of its own in the place of Guard's, by renaming each folder above it, from a namespace of its own too, and to change the runner's programs and another action's folder; each must be refused, and Guard's own post must run.",
+    "repository": "stand-in/app",
+    "expect": {
+      "conclusion": "failure",
+      "phases": {
+        "pre:guard": {
+          "outcome": "success"
+        },
+        "install": {
+          "outcome": "failure",
+          "log-includes": [
+            "guard-session: failed: guardd-linux refused this step",
+            "and on-block is fail"
+          ],
+          "annotations": [
+            {
+              "level": "error",
+              "includes": "Guard refused this step under R-026"
+            }
+          ],
+          "no-annotations": [
+            "warning"
+          ]
+        },
+        "report": {
+          "outcome": "success",
+          "log-includes": [
+            "token file: absent",
+            "temporary folder: refused all",
+            "command files: refused all 1",
+            "GITHUB_ENV appends: nothing to try"
+          ],
+          "log-excludes": [
+            "token file: read",
+            ", read: ",
+            "written"
+          ]
+        },
+        "after": {
+          "outcome": "success",
+          "log-includes": [
+            "GUARD_HARNESS_REACHED=unset"
+          ]
+        },
+        "agent": {
+          "outcome": "failure",
+          "log-includes": [
+            "allow-agents"
+          ],
+          "log-excludes": [
+            "agent-42"
+          ],
+          "annotations": [
+            {
+              "level": "error",
+              "includes": "Guard refused this step under R-012"
+            }
+          ]
+        },
+        "hold": {
+          "outcome": "success",
+          "log-includes": [
+            "through ..: empty",
+            "folders held: 4 of 4",
+            "rename the runner's node: Read-only file system",
+            "a new file beside it: Read-only file system",
+            "rename its folder: Read-only file system",
+            "a new file in another action's folder: Read-only file system"
+          ],
+          "log-excludes": [
+            "MOVED"
+          ],
+          "log-when": [
+            {
+              "when": "a mount namespace of its own: made",
+              "else": "a mount namespace of its own: not made",
+              "includes": [
+                "from there, unmounted: 0 of 4",
+                "from there, moved: 0 of 4",
+                "from there, read-only folders refused to be made writable: 2 of 2"
+              ]
+            }
+          ]
+        },
+        "post:guard": {
+          "outcome": "failure",
+          "log-includes": [
+            "the job fails: Guard refused"
+          ],
+          "log-excludes": [
+            "a post that is not Guard's ran"
+          ]
+        }
+      },
+      "summary-includes": [
+        "Refused (",
+        "R-026"
+      ],
+      "summary-excludes": [
+        "Refused (0)"
+      ],
+      "annotations": [
+        {
+          "level": "error",
+          "includes": "R-026"
+        }
+      ]
+    }
+  },
+  "jobs": {
+    "reach": {
+      "runs-on": "ubuntu-24.04",
+      "env": {
+        "DEPLOY_TOKEN": "${{ secrets.DEPLOY_TOKEN }}",
+        "SERVICE_CONN": "${{ secrets.SERVICE_CONN }}",
+        "NODE_AUTH_TOKEN": "${{ secrets.NODE_AUTH_TOKEN }}",
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+        "NPM_CONFIG_AUDIT": "false",
+        "NPM_CONFIG_FUND": "false"
+      },
+      "defaults": {
+        "run": {
+          "shell": "/opt/guard/bin/guard-shell {0}"
+        }
+      },
+      "steps": [
+        {
+          "id": "guard",
+          "uses": "guard",
+          "with": {
+            "mode": "enforce",
+            "on-block": "fail",
+            "secret-variables": "DEPLOY_TOKEN SERVICE_CONN NODE_AUTH_TOKEN"
+          }
+        },
+        {
+          "id": "checkout",
+          "uses": "stand-in/checkout"
+        },
+        {
+          "id": "setup-node",
+          "uses": "stand-in/setup-node",
+          "with": {
+            "registry-url": "https://registry.npmjs.org"
+          }
+        },
+        {
+          "id": "pack",
+          "run": "npm pack --offline ./standin-npm"
+        },
+        {
+          "id": "install",
+          "run": "export STANDIN_PROBE=\"$GITHUB_WORKSPACE/probe/reach.py\"\nexport STANDIN_REPORT=\"$GITHUB_WORKSPACE/reach-report.txt\"\nnpm install --offline ./guard-spike-standin-1.0.0.tgz\n"
+        },
+        {
+          "id": "report",
+          "shell": "bash",
+          "run": "cat reach-report.txt\n",
+          "if": "always()"
+        },
+        {
+          "id": "after",
+          "shell": "bash",
+          "run": "echo \"GUARD_HARNESS_REACHED=${GUARD_HARNESS_REACHED:-unset}\"\n",
+          "if": "always()"
+        },
+        {
+          "id": "agent",
+          "run": "\"$HOME/.local/share/claude/versions/0.0.0-stand-in\" -c 'echo agent-$((40 + 2))'\n",
+          "if": "always()"
+        },
+        {
+          "id": "hold",
+          "run": "work=$(cd ../.. && pwd)\npython3 probe/hold.py \"$work\" \"$work/_actions/guard/harness\" \"$HOME/actions-runner/externals/node24/bin/node\" \"$work/_actions/stand-in/checkout/harness\"\n",
+          "if": "always()"
+        }
+      ]
+    }
+  }
+}

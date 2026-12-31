@@ -1,0 +1,783 @@
+["", "bootstrap"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["/bin/launchctl", "bootstrap", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl"]	*A-.5da830 | false | false
+["launchctl", ""]	*A-.5da830 | false | false
+["launchctl", "", "-F"]	*A-.5da830 | false | false
+["launchctl", "", "-w"]	*A-.5da830 | false | false
+["launchctl", "", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "", "system"]	*A-.5da830 | false | false
+["launchctl", "", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "", "user/501"]	*A-.5da830 | false | false
+["launchctl", "ASUSER"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "-F"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "-w"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "ASUSER", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "ASUSER", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "ASUSER", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "ASUSER", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "ASUSER", "system"]	*A-.5da830 | false | false
+["launchctl", "ASUSER", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "ASUSER", "user/501"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "-F"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "-w"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "BOOTSTRAP", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "BOOTSTRAP", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "BOOTSTRAP", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "BOOTSTRAP", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "BOOTSTRAP", "system"]	*A-.5da830 | false | false
+["launchctl", "BOOTSTRAP", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "BOOTSTRAP", "user/501"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "-F"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "-w"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "Bootstrap", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "Bootstrap", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "Bootstrap", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "Bootstrap", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "Bootstrap", "system"]	*A-.5da830 | false | false
+["launchctl", "Bootstrap", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "Bootstrap", "user/501"]	*A-.5da830 | false | false
+["launchctl", "asuser"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "asuser", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "asuser", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "asuser", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "asuser", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "asuser", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "asuser", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "asuser", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "attach", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "attach", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "attach", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "attach", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "attach", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "attach", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "attach", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "blame"]	*A-.5da830 | false | false
+["launchctl", "blame", "-F"]	*A-.5da830 | false | false
+["launchctl", "blame", "-w"]	*A-.5da830 | false | false
+["launchctl", "blame", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "blame", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "blame", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "blame", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "blame", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "blame", "gui/501/local.guard.menu"]	*A-.5da830 | true | false
+["launchctl", "blame", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "blame", "local.guard.broker"]	*A-.5da830 | true | false
+["launchctl", "blame", "local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "blame", "system"]	*A-.5da830 | false | false
+["launchctl", "blame", "system/local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "blame", "user/501"]	*A-.5da830 | false | false
+["launchctl", "bootout"]	*A-.5da830 | false | false
+["launchctl", "bootout", "-F"]	*A-.5da830 | false | false
+["launchctl", "bootout", "-w"]	*A-.5da830 | false | false
+["launchctl", "bootout", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "bootout", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "bootout", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "bootout", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "bootout", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "bootout", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "bootout", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "bootout", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "bootout", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "bootout", "system"]	*A-.5da830 | false | false
+["launchctl", "bootout", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "bootout", "user/501"]	*A-.5da830 | false | false
+["launchctl", "bootshell"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootshell", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootshell", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootshell", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootshell", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootshell", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootshell", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootshell", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootstrap", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootstrap", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootstrap", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootstrap", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootstrap", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bootstrap", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bootstrap", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bsexec", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bsexec", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bsexec", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bsexec", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bsexec", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "bsexec", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "bsexec", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "config", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "config", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "config", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "config", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "config", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "config", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "config", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "debug", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "debug", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "debug", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "debug", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "debug", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "debug", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "debug", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "disable"]	*A-.5da830 | false | false
+["launchctl", "disable", "-F"]	*A-.5da830 | false | false
+["launchctl", "disable", "-w"]	*A-.5da830 | false | false
+["launchctl", "disable", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "disable", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "disable", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "disable", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "disable", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "disable", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "disable", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "disable", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "disable", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "disable", "system"]	*A-.5da830 | false | false
+["launchctl", "disable", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "disable", "user/501"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "-F"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "-w"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "dumpjpcategory", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "dumpjpcategory", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "dumpjpcategory", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "dumpjpcategory", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "dumpjpcategory", "system"]	*A-.5da830 | false | false
+["launchctl", "dumpjpcategory", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "dumpjpcategory", "user/501"]	*A-.5da830 | false | false
+["launchctl", "dumpstate"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "-F"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "-w"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "dumpstate", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "dumpstate", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "dumpstate", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "dumpstate", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "dumpstate", "system"]	*A-.5da830 | false | false
+["launchctl", "dumpstate", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "dumpstate", "user/501"]	*A-.5da830 | false | false
+["launchctl", "enable"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "enable", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "enable", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "enable", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "enable", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "enable", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "enable", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "enable", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "error"]	*A-.5da830 | false | false
+["launchctl", "error", "-F"]	*A-.5da830 | false | false
+["launchctl", "error", "-w"]	*A-.5da830 | false | false
+["launchctl", "error", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "error", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "error", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "error", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "error", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "error", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "error", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "error", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "error", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "error", "system"]	*A-.5da830 | false | false
+["launchctl", "error", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "error", "user/501"]	*A-.5da830 | false | false
+["launchctl", "examine"]	*A-.5da830 | false | false
+["launchctl", "examine", "-F"]	*A-.5da830 | false | false
+["launchctl", "examine", "-w"]	*A-.5da830 | false | false
+["launchctl", "examine", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "examine", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "examine", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "examine", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "examine", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "examine", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "examine", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "examine", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "examine", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "examine", "system"]	*A-.5da830 | false | false
+["launchctl", "examine", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "examine", "user/501"]	*A-.5da830 | false | false
+["launchctl", "getenv"]	*A-.5da830 | false | false
+["launchctl", "getenv", "-F"]	*A-.5da830 | false | false
+["launchctl", "getenv", "-w"]	*A-.5da830 | false | false
+["launchctl", "getenv", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "getenv", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "getenv", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "getenv", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "getenv", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "getenv", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "getenv", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "getenv", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "getenv", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "getenv", "system"]	*A-.5da830 | false | false
+["launchctl", "getenv", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "getenv", "user/501"]	*A-.5da830 | false | false
+["launchctl", "help"]	*A-.5da830 | false | false
+["launchctl", "help", "-F"]	*A-.5da830 | false | false
+["launchctl", "help", "-w"]	*A-.5da830 | false | false
+["launchctl", "help", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "help", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "help", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "help", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "help", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "help", "gui/501/local.guard.menu"]	*A-.5da830 | true | false
+["launchctl", "help", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "help", "local.guard.broker"]	*A-.5da830 | true | false
+["launchctl", "help", "local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "help", "system"]	*A-.5da830 | false | false
+["launchctl", "help", "system/local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "help", "user/501"]	*A-.5da830 | false | false
+["launchctl", "hostinfo"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "-F"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "-w"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "hostinfo", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "hostinfo", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "hostinfo", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "hostinfo", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "hostinfo", "system"]	*A-.5da830 | false | false
+["launchctl", "hostinfo", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "hostinfo", "user/501"]	*A-.5da830 | false | false
+["launchctl", "kickstart"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "kickstart", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "kickstart", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "kickstart", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "kickstart", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "kickstart", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kickstart", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "kickstart", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "kill"]	*A-.5da830 | false | false
+["launchctl", "kill", "-F"]	*A-.5da830 | false | false
+["launchctl", "kill", "-w"]	*A-.5da830 | false | false
+["launchctl", "kill", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "kill", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "kill", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "kill", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "kill", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "kill", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "kill", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "kill", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "kill", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "kill", "system"]	*A-.5da830 | false | false
+["launchctl", "kill", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "kill", "user/501"]	*A-.5da830 | false | false
+["launchctl", "limit"]	*A-.5da830 | false | false
+["launchctl", "limit", "-F"]	*A-.5da830 | false | false
+["launchctl", "limit", "-w"]	*A-.5da830 | false | false
+["launchctl", "limit", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "limit", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "limit", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "limit", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "limit", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "limit", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "limit", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "limit", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "limit", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "limit", "system"]	*A-.5da830 | false | false
+["launchctl", "limit", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "limit", "user/501"]	*A-.5da830 | false | false
+["launchctl", "list"]	*A-.5da830 | false | false
+["launchctl", "list", "-F"]	*A-.5da830 | false | false
+["launchctl", "list", "-w"]	*A-.5da830 | false | false
+["launchctl", "list", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "list", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "list", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "list", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "list", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "list", "gui/501/local.guard.menu"]	*A-.5da830 | true | false
+["launchctl", "list", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "list", "local.guard.broker"]	*A-.5da830 | true | false
+["launchctl", "list", "local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "list", "system"]	*A-.5da830 | false | false
+["launchctl", "list", "system/local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "list", "user/501"]	*A-.5da830 | false | false
+["launchctl", "load"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "load", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "load", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "load", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "load", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "load", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "load", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "load", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "managername"]	*A-.5da830 | false | false
+["launchctl", "managername", "-F"]	*A-.5da830 | false | false
+["launchctl", "managername", "-w"]	*A-.5da830 | false | false
+["launchctl", "managername", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "managername", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "managername", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "managername", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "managername", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "managername", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "managername", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "managername", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "managername", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "managername", "system"]	*A-.5da830 | false | false
+["launchctl", "managername", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "managername", "user/501"]	*A-.5da830 | false | false
+["launchctl", "managerpid"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "-F"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "-w"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "managerpid", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "managerpid", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "managerpid", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "managerpid", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "managerpid", "system"]	*A-.5da830 | false | false
+["launchctl", "managerpid", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "managerpid", "user/501"]	*A-.5da830 | false | false
+["launchctl", "manageruid"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "-F"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "-w"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "manageruid", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "manageruid", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "manageruid", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "manageruid", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "manageruid", "system"]	*A-.5da830 | false | false
+["launchctl", "manageruid", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "manageruid", "user/501"]	*A-.5da830 | false | false
+["launchctl", "monitor"]	*A-.5da830 | false | false
+["launchctl", "monitor", "-F"]	*A-.5da830 | false | false
+["launchctl", "monitor", "-w"]	*A-.5da830 | false | false
+["launchctl", "monitor", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "monitor", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "monitor", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "monitor", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "monitor", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "monitor", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "monitor", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "monitor", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "monitor", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "monitor", "system"]	*A-.5da830 | false | false
+["launchctl", "monitor", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "monitor", "user/501"]	*A-.5da830 | false | false
+["launchctl", "plist"]	*A-.5da830 | false | false
+["launchctl", "plist", "-F"]	*A-.5da830 | false | false
+["launchctl", "plist", "-w"]	*A-.5da830 | false | false
+["launchctl", "plist", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "plist", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "plist", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "plist", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "plist", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "plist", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "plist", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "plist", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "plist", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "plist", "system"]	*A-.5da830 | false | false
+["launchctl", "plist", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "plist", "user/501"]	*A-.5da830 | false | false
+["launchctl", "print"]	*A-.5da830 | false | false
+["launchctl", "print", "-F"]	*A-.5da830 | false | false
+["launchctl", "print", "-w"]	*A-.5da830 | false | false
+["launchctl", "print", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "print", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "print", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "print", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "print", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "print", "gui/501/local.guard.menu"]	*A-.5da830 | true | false
+["launchctl", "print", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "print", "local.guard.broker"]	*A-.5da830 | true | false
+["launchctl", "print", "local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "print", "system"]	*A-.5da830 | false | false
+["launchctl", "print", "system/local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "print", "user/501"]	*A-.5da830 | false | false
+["launchctl", "print-cache"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "-F"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "-w"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "print-cache", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "print-cache", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "gui/501/local.guard.menu"]	*A-.5da830 | true | false
+["launchctl", "print-cache", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "local.guard.broker"]	*A-.5da830 | true | false
+["launchctl", "print-cache", "local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "print-cache", "system"]	*A-.5da830 | false | false
+["launchctl", "print-cache", "system/local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "print-cache", "user/501"]	*A-.5da830 | false | false
+["launchctl", "print-disabled"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "-F"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "-w"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "print-disabled", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "print-disabled", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "gui/501/local.guard.menu"]	*A-.5da830 | true | false
+["launchctl", "print-disabled", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "local.guard.broker"]	*A-.5da830 | true | false
+["launchctl", "print-disabled", "local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "print-disabled", "system"]	*A-.5da830 | false | false
+["launchctl", "print-disabled", "system/local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "print-disabled", "user/501"]	*A-.5da830 | false | false
+["launchctl", "procinfo"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "-F"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "-w"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "procinfo", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "procinfo", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "procinfo", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "procinfo", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "procinfo", "system"]	*A-.5da830 | false | false
+["launchctl", "procinfo", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "procinfo", "user/501"]	*A-.5da830 | false | false
+["launchctl", "reboot"]	*A-.5da830 | false | false
+["launchctl", "reboot", "-F"]	*A-.5da830 | false | false
+["launchctl", "reboot", "-w"]	*A-.5da830 | false | false
+["launchctl", "reboot", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "reboot", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "reboot", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "reboot", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "reboot", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "reboot", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "reboot", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "reboot", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "reboot", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "reboot", "system"]	*A-.5da830 | false | false
+["launchctl", "reboot", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "reboot", "user/501"]	*A-.5da830 | false | false
+["launchctl", "remove"]	*A-.5da830 | false | false
+["launchctl", "remove", "-F"]	*A-.5da830 | false | false
+["launchctl", "remove", "-w"]	*A-.5da830 | false | false
+["launchctl", "remove", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "remove", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "remove", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "remove", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "remove", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "remove", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "remove", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "remove", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "remove", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "remove", "system"]	*A-.5da830 | false | false
+["launchctl", "remove", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "remove", "user/501"]	*A-.5da830 | false | false
+["launchctl", "resolveport"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "-F"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "-w"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "resolveport", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "resolveport", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "resolveport", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "resolveport", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "resolveport", "system"]	*A-.5da830 | false | false
+["launchctl", "resolveport", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "resolveport", "user/501"]	*A-.5da830 | false | false
+["launchctl", "runstats"]	*A-.5da830 | false | false
+["launchctl", "runstats", "-F"]	*A-.5da830 | false | false
+["launchctl", "runstats", "-w"]	*A-.5da830 | false | false
+["launchctl", "runstats", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "runstats", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "runstats", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "runstats", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "runstats", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "runstats", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "runstats", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "runstats", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "runstats", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "runstats", "system"]	*A-.5da830 | false | false
+["launchctl", "runstats", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "runstats", "user/501"]	*A-.5da830 | false | false
+["launchctl", "setenv"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "setenv", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "setenv", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "setenv", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "setenv", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "setenv", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "setenv", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "setenv", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "shutdown"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "-F"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "-w"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "shutdown", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "shutdown", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "shutdown", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "shutdown", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "shutdown", "system"]	*A-.5da830 | false | false
+["launchctl", "shutdown", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "shutdown", "user/501"]	*A-.5da830 | false | false
+["launchctl", "singleuser"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "-F"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "-w"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "singleuser", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "singleuser", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "singleuser", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "singleuser", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "singleuser", "system"]	*A-.5da830 | false | false
+["launchctl", "singleuser", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "singleuser", "user/501"]	*A-.5da830 | false | false
+["launchctl", "start"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "start", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "start", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "start", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "start", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "start", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "start", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "start", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "stop"]	*A-.5da830 | false | false
+["launchctl", "stop", "-F"]	*A-.5da830 | false | false
+["launchctl", "stop", "-w"]	*A-.5da830 | false | false
+["launchctl", "stop", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "stop", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "stop", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "stop", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "stop", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "stop", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "stop", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "stop", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "stop", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "stop", "system"]	*A-.5da830 | false | false
+["launchctl", "stop", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "stop", "user/501"]	*A-.5da830 | false | false
+["launchctl", "submit"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "-F"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "-w"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "submit", "/Library/LaunchDaemons/local.guard.guardd.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "submit", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "gui/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "gui/501", "/tmp/x.plist"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "gui/501/local.guard.menu"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "submit", "local.example.job"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "local.guard.broker"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "submit", "local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "submit", "system"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "submit", "system/local.guard.guardd"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | true | true
+["launchctl", "submit", "user/501"]	A-.5da830,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1,D017.76fdb1 | false | false
+["launchctl", "uncache"]	*A-.5da830 | false | false
+["launchctl", "uncache", "-F"]	*A-.5da830 | false | false
+["launchctl", "uncache", "-w"]	*A-.5da830 | false | false
+["launchctl", "uncache", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "uncache", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "uncache", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "uncache", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "uncache", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "uncache", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "uncache", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "uncache", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "uncache", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "uncache", "system"]	*A-.5da830 | false | false
+["launchctl", "uncache", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "uncache", "user/501"]	*A-.5da830 | false | false
+["launchctl", "unload"]	*A-.5da830 | false | false
+["launchctl", "unload", "-F"]	*A-.5da830 | false | false
+["launchctl", "unload", "-w"]	*A-.5da830 | false | false
+["launchctl", "unload", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "unload", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "unload", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "unload", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "unload", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "unload", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "unload", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "unload", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "unload", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "unload", "system"]	*A-.5da830 | false | false
+["launchctl", "unload", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "unload", "user/501"]	*A-.5da830 | false | false
+["launchctl", "unsetenv"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "-F"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "-w"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "unsetenv", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "unsetenv", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "unsetenv", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "unsetenv", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "unsetenv", "system"]	*A-.5da830 | false | false
+["launchctl", "unsetenv", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "unsetenv", "user/501"]	*A-.5da830 | false | false
+["launchctl", "userswitch"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "-F"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "-w"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "userswitch", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "userswitch", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "userswitch", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "userswitch", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "userswitch", "system"]	*A-.5da830 | false | false
+["launchctl", "userswitch", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "userswitch", "user/501"]	*A-.5da830 | false | false
+["launchctl", "variant"]	*A-.5da830 | false | false
+["launchctl", "variant", "-F"]	*A-.5da830 | false | false
+["launchctl", "variant", "-w"]	*A-.5da830 | false | false
+["launchctl", "variant", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "variant", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | true
+["launchctl", "variant", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "variant", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "variant", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "variant", "gui/501/local.guard.menu"]	*A-.5da830 | true | true
+["launchctl", "variant", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "variant", "local.guard.broker"]	*A-.5da830 | true | true
+["launchctl", "variant", "local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "variant", "system"]	*A-.5da830 | false | false
+["launchctl", "variant", "system/local.guard.guardd"]	*A-.5da830 | true | true
+["launchctl", "variant", "user/501"]	*A-.5da830 | false | false
+["launchctl", "version"]	*A-.5da830 | false | false
+["launchctl", "version", "-F"]	*A-.5da830 | false | false
+["launchctl", "version", "-w"]	*A-.5da830 | false | false
+["launchctl", "version", "-w", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "version", "/Library/LaunchDaemons/local.guard.guardd.plist"]	*A-.5da830 | true | false
+["launchctl", "version", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "version", "gui/501"]	*A-.5da830 | false | false
+["launchctl", "version", "gui/501", "/tmp/x.plist"]	*A-.5da830 | false | false
+["launchctl", "version", "gui/501/local.guard.menu"]	*A-.5da830 | true | false
+["launchctl", "version", "local.example.job"]	*A-.5da830 | false | false
+["launchctl", "version", "local.guard.broker"]	*A-.5da830 | true | false
+["launchctl", "version", "local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "version", "system"]	*A-.5da830 | false | false
+["launchctl", "version", "system/local.guard.guardd"]	*A-.5da830 | true | false
+["launchctl", "version", "user/501"]	*A-.5da830 | false | false

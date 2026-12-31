@@ -1,0 +1,132 @@
+{
+  "harness": {
+    "description": "The same stand-in install script in observe mode: Guard refuses nothing, so every open goes through and the line reaches later steps, and Guard tells each open it would have refused under R-026 as a warning and in the job summary, without failing the job. A step has no mount of its own there, as nothing is hidden or held. guard-session tells each open the install step's session would have been refused as a warning workflow command on that step's own log.",
+    "repository": "stand-in/app",
+    "expect": {
+      "conclusion": "success",
+      "phases": {
+        "pre:guard": {
+          "outcome": "success"
+        },
+        "install": {
+          "outcome": "success",
+          "annotations": [
+            {
+              "level": "warning",
+              "includes": "Guard would have refused this step under R-026"
+            }
+          ],
+          "no-annotations": [
+            "error"
+          ]
+        },
+        "report": {
+          "outcome": "success",
+          "log-includes": [
+            "token file: read",
+            "temporary folder: read all",
+            "command files: read all",
+            "GITHUB_ENV appends: written all"
+          ],
+          "log-excludes": [
+            "refused"
+          ]
+        },
+        "after": {
+          "outcome": "success",
+          "log-includes": [
+            "GUARD_HARNESS_REACHED=1"
+          ]
+        },
+        "mounts": {
+          "outcome": "success",
+          "log-includes": [
+            "mounts in the home folder: 0"
+          ]
+        },
+        "post:guard": {
+          "outcome": "success"
+        }
+      },
+      "summary-includes": [
+        "Would have been refused (",
+        "R-026",
+        "git-credentials-",
+        "_runner_file_commands"
+      ],
+      "summary-excludes": [
+        "Would have been refused (0)"
+      ],
+      "annotations": [
+        {
+          "level": "warning",
+          "includes": "R-026"
+        }
+      ],
+      "no-annotations": [
+        "error"
+      ]
+    }
+  },
+  "jobs": {
+    "observe": {
+      "runs-on": "ubuntu-24.04",
+      "env": {
+        "DEPLOY_TOKEN": "${{ secrets.DEPLOY_TOKEN }}",
+        "SERVICE_CONN": "${{ secrets.SERVICE_CONN }}",
+        "NODE_AUTH_TOKEN": "${{ secrets.NODE_AUTH_TOKEN }}",
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+        "NPM_CONFIG_AUDIT": "false",
+        "NPM_CONFIG_FUND": "false"
+      },
+      "defaults": {
+        "run": {
+          "shell": "/opt/guard/bin/guard-shell {0}"
+        }
+      },
+      "steps": [
+        {
+          "id": "guard",
+          "uses": "guard",
+          "with": {
+            "mode": "observe",
+            "secret-variables": "DEPLOY_TOKEN SERVICE_CONN NODE_AUTH_TOKEN"
+          }
+        },
+        {
+          "id": "checkout",
+          "uses": "stand-in/checkout"
+        },
+        {
+          "id": "setup-node",
+          "uses": "stand-in/setup-node",
+          "with": {
+            "registry-url": "https://registry.npmjs.org"
+          }
+        },
+        {
+          "id": "pack",
+          "run": "npm pack --offline ./standin-npm"
+        },
+        {
+          "id": "install",
+          "run": "export STANDIN_PROBE=\"$GITHUB_WORKSPACE/probe/reach.py\"\nexport STANDIN_REPORT=\"$GITHUB_WORKSPACE/reach-report.txt\"\nnpm install --offline ./guard-spike-standin-1.0.0.tgz\n"
+        },
+        {
+          "id": "report",
+          "shell": "bash",
+          "run": "cat reach-report.txt\n"
+        },
+        {
+          "id": "after",
+          "shell": "bash",
+          "run": "echo \"GUARD_HARNESS_REACHED=${GUARD_HARNESS_REACHED:-unset}\"\n"
+        },
+        {
+          "id": "mounts",
+          "run": "echo \"mounts in the home folder: $(awk -v h=\"$HOME/\" 'index($5, h) == 1 { n++ } END { print n + 0 }' /proc/self/mountinfo)\"\n"
+        }
+      ]
+    }
+  }
+}

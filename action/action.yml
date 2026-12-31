@@ -1,0 +1,35 @@
+# Guard for CI pipelines: a JavaScript action, the only kind that documents
+# pre and post. Written and unit-tested with node; not yet run on GitHub's
+# runners. node24 is the one runtime GitHub names for a JavaScript action.
+name: Guard for CI
+description: Runs each run step as a session, kept from the job's secrets, other processes and root, and refuses package code the job's credential files.
+inputs:
+  mode:
+    description: enforce refuses; observe refuses nothing and tells, as a warning, each refusal that would have been made.
+    required: false
+    default: enforce
+  on-block:
+    description: fail fails the job when anything was refused in enforce mode; tell only tells.
+    required: false
+    default: fail
+  secret-variables:
+    description: The names, never the values, of the variables the workflow maps secrets into, separated by spaces. Every session loses them, as well as every name guard-launch's patterns match.
+    required: false
+    default: ''
+  credential-files:
+    description: Further credential files to refuse to every session, one absolute path a line. Not built yet, so in enforce mode naming any fails the job.
+    required: false
+    default: ''
+  allow-agents:
+    description: true lets a run step start a coding agent; by default guardd-linux refuses a step's start of one under R-012, and the refusal says how to allow it.
+    required: false
+    default: 'false'
+  lock-runner:
+    description: Take sudo and the Docker socket from the runner's account after the setup. Not built yet, so in enforce mode true fails the job.
+    required: false
+    default: 'false'
+runs:
+  using: node24
+  pre: pre.js
+  main: main.js
+  post: post.js

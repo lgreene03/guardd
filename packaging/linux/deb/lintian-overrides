@@ -1,0 +1,4 @@
+# The setup script starts guardd-linux with systemctl itself, not through
+# invoke-rc.d, so the postinst asks policy-rc.d itself, at the one path its
+# interface gives, and installs nothing while it forbids starting services.
+guard: command-with-path-in-maintainer-script /usr/sbin/policy-rc.d *

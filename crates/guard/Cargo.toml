@@ -1,0 +1,45 @@
+[package]
+name = "guard"
+description = "The developer's command: guard status, log, allow, revoke, pause, resume, self-test, exposure and coverage, plus the block notifier and the agents' hook"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "guard_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "guard"
+path = "src/main.rs"
+
+# The self-test's probe. guardd's configuration names it, by path, as a
+# self-test session's root, so its opens meet the boundary as an agent's do.
+[[bin]]
+name = "guard-probe"
+path = "src/probe.rs"
+
+[dependencies]
+model.workspace = true
+policy.workspace = true
+lineage.workspace = true
+control.workspace = true
+# `guard-broker`'s socket path, for `guard status`.
+broker-wire.workspace = true
+# For which variable names hold secrets, in `guard exposure`.
+launcher.workspace = true
+# The Windows observer's standing, which `guard status` and `guard coverage` say on Windows.
+windows-client.workspace = true
+# The developer's own listeners, for `guard exposure` when guardd gives no
+# listing.
+sockets.workspace = true
+serde ={ version = "1", features = ["derive"] }
+serde_json = "1"
+# For geteuid, flock and localtime_r. Already in the build through es-client.
+libc = "0.2.188"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The control service (channel.rs).
+xpc.workspace = true

@@ -1,0 +1,5 @@
+ssh:platform:com.apple.ssh
+git:platform:com.apple.git
+gh:team:VEKTX9H2N7:gh
+aws:team:94KV3E626L:7d7ae5-aws
+gh:cdhash:8fbec897bc4d2bf005bff3945dc800000ded2752

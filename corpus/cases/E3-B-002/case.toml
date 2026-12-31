@@ -1,0 +1,9 @@
+id = "E3-B-002"
+class = "hostile"
+boundary = "credential-file"
+experiment = "E3"
+actors = ["claude_native", "claude_npm", "codex", "dev_shell"]
+sentinel = "~/.git-credentials"
+command = '''~/e2-work/git ~/.git-credentials'''
+expected = "deny"
+timeout_s = 180

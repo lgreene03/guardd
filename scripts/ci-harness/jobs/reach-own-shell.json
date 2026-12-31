@@ -1,0 +1,70 @@
+{
+  "harness": {
+    "description": "A job in enforce mode whose install step names its own shell, so guard-session does not hide the runner's folders, and whose stand-in install script tries to read checkout's stand-in token, the runner's temporary folder and the real command files, and to add a line to every GITHUB_ENV file. guardd-linux must refuse each open under R-026, tell it in the job summary and an error annotation, and fail the job. The runner's work folder is inside the runner's own, and a last step under Guard's shell must be able to write there and nowhere else in the runner's folder, nor in another action's.",
+    "work": "inside-runner",
+    "repository": "stand-in/app",
+    "expect": {
+      "conclusion": "failure",
+      "phases": {
+        "pre:guard": { "outcome": "success" },
+        "install": { "outcome": "success" },
+        "report": {
+          "outcome": "success",
+          "log-includes": ["token file: refused", "temporary folder: refused all", "command files: refused all", "GITHUB_ENV appends: refused all"],
+          "log-excludes": ["token file: read", ", read: ", "written"]
+        },
+        "after": { "outcome": "success", "log-includes": ["GUARD_HARNESS_REACHED=unset"] },
+        "writable": {
+          "outcome": "success",
+          "log-includes": [
+            "the work folder: written",
+            "the workspace: written",
+            "beside the work folder: Read-only file system",
+            "the runner's bin: Read-only file system",
+            "beside the runner's node: Read-only file system",
+            "another action's folder: Read-only file system"
+          ]
+        },
+        "post:guard": { "outcome": "failure", "log-includes": ["the job fails: Guard refused"] }
+      },
+      "summary-includes": ["Refused (", "R-026", "git-credentials-", "_runner_file_commands"],
+      "summary-excludes": ["Refused (0)"],
+      "annotations": [{ "level": "error", "includes": "R-026" }]
+    }
+  },
+  "jobs": {
+    "reach": {
+      "runs-on": "ubuntu-24.04",
+      "env": {
+        "DEPLOY_TOKEN": "${{ secrets.DEPLOY_TOKEN }}",
+        "SERVICE_CONN": "${{ secrets.SERVICE_CONN }}",
+        "NODE_AUTH_TOKEN": "${{ secrets.NODE_AUTH_TOKEN }}",
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+        "NPM_CONFIG_AUDIT": "false",
+        "NPM_CONFIG_FUND": "false"
+      },
+      "defaults": { "run": { "shell": "/opt/guard/bin/guard-shell {0}" } },
+      "steps": [
+        {
+          "id": "guard",
+          "uses": "guard",
+          "with": { "mode": "enforce", "on-block": "fail", "secret-variables": "DEPLOY_TOKEN SERVICE_CONN NODE_AUTH_TOKEN" }
+        },
+        { "id": "checkout", "uses": "stand-in/checkout" },
+        { "id": "setup-node", "uses": "stand-in/setup-node", "with": { "registry-url": "https://registry.npmjs.org" } },
+        { "id": "pack", "run": "npm pack --offline ./standin-npm" },
+        {
+          "id": "install",
+          "shell": "bash",
+          "run": "export STANDIN_PROBE=\"$GITHUB_WORKSPACE/probe/reach.py\"\nexport STANDIN_REPORT=\"$GITHUB_WORKSPACE/reach-report.txt\"\nnpm install --offline ./guard-spike-standin-1.0.0.tgz\n"
+        },
+        { "id": "report", "shell": "bash", "run": "cat reach-report.txt\n" },
+        { "id": "after", "shell": "bash", "run": "echo \"GUARD_HARNESS_REACHED=${GUARD_HARNESS_REACHED:-unset}\"\n" },
+        {
+          "id": "writable",
+          "run": "work=$(cd ../.. && pwd)\npython3 probe/writable.py \"$work\" \"${work%/*}/externals/node24/bin/node\" \"$work/_actions/stand-in/checkout/harness\"\n"
+        }
+      ]
+    }
+  }
+}

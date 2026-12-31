@@ -1,0 +1,82 @@
+# On each push to main and each pull request while the repository is public,
+# where the minutes are free. In a private one, only when started by hand: a
+# push or pull request then skips both jobs, which spends nothing.
+name: Host tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    # Apple silicon, as the app's tests build for this Mac's architecture.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml names the stable channel, not a release, so
+      # this is the current stable release, which must be at least the
+      # workspace's rust-version in Cargo.toml.
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          cargo --version
+
+      # This repository's crates only. Never `cargo test -p endpoint-sec`:
+      # that crate's own tests create an Endpoint Security client.
+      - name: Host tests
+        run: cargo test --workspace --locked
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: The app's tests
+        run: app/test.sh
+
+      - name: The network filter's tests
+        run: filter/test.sh
+
+      # With the Node.js the runner's image has.
+      - name: The action's and its harness's tests
+        run: action/test.sh
+
+      - name: The installer's tests
+        run: packaging/test-setup.sh
+
+      - name: The payload build's tests
+        run: sh packaging/test-make-payload.sh
+
+  linux:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          cargo --version
+
+      - name: Host tests
+        run: cargo test --locked -p linux-client -p policy -p lineage -p model -p guard -p control -p git-credential-guard
+
+      - name: Clippy
+        run: cargo clippy --locked -p linux-client -p git-credential-guard --all-targets -- -D warnings

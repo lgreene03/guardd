@@ -1,0 +1,7 @@
+{"app_token":[1,2,3,4,5,6,7,8],"v":1}
+{"app_token":[1,2,3,4,5,6,7,8],"destination":{"address":"93.184.216.34","hostname":"example.com","port":443},"process_token":[11,12,13,14,15,16,17,18],"v":1}
+{"app_token":[1,2,3,4,5,6,7,8],"destination":{"address":"203.0.113.9","port":8080},"process_token":[11,12,13,14,15,16,17,18],"v":1}
+{"app_token":[1,2,3,4,5,6,7,8],"destination":{"address":"198.51.100.7","hostname":"registry.example.test"},"process_token":[11,12,13,14,15,16,17,18],"v":1}
+{"app_token":[1,2,3,4,5,6,7,8],"destination":{"address":"192.0.2.1","port":22},"v":1}
+{"app_token":[1,2,3,4,5,6,7,8],"destination":{"address":"2001:db8::1","port":443},"process_token":[11,12,13,14,15,16,17,18],"v":1}
+{"app_token":[4294967295,0,1,0,2,0,3,0],"v":1}

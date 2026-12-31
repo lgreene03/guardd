@@ -1,0 +1,29 @@
+[package]
+name = "control"
+description = "What guardd shares with its clients: the control socket's protocol, the guards file format and the root-only file check"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+# The listing of what listens to the network, made the same way by guardd
+# and guard: every process's sockets, an interpreter's script as lineage
+# finds it, and each listener classified by policy.
+sockets.workspace = true
+lineage.workspace = true
+policy.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The broker store's seal (src/broker_store.rs): RustCrypto's
+# XChaCha20-Poly1305, the same family as the sha2 already in the build. No
+# default feature: the store is sealed in place, so `alloc` is not used, and
+# the key and nonces come from getentropy below, not `getrandom`.
+chacha20poly1305 = { version = "0.11.0", default-features = false }
+# The sealed store's key id: the first bytes of the key's SHA-256.
+sha2 = { version = "0.11.1", default-features = false }
+# getentropy, the system's random source, for the broker key and each seal's
+# nonce. Already in the build through guard and es-client.
+libc = "0.2.188"

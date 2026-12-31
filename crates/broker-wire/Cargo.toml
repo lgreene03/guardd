@@ -1,0 +1,19 @@
+[package]
+name = "broker-wire"
+description = "Pure parse and format functions for the credential broker's three wire surfaces: git's credential-helper protocol, AWS's credential_process JSON, and guard-cred's own socket to guard-broker"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+policy.workspace = true
+git-credential-guard = { path = "../git-credential-guard" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The other daemons' socket paths, which SOCKET must never share.
+control.workspace = true

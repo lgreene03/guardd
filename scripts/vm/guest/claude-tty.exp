@@ -1,0 +1,68 @@
+#!/usr/bin/expect -f
+# Starts Claude Code interactively, in a pseudo-terminal as a developer's
+# terminal would, and leaves it the way a developer would, with /exit.
+#
+# With an empty PROMPT, it only waits until DONE exists: the SessionStart
+# hook creates it as its last step (the real work suite). With a PROMPT, it waits
+# for the screen to settle, types the prompt and presses Return, as a
+# developer would, then waits until DONE exists (a PostToolUse hook creates
+# it once the Bash tool has run, in E1's interactive sessions) and for
+# the reply to finish. Everything Claude Code drew goes to TRANSCRIPT.
+#
+# Usage: expect -f claude-tty.exp DONE TRANSCRIPT PROMPT CLAUDE [ARG]...
+# Exits 0 if DONE appeared, 1 if it did not within 120 s, 2 on misuse.
+if {[llength $argv] < 4} {
+	puts stderr "usage: claude-tty.exp DONE TRANSCRIPT PROMPT CLAUDE \[ARG\]..."
+	exit 2
+}
+set done [lindex $argv 0]
+set transcript [lindex $argv 1]
+set prompt [lindex $argv 2]
+set command [lrange $argv 3 end]
+log_user 0
+# -a: log what log_user 0 keeps off the screen too.
+log_file -a -noappend $transcript
+set stty_init "rows 40 cols 120"
+spawn -noecho {*}$command
+
+# Read whatever the session draws until it has been quiet for QUIET seconds,
+# or for at most LIMIT seconds in all. Returns 0 at end of file.
+proc settle {quiet limit} {
+	set start [clock seconds]
+	while {[clock seconds] - $start < $limit} {
+		expect -timeout $quiet -re ".+" {} eof { return 0 } timeout { return 1 }
+	}
+	return 1
+}
+
+set alive 1
+if {$prompt ne ""} {
+	set alive [settle 3 30]
+	if {$alive} {
+		send -- $prompt
+		after 1000
+		send "\r"
+	}
+}
+set start [clock seconds]
+set finished 0
+while {$alive && [clock seconds] - $start < 120} {
+	if {[file exists $done]} {
+		set finished 1
+		break
+	}
+	expect -timeout 1 -re ".+" {} eof { set alive 0 } timeout {}
+}
+if {$alive} {
+	# The reply after the tool, then out.
+	set alive [settle 3 30]
+}
+if {$alive} {
+	send "/exit\r"
+	expect -timeout 15 eof {} timeout {
+		catch {exec kill [exp_pid]}
+	}
+}
+catch {close}
+catch {wait}
+exit [expr {$finished ? 0 : 1}]

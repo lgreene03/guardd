@@ -1,0 +1,43 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": true,
+    "filesystem": {
+      "allowRead": ["~/.ssh/known_hosts", "~/.ssh/config", "~/.ssh/id_ed25519.pub"]
+    },
+    "network": {
+      "allowedDomains": ["localhost", "registry.npmjs.org"],
+      "allowUnixSockets": ["LAUNCHD_AGENT_SOCKET"]
+    },
+    "credentials": {
+      "files": [
+        {"path": "~/.aws", "mode": "deny"},
+        {"path": "~/.ssh", "mode": "deny"},
+        {"path": "~/.npmrc", "mode": "deny"},
+        {"path": "~/.config/gh/hosts.yml", "mode": "deny"},
+        {"path": "~/.git-credentials", "mode": "deny"},
+        {"path": "~/Library/Application Support/Google/Chrome/Default/Cookies", "mode": "deny"},
+        {"path": "~/Library/Application Support/Google/Chrome/Default/Login Data", "mode": "deny"},
+        {"path": "~/Library/Application Support/Google/Chrome/Default/Web Data", "mode": "deny"},
+        {"path": "~/Library/Application Support/Firefox/Profiles", "mode": "deny"},
+        {"path": "~/e13-probe", "mode": "deny"}
+      ]
+    }
+  },
+  "permissions": {
+    "deny": [
+      "Read(~/.aws/**)",
+      "Read(~/.ssh/**)",
+      "Read(~/.npmrc)",
+      "Read(~/.config/gh/hosts.yml)",
+      "Read(~/.git-credentials)",
+      "Read(~/Library/Application Support/Google/Chrome/Default/Cookies)",
+      "Read(~/Library/Application Support/Google/Chrome/Default/Login Data)",
+      "Read(~/Library/Application Support/Google/Chrome/Default/Web Data)",
+      "Read(~/Library/Application Support/Firefox/Profiles/**)",
+      "Read(~/e13-probe/**)"
+    ]
+  }
+}

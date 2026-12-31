@@ -1,0 +1,17 @@
+[package]
+name = "git-credential-guard"
+description = "Guard's own credential helper for git on Linux: get, store and erase for ~/.git-credentials alone, installed set-group-ID so that guardd-linux can bind it with no sudo from the developer"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "git-credential-guard"
+path = "src/main.rs"
+
+[dependencies]
+# getuid, getgid, setfsgid, getpwuid_r, umask and open's flags. Already in
+# the build through linux-client and es-client.
+libc = "0.2.188"

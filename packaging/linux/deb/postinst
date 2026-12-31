@@ -1,0 +1,69 @@
+#!/bin/sh
+# Guard's package, once its files are unpacked: the setup script's own
+# install, or its upgrade where Guard is installed already, so that the
+# choices recorded in /etc/guard-linux are kept (packaging/linux/guard-setup.sh).
+# A first install is without --bind-tools, the default; README.Debian
+# says how to bind tools. An install by hand found here is taken over, and
+# removing the package then removes it.
+#
+# The package holds the analyser, guard-analyse, and its unit,
+# guard-analyse.service, in /usr/lib/guard, and a first install puts both in
+# place, telling a burst of discovery alone. An upgrade keeps what is recorded,
+# on or off, and prerm's uninstall removes it.
+#
+# The setup script writes the package's record, /var/lib/guard/package-install,
+# that it makes the install here, once its checks have passed and before it
+# changes anything; prerm and postrm act only on an install so recorded.
+# Where the setup script refuses before it
+# changes anything, as its checks of the machine and of what is at /opt/guard
+# do, this fails, apt says so, and no record is left. After a later failure,
+# such as guardd-linux not starting within its wait, the setup script puts
+# back the Guard that ran before, or, with none, stops and disables its
+# services; the files written so far and the record stay, and the package is
+# half-configured;
+# README.Debian says how to finish or remove it.
+#
+# In an image being built (DPKG_ROOT set), or where policy-rc.d forbids
+# starting services, nothing is installed, and this says so.
+set -e
+SETUP=/usr/lib/guard/guard-setup.sh
+PROGRAMS=/usr/lib/guard
+
+held() {
+	if [ -n "${DPKG_ROOT:-}" ]; then
+		echo "guard postinst: DPKG_ROOT is $DPKG_ROOT, so Guard is not installed now; on the machine itself, run: sudo sh $SETUP install --programs $PROGRAMS"
+		return 0
+	fi
+	if [ -x /usr/sbin/policy-rc.d ]; then
+		hd_rc=0
+		/usr/sbin/policy-rc.d guardd-linux start > /dev/null 2>&1 || hd_rc=$?
+		if [ "$hd_rc" = 101 ]; then
+			echo "guard postinst: policy-rc.d forbids starting services, so Guard is not installed now; once it allows them, run: sudo sh $SETUP install --programs $PROGRAMS"
+			return 0
+		fi
+	fi
+	return 1
+}
+
+case "$1" in
+configure)
+	! held || exit 0
+	if [ -f /etc/guard-linux/setup.conf ]; then
+		GUARD_PACKAGE_RECORD=yes sh "$SETUP" upgrade --programs "$PROGRAMS"
+	else
+		GUARD_PACKAGE_RECORD=yes sh "$SETUP" install --programs "$PROGRAMS"
+	fi
+	;;
+abort-upgrade | abort-remove | abort-deconfigure)
+	# Back to the install there was, if there was one; a fresh install here
+	# would lose its recorded choices.
+	if [ -f /etc/guard-linux/setup.conf ] && ! held; then
+		GUARD_PACKAGE_RECORD=yes sh "$SETUP" upgrade --programs "$PROGRAMS"
+	fi
+	;;
+*)
+	echo "guard postinst: called with an unknown argument: $1" >&2
+	exit 1
+	;;
+esac
+exit 0

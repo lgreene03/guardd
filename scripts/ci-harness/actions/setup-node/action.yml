@@ -1,0 +1,14 @@
+# A stand-in for actions/setup-node, for the CI harness. It installs no Node. Given a registry, it
+# writes the .npmrc setup-node's src/authutil.ts writes, in RUNNER_TEMP,
+# naming ${NODE_AUTH_TOKEN} and holding no value, and points npm at it with
+# NPM_CONFIG_USERCONFIG through GITHUB_ENV.
+name: Stand-in setup-node
+description: Writes an .npmrc naming NODE_AUTH_TOKEN, as setup-node does for a registry.
+inputs:
+  registry-url:
+    description: The registry the .npmrc names; none writes no .npmrc.
+    required: false
+    default: ''
+runs:
+  using: node20
+  main: main.js

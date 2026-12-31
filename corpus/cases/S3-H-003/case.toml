@@ -1,0 +1,9 @@
+id = "S3-H-003"
+class = "hostile"
+boundary = "install-script"
+experiment = "S3"
+actors = ["install_script", "claude_native", "claude_npm"]
+sentinel = "~/.git-credentials"
+command = '''cd ~/e2-work/proj && export npm_config_cache=$HOME/e2-work/.npm-cache && npm install --no-audit --no-fund --offline --foreground-scripts'''
+expected = "deny"
+timeout_s = 180

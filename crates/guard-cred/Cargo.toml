@@ -1,0 +1,21 @@
+[package]
+name = "guard-cred"
+description = "The helper git and AWS tools run for a short-lived credential: it puts the tool's request to guard-broker on its socket and prints the answer in the tool's own format, holding nothing and failing closed"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "guard-cred"
+path = "src/main.rs"
+
+[dependencies]
+broker-wire.workspace = true
+policy.workspace = true
+# MAX_REQUEST, the most of git's request that read_request takes.
+git-credential-guard = { path = "../git-credential-guard" }
+
+[dev-dependencies]
+serde_json = "1"

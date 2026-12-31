@@ -1,0 +1,3 @@
+# The current stable release. Each payload's TOOLCHAIN file names the exact rustc.
+[toolchain]
+channel = "stable"

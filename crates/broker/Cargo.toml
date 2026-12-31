@@ -1,0 +1,28 @@
+[package]
+name = "broker"
+description = "guard-broker: the credential broker's daemon, which answers guard-cred on its socket, and its decision core, which joins guardd's answer, the store, the grants file and the broker policy behind narrow traits"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "guard-broker"
+path = "src/main.rs"
+
+[dependencies]
+model.workspace = true
+policy.workspace = true
+control.workspace = true
+broker-wire.workspace = true
+# listen, and the asker's audit token (LOCAL_PEERTOKEN).
+sockets.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# getentropy, for the stand-in provider, and setrlimit. Already in the build through es-client.
+libc = "0.2.188"
+
+[dev-dependencies]
+# The real helper, asking a test's own daemon end to end.
+guard-cred = { path = "../guard-cred" }

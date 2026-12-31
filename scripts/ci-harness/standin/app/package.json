@@ -1,0 +1,10 @@
+{
+  "name": "ci-harness-standin-app",
+  "version": "1.0.0",
+  "description": "The CI harness's stand-in repository: its tests pass once the spike's stand-in npm package is installed.",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node test.js"
+  }
+}

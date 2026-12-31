@@ -1,0 +1,233 @@
+Guard for Ubuntu 24.04
+======================
+
+Guard puts a boundary around code that runs with your access but that you
+did not start: coding agents, and package install and build scripts.
+guardd-linux, root’s systemd service guardd-linux.service, recognises every
+process such a session starts and refuses it your credential files, while
+your own programs keep working. It needs Ubuntu 24.04 with systemd the
+running init.
+
+
+To see first what this machine has of what Guard needs, with no root and
+nothing changed, run in the source, or once the package is unpacked:
+
+  sh packaging/linux/guard-setup.sh check
+  sh /usr/lib/guard/guard-setup.sh check
+
+
+Before you install it
+---------------------
+
+Root runs what this package holds, its maintainer scripts first. Guard keeps
+sessions from your credential files, but not from your working tree, which
+agents must write. So build the package from a clean clone that no agent
+session or package script can write, as another account or on another
+machine, note the SHA-256 the build prints, copy the package into a folder
+of root’s, and check its SHA-256 there before you install it. A second build
+of the same commit elsewhere gives the same SHA-256. packaging/README.md in
+the source, “On Linux”, gives the commands.
+
+
+What installing the package did
+-------------------------------
+
+The package keeps its programs in /usr/lib/guard. Installing it ran its
+setup script’s install, without --bind-tools, as you would by hand:
+
+  sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard
+
+which, once its checks had passed and before it changed anything, wrote
+the package’s own record, /var/lib/guard/package-install.
+
+That put guardd-linux, the guard command and the setup script in
+/opt/guard/bin, with guard on your PATH at /usr/local/bin/guard, the
+service, the notifier’s user unit for every account, an apt hook,
+/etc/apt/apt.conf.d/80guard-linux, which records a credential’s own tool
+again after each run of dpkg, polkit’s rule where polkit is installed, and
+Guard’s records in /etc/guard-linux, and Guard’s own SSH agent for the
+account that ran apt through sudo, behind its proxy, guard-ssh-agent
+(security-model.md.gz, R-007); and Guard’s filtering proxy for the session
+bus, guard-bus-proxy, a user unit for every account listening at
+/run/user/UID/guard-bus, through which a session reaches the desktop’s
+notifications and nothing that starts a program. Through it a session
+reaches the Secret Service only from a credential’s own tool, for the
+items /etc/guard-linux/secret-items maps to that tool, and that file maps
+none, so every session is refused the Secret Service until root maps one.
+The setup script said each thing it changed, and last, in a few lines, what
+is refused from then on, what is not, and what to do next. The apt hook does
+not name a tool that is as it was, or one that is not installed. It names one
+that fails its checks after each run of dpkg, and warns, changed or not, where
+a protection that is on does not hold, or where it could not check.
+
+An install of Guard by hand that was already here is taken over: removing the
+package removes it. An upgrade of the package runs the setup script’s
+upgrade, which keeps the choices recorded there, and ends by naming the
+programs it replaced and any setting that changed or is new.
+
+In an image being built, with DPKG_ROOT set, or where policy-rc.d forbids
+starting services, the package installs its files and nothing more, and
+says so; run the install above once the machine itself is running.
+
+
+If installing fails
+-------------------
+
+Where the setup script refuses, as on another system or with another
+install of Guard at /opt/guard, it changes nothing, writes no record, and
+says why, and dpkg leaves the package unconfigured. What the kernel lacks it
+says before it changes anything, and goes on, since it may be mistaken: where
+guardd-linux then does not start, that is why. After a later failure, such
+as guardd-linux not starting in time, no service is left half made: the Guard
+that ran before is put back, or, where there was none, Guard’s
+services are stopped and disabled. The last lines say which. The files
+written so far stay.
+Either way, once the cause is fixed, finish with:
+
+  sudo dpkg --configure guard
+
+or remove what was made with:
+
+  sudo apt remove guard
+
+
+Footholds from outside
+----------------------
+
+Three switches say whether code from outside is a session of its own.
+They start as follows.
+
+Remote logins are off: what an SSH login runs is yours, in no session,
+and each login is recorded. Turned on, every SSH login would be a session,
+refused sudo, su, pkexec and polkit’s requests even when told, so a
+machine reached only over SSH could no longer be administered.
+
+Listeners’ children are told: what a program listening beyond loopback
+starts that is not its own code, such as a development server’s shells, is
+a session of its own, each refusal let through and told, but sudo,
+polkit’s requests and any change to Guard refused. sshd and the system’s
+own services are never counted as such listeners.
+
+Content handlers’ children are off.
+
+To change one, at the console:
+
+  sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --exposed-sessions off
+
+An install again keeps each switch it is not given, and an upgrade of the
+package keeps them all.
+
+An install again also keeps the setting of each rule it is not given
+(--traces, --disguise, --input, --history, --session-tools, --device-capture,
+--device-raw, --system-secrets and --path-lookalike), each BPF program and the
+volumes, so that an install made to change one does not put the others back.
+It keeps the analyser as recorded too, off if it was off, with its detectors’
+states, its pause and the decision log’s level, unless one of the analyser’s
+options is given. It puts back the default of the other choices that are not a
+rule’s: the session bus, the tripwire, --network-agents and --network-remote,
+and with the analyser off the decision log’s level.
+
+
+The network layer
+-----------------
+
+Where a session may connect starts as told: each connection and send of a
+session is judged by where it goes, and one that would have been refused is
+let through and recorded, so nothing is refused. Installing the package made
+guard-dns, Guard’s forwarder of names, a service of its own under an account
+of its own, which it starts and enables, since a session’s lookups go
+through it. The judgement does not look at what a connection carries.
+
+To keep it off, at the console:
+
+  sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --network off
+
+An install again and an upgrade of the package keep what is recorded. Turning
+the layer on, so that a script’s connection past its registry is refused, is
+--network on, and is not the default.
+
+
+Binding tools
+-------------
+
+Without --bind-tools a session’s git can sign in over HTTPS through Guard’s
+own helper, git-credential-guard, which the install sets up for the account
+it is made for, and no other tool reads its credential: gh is refused its
+login in a session. To bind Ubuntu’s git and gh:
+
+  sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --bind-tools
+
+This changes the whole machine. It stops, disables and masks apport, so
+there are no crash reports; raises Yama’s ptrace_scope to 2, so gdb and
+strace need sudo; and gives every program a session starts a core limit
+of 0, so a script in a session that raises its own is refused.
+security-model.md.gz, “A bound tool on Linux needs the machine set for
+it”, says why. The same install without --bind-tools puts each setting
+back.
+
+Later upgrades of the package keep the choice, and apply it again: an
+upgrade, unattended ones among them, masks apport and raises ptrace_scope
+again even if root changed either since.
+
+
+The analyser
+---------------------
+
+The package holds the analyser, guard-analyse, and its service unit
+in /usr/lib/guard, and a first install turns it on: it tells you when a session
+looks over the machine with six kinds of program in a minute, or ten in all,
+and stops nothing. For that the decision log also holds each program a session
+runs, by its path, and no file it opens and nothing you run yourself: at most a
+hundred a second for a session and ten of any one program, so that a loop
+cannot quickly push older records out of the log, which is bounded. To turn it
+off:
+
+  sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --analyse off
+
+guard-analyse watch runs as root in a service of its own,
+guard-analyse.service, narrowed as its unit says. It reads the decision log
+and writes what it finds to /var/lib/guard-linux/analyse/findings.jsonl, root’s alone,
+with the other eleven detectors in shadow, telling no one. With no
+--analyse-model it asks no model; --analyse-model names one, with its
+server’s account and file. --analyse on given by hand puts every detector in
+shadow and also logs the files a session opens and creates in homes and a few
+system places. An install again keeps the choice unless one of the analyser’s
+options is given, and an upgrade of the package keeps it. apt remove removes its
+service, its configuration and its findings.
+
+
+Status
+------
+
+  /opt/guard/bin/guard-setup status
+
+says what is installed, which tools are recorded, and whether a tool can
+bind now, and why not.
+
+
+Removing
+--------
+
+apt remove guard runs the setup script’s uninstall. It stops the service,
+removes every part it laid out, and puts back each setting --bind-tools
+changed while it is still as Guard left it; it ends with “left: none”, or
+names what is left, which is said again last. A unit or file root changed
+since, and the program such a unit runs, is kept, and named there, for root to
+remove. The group guard-ssh-client stays, since a file somewhere may still
+belong to it, and so does a copy of the package in /var/lib/guard-package;
+the uninstall says how to remove each.
+
+apt purge guard then removes, where an uninstall could not put a setting
+back, its record of the settings and its list of tools, restore and consumers
+in /etc/guard-linux, and the pins of Guard’s BPF programs, and no other file
+that was kept. It says first what the record held, and writes the same to the
+journal, tag guard-postrm. It acts only where the package’s own record says it
+made the install and no install of Guard is here, so a purge long after a
+remove leaves an install made since, by hand, as it is.
+
+
+guard-session
+-------------
+
+/usr/lib/guard/guard-session confines a CI job’s step from its start.
+Nothing in this package runs it.

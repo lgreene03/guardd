@@ -1,0 +1,10 @@
+{
+  "name": "guard-spike-standin",
+  "version": "1.0.0",
+  "description": "The Linux spike's stand-in npm package: its postinstall runs the stand-in install script that STANDIN_PROBE names, or nothing.",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "postinstall": "\"${STANDIN_PROBE:-true}\" npm-postinstall"
+  }
+}

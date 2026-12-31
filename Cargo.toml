@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/model",
+    "crates/dlog",
+    "crates/lineage",
+    "crates/policy",
+    "crates/launcher",
+    "crates/marker",
+    "crates/corpus",
+    "crates/es-client",
+    "crates/linux-client",
+    "crates/git-credential-guard",
+    "crates/broker-wire",
+    "crates/guard-cred",
+    "crates/broker",
+    "crates/control",
+    "crates/guard",
+    "crates/xpc",
+    "crates/analyse",
+    "crates/sockets",
+    "crates/handover",
+    "crates/ssh-agent",
+    "crates/windows-client",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.0.1"
+publish = false
+license = "MIT OR Apache-2.0"
+# endpoint-sec 0.6.2 requires Rust 1.88.
+rust-version = "1.88"
+
+[workspace.dependencies]
+model = { path = "crates/model" }
+dlog = { path = "crates/dlog" }
+lineage = { path = "crates/lineage" }
+policy = { path = "crates/policy" }
+launcher = { path = "crates/launcher" }
+broker-wire = { path = "crates/broker-wire" }
+control = { path = "crates/control" }
+xpc = { path = "crates/xpc" }
+sockets = { path = "crates/sockets" }
+handover = { path = "crates/handover" }
+windows-client = { path = "crates/windows-client" }

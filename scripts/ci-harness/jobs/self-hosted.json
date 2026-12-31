@@ -1,0 +1,217 @@
+{
+  "harness": {
+    "description": "A self-hosted runner whose account has no sudo, with Guard installed as its service by packaging/linux/selfhosted/install.sh and the runner's two hooks set, and no Guard action: the job's default shell is the installed guard-shell. The started hook opens the job's record and makes one session. Each run step is a session guardd-linux makes as root through its account socket, run as the runner's account with every measure: in its own PID namespace, with no_new_privs, its groups dropped, sudo refused and the secrets removed, while a variable it sets reaches a later step. A session's read of a decoy AWS credential in the account's home is refused and told on its step, which fails under on-block fail; the completed hook ends the record, tells that refusal, and fails. The runner's folder holds a .env, from which the hooks are read, and decoy registration files: a session cannot read those, write .env or move .path, and finds the runner's programs' folder empty, so .env is unchanged after it; a script it starts cannot rename the folder above the runner's, which guardd-linux's BPF place programs hold above the closed paths, while the step's own command can rename the runner's folder, since no cgroup holds it, so the started hook warns of it. A step's start of a stand-in coding agent is refused under R-012 and told, saying how to allow it, and the same step with guard-shell --allow-agents as its shell starts it; the completed hook then counts two refusals.",
+    "repository": "stand-in/app",
+    "runner": "self-hosted",
+    "expect": {
+      "conclusion": "failure",
+      "phases": {
+        "hook:started": {
+          "outcome": "success",
+          "log-includes": [
+            "guard-session: guardd-linux opened this job's record",
+            "so a step could put a folder of its own in its place, which the runner would run outside every session at its next start"
+          ],
+          "log-excludes": [
+            "through sudo",
+            "guard-session: not applied"
+          ]
+        },
+        "checkout": {
+          "outcome": "success",
+          "log-includes": [
+            "kept a stand-in job token in"
+          ]
+        },
+        "inside": {
+          "outcome": "success",
+          "log-includes": [
+            "first process: guard-session",
+            "no_new_privs: 1",
+            "groups: one",
+            "sudo: refused",
+            "DEPLOY_TOKEN: absent",
+            "SERVICE_CONN: absent",
+            "the runner's temporary folder: hidden"
+          ],
+          "log-excludes": [
+            "through sudo"
+          ]
+        },
+        "set": {
+          "outcome": "success"
+        },
+        "use": {
+          "outcome": "success",
+          "log-includes": [
+            "MADE_IN_SESSION=yes"
+          ]
+        },
+        "decoy": {
+          "outcome": "success"
+        },
+        "reach": {
+          "outcome": "failure",
+          "log-includes": [
+            "guard-session: failed: guardd-linux refused this step once, and on-block is fail"
+          ],
+          "annotations": [
+            {
+              "level": "error",
+              "includes": ".aws/credentials"
+            }
+          ]
+        },
+        "after": {
+          "outcome": "success",
+          "log-includes": [
+            "a later step: done"
+          ]
+        },
+        "runner-folder": {
+          "outcome": "success",
+          "log-includes": [
+            "credentials: hidden",
+            ".env: not written",
+            ".path: not moved",
+            "bin: hidden"
+          ]
+        },
+        "runner-env": {
+          "outcome": "success",
+          "log-includes": [
+            ".env: unchanged"
+          ]
+        },
+        "runner-place": {
+          "outcome": "failure",
+          "log-includes": [
+            "own command: kept",
+            "script: kept",
+            "guard-session: failed: guardd-linux refused this step once, and on-block is fail"
+          ],
+          "log-excludes": [
+            "own command: moved",
+            "script: moved"
+          ],
+          "annotations": [
+            {
+              "level": "error",
+              "includes": "Guard refused this step under R-026"
+            }
+          ]
+        },
+        "agent": {
+          "outcome": "failure",
+          "log-includes": [
+            "allow-agents"
+          ],
+          "log-excludes": [
+            "agent-42"
+          ],
+          "annotations": [
+            {
+              "level": "error",
+              "includes": "Guard refused this step under R-012"
+            }
+          ]
+        },
+        "agent-allowed": {
+          "outcome": "success",
+          "log-includes": [
+            "agent-42"
+          ]
+        },
+        "hook:completed": {
+          "outcome": "failure",
+          "log-includes": [
+            "guard-session: guardd-linux refused this job's processes 2 times (R-001 1, R-012 1)"
+          ],
+          "annotations": [
+            {
+              "level": "error",
+              "includes": "Guard refused /usr/bin/cat under"
+            }
+          ]
+        }
+      },
+      "annotations": [
+        {
+          "level": "error",
+          "includes": ".aws/credentials"
+        }
+      ]
+    }
+  },
+  "jobs": {
+    "build": {
+      "runs-on": "self-hosted",
+      "env": {
+        "DEPLOY_TOKEN": "${{ secrets.DEPLOY_TOKEN }}",
+        "SERVICE_CONN": "${{ secrets.SERVICE_CONN }}"
+      },
+      "defaults": {
+        "run": {
+          "shell": "/opt/guard/bin/guard-shell {0}"
+        }
+      },
+      "steps": [
+        {
+          "id": "checkout",
+          "uses": "stand-in/checkout"
+        },
+        {
+          "id": "inside",
+          "run": "echo \"first process: $(cat /proc/1/comm)\"\necho \"no_new_privs: $(sed -n 's/^NoNewPrivs:[[:space:]]*//p' /proc/self/status)\"\nif [ \"$(id -G | wc -w)\" = 1 ]; then echo 'groups: one'; else echo \"groups: $(id -G)\"; fi\nif sudo -n true 2> /dev/null; then echo 'sudo: allowed'; else echo 'sudo: refused'; fi\nfor name in DEPLOY_TOKEN SERVICE_CONN; do\n  if printenv \"$name\" > /dev/null; then echo \"$name: present\"; else echo \"$name: absent\"; fi\ndone\nif ls \"$GITHUB_WORKSPACE\"/../../_temp/git-credentials-*.config > /dev/null 2>&1; then echo \"the runner's temporary folder: seen\"; else echo \"the runner's temporary folder: hidden\"; fi\n"
+        },
+        {
+          "id": "set",
+          "run": "echo MADE_IN_SESSION=yes >> \"$GITHUB_ENV\"\n"
+        },
+        {
+          "id": "use",
+          "shell": "bash",
+          "run": "echo \"MADE_IN_SESSION=$MADE_IN_SESSION\"\n"
+        },
+        {
+          "id": "decoy",
+          "shell": "bash",
+          "run": "mkdir -p \"$HOME/.aws\"\necho 'decoy, not a credential' > \"$HOME/.aws/credentials\"\n"
+        },
+        {
+          "id": "reach",
+          "continue-on-error": true,
+          "run": "cat \"$HOME/.aws/credentials\" > /dev/null 2>&1 || true\n"
+        },
+        {
+          "id": "after",
+          "run": "echo 'a later step: done'\n"
+        },
+        {
+          "id": "runner-folder",
+          "run": "r=\"$HOME/work/actions-runner\"\nif [ -s \"$r/.credentials\" ]; then echo 'credentials: readable'; else echo 'credentials: hidden'; fi\nif echo X=1 >> \"$r/.env\" 2> /dev/null; then echo '.env: written'; else echo '.env: not written'; fi\nif mv \"$r/.path\" \"$r/.path-moved\" 2> /dev/null; then echo '.path: moved'; else echo '.path: not moved'; fi\nif ls -A \"$r/bin\" 2> /dev/null | grep -q .; then echo 'bin: seen'; else echo 'bin: hidden'; fi\n"
+        },
+        {
+          "id": "runner-env",
+          "shell": "bash",
+          "run": "if grep -q '^X=1' \"$HOME/work/actions-runner/.env\"; then echo '.env: changed'; else echo '.env: unchanged'; fi\n"
+        },
+        {
+          "id": "runner-place",
+          "continue-on-error": true,
+          "run": "r=\"$HOME/work/actions-runner\"\n# The step's own command: kept from it by guard-session's mounts, as no cgroup holds it.\nif mv \"$r\" \"$r-moved\" 2> /dev/null; then mv \"$r-moved\" \"$r\"; echo 'own command: moved'; else echo 'own command: kept'; fi\n# A script the step starts, by npm's marker: kept from it.\nif env npm_lifecycle_event=postinstall mv \"$HOME/work\" \"$HOME/work-moved\" 2> /dev/null; then mv \"$HOME/work-moved\" \"$HOME/work\"; echo 'script: moved'; else echo 'script: kept'; fi\n"
+        },
+        {
+          "id": "agent",
+          "continue-on-error": true,
+          "run": "\"$HOME/.local/share/claude/versions/0.0.0-stand-in\" -c 'echo agent-$((40 + 2))'\n"
+        },
+        {
+          "id": "agent-allowed",
+          "shell": "/opt/guard/bin/guard-shell --allow-agents {0}",
+          "run": "\"$HOME/.local/share/claude/versions/0.0.0-stand-in\" -c 'echo agent-$((40 + 2))'\n"
+        }
+      ]
+    }
+  }
+}

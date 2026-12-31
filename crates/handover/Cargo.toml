@@ -1,0 +1,11 @@
+[package]
+name = "handover"
+description = "How two guardds in two slots hand the primary's duties from one to the other: the messages, the state machine for each side and the check of the other side's identity"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true

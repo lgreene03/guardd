@@ -1,0 +1,87 @@
+#!/bin/sh
+# Guard's package, after its files are removed. It acts only where the
+# package's own record, /var/lib/guard/package-install, says the package made
+# or took over the install here, so a purge long after a remove never touches
+# an install of Guard made since, by hand.
+#
+# On remove, the setup script's own uninstall again, from the copy it keeps in
+# /opt/guard/bin, if that copy is still there: as after a remove whose prerm
+# did not reach its uninstall. Never on purge.
+#
+# On purge, the configuration: what an uninstall that could not put
+# everything back left in /etc/guard-linux, but only while no install of
+# Guard is here, which setup.conf or the setup script's copy would show. What
+# the record of the settings held is said, and written to the journal, before
+# it goes. Then the pins of Guard's BPF programs,
+# should an uninstall have left them, and the package's record.
+set -e
+ETC=/etc/guard-linux
+PINS=/sys/fs/bpf/guard-linux
+STATE=/var/lib/guard
+RECORD=$STATE/package-install
+
+forget() {
+	rm -f "$RECORD"
+	rmdir "$STATE" 2> /dev/null || true
+}
+
+case "$1" in
+remove)
+	if [ -f "$RECORD" ] && [ -f /opt/guard/bin/guard-setup ]; then
+		if sh /opt/guard/bin/guard-setup uninstall; then
+			forget
+		else
+			echo "guard postrm: the uninstall above left what it names" >&2
+		fi
+	fi
+	;;
+purge)
+	[ -f "$RECORD" ] || exit 0
+	if [ -e "$ETC/setup.conf" ] || [ -e /opt/guard/bin/guard-setup ]; then
+		echo "guard postrm: an install of Guard is here that the package did not make, so it is left as it is"
+		forget
+		exit 0
+	fi
+	if [ -d "$ETC" ] && [ ! -L "$ETC" ]; then
+		for f in consumers restore; do
+			[ -f "$ETC/$f" ] && [ ! -L "$ETC/$f" ] || continue
+			if [ "$f" = restore ]; then
+				echo "guard postrm: the settings found before --bind-tools, which the uninstall could not all put back:"
+				grep -v '^#' "$ETC/$f" | while IFS= read -r pm_line; do
+					echo "guard postrm:   $pm_line"
+					logger -t guard-postrm "purged the record of a setting found before --bind-tools, which the uninstall could not put back: $pm_line" 2> /dev/null || true
+				done
+			fi
+			rm -f "$ETC/$f"
+			echo "guard postrm: removed $ETC/$f"
+		done
+		if rmdir "$ETC" 2> /dev/null; then
+			echo "guard postrm: removed $ETC"
+		else
+			echo "guard postrm: kept $ETC, which still holds: $(ls -A "$ETC" | tr '\n' ' ')"
+		fi
+	fi
+	# With no guardd-linux, pins an uninstall left would go on refusing
+	# until a reboot: each link and map by its name, then the folder, never
+	# through a link.
+	if [ -d "$PINS" ] && [ ! -L "$PINS" ]; then
+		for f in "$PINS"/link-* "$PINS"/map-*; do
+			if [ -e "$f" ]; then
+				rm -f -- "$f"
+			fi
+		done
+		if rmdir "$PINS" 2> /dev/null; then
+			echo "guard postrm: removed $PINS"
+		else
+			echo "guard postrm: kept $PINS, which holds what is not Guard's: $(ls -A "$PINS" | tr '\n' ' ')"
+		fi
+	fi
+	forget
+	;;
+upgrade | failed-upgrade | abort-install | abort-upgrade | disappear) ;;
+*)
+	echo "guard postrm: called with an unknown argument: $1" >&2
+	exit 1
+	;;
+esac
+exit 0

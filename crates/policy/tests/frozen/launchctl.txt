@@ -1,0 +1,785 @@
+# launchctl's arguments, tab separated, argv[0] first: each subcommand its code names and others, with
+# the jobs and files that are Guard's and ones that are not.
+	bootstrap
+/bin/launchctl	bootstrap	gui/501	/tmp/x.plist
+launchctl
+launchctl	
+launchctl		-F
+launchctl		-w
+launchctl		-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl		/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl		/tmp/x.plist
+launchctl		gui/501
+launchctl		gui/501	/tmp/x.plist
+launchctl		gui/501/local.guard.menu
+launchctl		local.example.job
+launchctl		local.guard.broker
+launchctl		local.guard.guardd
+launchctl		system
+launchctl		system/local.guard.guardd
+launchctl		user/501
+launchctl	ASUSER
+launchctl	ASUSER	-F
+launchctl	ASUSER	-w
+launchctl	ASUSER	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	ASUSER	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	ASUSER	/tmp/x.plist
+launchctl	ASUSER	gui/501
+launchctl	ASUSER	gui/501	/tmp/x.plist
+launchctl	ASUSER	gui/501/local.guard.menu
+launchctl	ASUSER	local.example.job
+launchctl	ASUSER	local.guard.broker
+launchctl	ASUSER	local.guard.guardd
+launchctl	ASUSER	system
+launchctl	ASUSER	system/local.guard.guardd
+launchctl	ASUSER	user/501
+launchctl	BOOTSTRAP
+launchctl	BOOTSTRAP	-F
+launchctl	BOOTSTRAP	-w
+launchctl	BOOTSTRAP	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	BOOTSTRAP	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	BOOTSTRAP	/tmp/x.plist
+launchctl	BOOTSTRAP	gui/501
+launchctl	BOOTSTRAP	gui/501	/tmp/x.plist
+launchctl	BOOTSTRAP	gui/501/local.guard.menu
+launchctl	BOOTSTRAP	local.example.job
+launchctl	BOOTSTRAP	local.guard.broker
+launchctl	BOOTSTRAP	local.guard.guardd
+launchctl	BOOTSTRAP	system
+launchctl	BOOTSTRAP	system/local.guard.guardd
+launchctl	BOOTSTRAP	user/501
+launchctl	Bootstrap
+launchctl	Bootstrap	-F
+launchctl	Bootstrap	-w
+launchctl	Bootstrap	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	Bootstrap	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	Bootstrap	/tmp/x.plist
+launchctl	Bootstrap	gui/501
+launchctl	Bootstrap	gui/501	/tmp/x.plist
+launchctl	Bootstrap	gui/501/local.guard.menu
+launchctl	Bootstrap	local.example.job
+launchctl	Bootstrap	local.guard.broker
+launchctl	Bootstrap	local.guard.guardd
+launchctl	Bootstrap	system
+launchctl	Bootstrap	system/local.guard.guardd
+launchctl	Bootstrap	user/501
+launchctl	asuser
+launchctl	asuser	-F
+launchctl	asuser	-w
+launchctl	asuser	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	asuser	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	asuser	/tmp/x.plist
+launchctl	asuser	gui/501
+launchctl	asuser	gui/501	/tmp/x.plist
+launchctl	asuser	gui/501/local.guard.menu
+launchctl	asuser	local.example.job
+launchctl	asuser	local.guard.broker
+launchctl	asuser	local.guard.guardd
+launchctl	asuser	system
+launchctl	asuser	system/local.guard.guardd
+launchctl	asuser	user/501
+launchctl	attach
+launchctl	attach	-F
+launchctl	attach	-w
+launchctl	attach	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	attach	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	attach	/tmp/x.plist
+launchctl	attach	gui/501
+launchctl	attach	gui/501	/tmp/x.plist
+launchctl	attach	gui/501/local.guard.menu
+launchctl	attach	local.example.job
+launchctl	attach	local.guard.broker
+launchctl	attach	local.guard.guardd
+launchctl	attach	system
+launchctl	attach	system/local.guard.guardd
+launchctl	attach	user/501
+launchctl	blame
+launchctl	blame	-F
+launchctl	blame	-w
+launchctl	blame	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	blame	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	blame	/tmp/x.plist
+launchctl	blame	gui/501
+launchctl	blame	gui/501	/tmp/x.plist
+launchctl	blame	gui/501/local.guard.menu
+launchctl	blame	local.example.job
+launchctl	blame	local.guard.broker
+launchctl	blame	local.guard.guardd
+launchctl	blame	system
+launchctl	blame	system/local.guard.guardd
+launchctl	blame	user/501
+launchctl	bootout
+launchctl	bootout	-F
+launchctl	bootout	-w
+launchctl	bootout	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bootout	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bootout	/tmp/x.plist
+launchctl	bootout	gui/501
+launchctl	bootout	gui/501	/tmp/x.plist
+launchctl	bootout	gui/501/local.guard.menu
+launchctl	bootout	local.example.job
+launchctl	bootout	local.guard.broker
+launchctl	bootout	local.guard.guardd
+launchctl	bootout	system
+launchctl	bootout	system/local.guard.guardd
+launchctl	bootout	user/501
+launchctl	bootshell
+launchctl	bootshell	-F
+launchctl	bootshell	-w
+launchctl	bootshell	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bootshell	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bootshell	/tmp/x.plist
+launchctl	bootshell	gui/501
+launchctl	bootshell	gui/501	/tmp/x.plist
+launchctl	bootshell	gui/501/local.guard.menu
+launchctl	bootshell	local.example.job
+launchctl	bootshell	local.guard.broker
+launchctl	bootshell	local.guard.guardd
+launchctl	bootshell	system
+launchctl	bootshell	system/local.guard.guardd
+launchctl	bootshell	user/501
+launchctl	bootstrap
+launchctl	bootstrap	-F
+launchctl	bootstrap	-w
+launchctl	bootstrap	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bootstrap	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bootstrap	/tmp/x.plist
+launchctl	bootstrap	gui/501
+launchctl	bootstrap	gui/501	/tmp/x.plist
+launchctl	bootstrap	gui/501/local.guard.menu
+launchctl	bootstrap	local.example.job
+launchctl	bootstrap	local.guard.broker
+launchctl	bootstrap	local.guard.guardd
+launchctl	bootstrap	system
+launchctl	bootstrap	system/local.guard.guardd
+launchctl	bootstrap	user/501
+launchctl	bsexec
+launchctl	bsexec	-F
+launchctl	bsexec	-w
+launchctl	bsexec	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bsexec	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	bsexec	/tmp/x.plist
+launchctl	bsexec	gui/501
+launchctl	bsexec	gui/501	/tmp/x.plist
+launchctl	bsexec	gui/501/local.guard.menu
+launchctl	bsexec	local.example.job
+launchctl	bsexec	local.guard.broker
+launchctl	bsexec	local.guard.guardd
+launchctl	bsexec	system
+launchctl	bsexec	system/local.guard.guardd
+launchctl	bsexec	user/501
+launchctl	config
+launchctl	config	-F
+launchctl	config	-w
+launchctl	config	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	config	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	config	/tmp/x.plist
+launchctl	config	gui/501
+launchctl	config	gui/501	/tmp/x.plist
+launchctl	config	gui/501/local.guard.menu
+launchctl	config	local.example.job
+launchctl	config	local.guard.broker
+launchctl	config	local.guard.guardd
+launchctl	config	system
+launchctl	config	system/local.guard.guardd
+launchctl	config	user/501
+launchctl	debug
+launchctl	debug	-F
+launchctl	debug	-w
+launchctl	debug	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	debug	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	debug	/tmp/x.plist
+launchctl	debug	gui/501
+launchctl	debug	gui/501	/tmp/x.plist
+launchctl	debug	gui/501/local.guard.menu
+launchctl	debug	local.example.job
+launchctl	debug	local.guard.broker
+launchctl	debug	local.guard.guardd
+launchctl	debug	system
+launchctl	debug	system/local.guard.guardd
+launchctl	debug	user/501
+launchctl	disable
+launchctl	disable	-F
+launchctl	disable	-w
+launchctl	disable	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	disable	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	disable	/tmp/x.plist
+launchctl	disable	gui/501
+launchctl	disable	gui/501	/tmp/x.plist
+launchctl	disable	gui/501/local.guard.menu
+launchctl	disable	local.example.job
+launchctl	disable	local.guard.broker
+launchctl	disable	local.guard.guardd
+launchctl	disable	system
+launchctl	disable	system/local.guard.guardd
+launchctl	disable	user/501
+launchctl	dumpjpcategory
+launchctl	dumpjpcategory	-F
+launchctl	dumpjpcategory	-w
+launchctl	dumpjpcategory	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	dumpjpcategory	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	dumpjpcategory	/tmp/x.plist
+launchctl	dumpjpcategory	gui/501
+launchctl	dumpjpcategory	gui/501	/tmp/x.plist
+launchctl	dumpjpcategory	gui/501/local.guard.menu
+launchctl	dumpjpcategory	local.example.job
+launchctl	dumpjpcategory	local.guard.broker
+launchctl	dumpjpcategory	local.guard.guardd
+launchctl	dumpjpcategory	system
+launchctl	dumpjpcategory	system/local.guard.guardd
+launchctl	dumpjpcategory	user/501
+launchctl	dumpstate
+launchctl	dumpstate	-F
+launchctl	dumpstate	-w
+launchctl	dumpstate	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	dumpstate	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	dumpstate	/tmp/x.plist
+launchctl	dumpstate	gui/501
+launchctl	dumpstate	gui/501	/tmp/x.plist
+launchctl	dumpstate	gui/501/local.guard.menu
+launchctl	dumpstate	local.example.job
+launchctl	dumpstate	local.guard.broker
+launchctl	dumpstate	local.guard.guardd
+launchctl	dumpstate	system
+launchctl	dumpstate	system/local.guard.guardd
+launchctl	dumpstate	user/501
+launchctl	enable
+launchctl	enable	-F
+launchctl	enable	-w
+launchctl	enable	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	enable	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	enable	/tmp/x.plist
+launchctl	enable	gui/501
+launchctl	enable	gui/501	/tmp/x.plist
+launchctl	enable	gui/501/local.guard.menu
+launchctl	enable	local.example.job
+launchctl	enable	local.guard.broker
+launchctl	enable	local.guard.guardd
+launchctl	enable	system
+launchctl	enable	system/local.guard.guardd
+launchctl	enable	user/501
+launchctl	error
+launchctl	error	-F
+launchctl	error	-w
+launchctl	error	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	error	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	error	/tmp/x.plist
+launchctl	error	gui/501
+launchctl	error	gui/501	/tmp/x.plist
+launchctl	error	gui/501/local.guard.menu
+launchctl	error	local.example.job
+launchctl	error	local.guard.broker
+launchctl	error	local.guard.guardd
+launchctl	error	system
+launchctl	error	system/local.guard.guardd
+launchctl	error	user/501
+launchctl	examine
+launchctl	examine	-F
+launchctl	examine	-w
+launchctl	examine	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	examine	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	examine	/tmp/x.plist
+launchctl	examine	gui/501
+launchctl	examine	gui/501	/tmp/x.plist
+launchctl	examine	gui/501/local.guard.menu
+launchctl	examine	local.example.job
+launchctl	examine	local.guard.broker
+launchctl	examine	local.guard.guardd
+launchctl	examine	system
+launchctl	examine	system/local.guard.guardd
+launchctl	examine	user/501
+launchctl	getenv
+launchctl	getenv	-F
+launchctl	getenv	-w
+launchctl	getenv	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	getenv	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	getenv	/tmp/x.plist
+launchctl	getenv	gui/501
+launchctl	getenv	gui/501	/tmp/x.plist
+launchctl	getenv	gui/501/local.guard.menu
+launchctl	getenv	local.example.job
+launchctl	getenv	local.guard.broker
+launchctl	getenv	local.guard.guardd
+launchctl	getenv	system
+launchctl	getenv	system/local.guard.guardd
+launchctl	getenv	user/501
+launchctl	help
+launchctl	help	-F
+launchctl	help	-w
+launchctl	help	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	help	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	help	/tmp/x.plist
+launchctl	help	gui/501
+launchctl	help	gui/501	/tmp/x.plist
+launchctl	help	gui/501/local.guard.menu
+launchctl	help	local.example.job
+launchctl	help	local.guard.broker
+launchctl	help	local.guard.guardd
+launchctl	help	system
+launchctl	help	system/local.guard.guardd
+launchctl	help	user/501
+launchctl	hostinfo
+launchctl	hostinfo	-F
+launchctl	hostinfo	-w
+launchctl	hostinfo	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	hostinfo	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	hostinfo	/tmp/x.plist
+launchctl	hostinfo	gui/501
+launchctl	hostinfo	gui/501	/tmp/x.plist
+launchctl	hostinfo	gui/501/local.guard.menu
+launchctl	hostinfo	local.example.job
+launchctl	hostinfo	local.guard.broker
+launchctl	hostinfo	local.guard.guardd
+launchctl	hostinfo	system
+launchctl	hostinfo	system/local.guard.guardd
+launchctl	hostinfo	user/501
+launchctl	kickstart
+launchctl	kickstart	-F
+launchctl	kickstart	-w
+launchctl	kickstart	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	kickstart	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	kickstart	/tmp/x.plist
+launchctl	kickstart	gui/501
+launchctl	kickstart	gui/501	/tmp/x.plist
+launchctl	kickstart	gui/501/local.guard.menu
+launchctl	kickstart	local.example.job
+launchctl	kickstart	local.guard.broker
+launchctl	kickstart	local.guard.guardd
+launchctl	kickstart	system
+launchctl	kickstart	system/local.guard.guardd
+launchctl	kickstart	user/501
+launchctl	kill
+launchctl	kill	-F
+launchctl	kill	-w
+launchctl	kill	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	kill	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	kill	/tmp/x.plist
+launchctl	kill	gui/501
+launchctl	kill	gui/501	/tmp/x.plist
+launchctl	kill	gui/501/local.guard.menu
+launchctl	kill	local.example.job
+launchctl	kill	local.guard.broker
+launchctl	kill	local.guard.guardd
+launchctl	kill	system
+launchctl	kill	system/local.guard.guardd
+launchctl	kill	user/501
+launchctl	limit
+launchctl	limit	-F
+launchctl	limit	-w
+launchctl	limit	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	limit	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	limit	/tmp/x.plist
+launchctl	limit	gui/501
+launchctl	limit	gui/501	/tmp/x.plist
+launchctl	limit	gui/501/local.guard.menu
+launchctl	limit	local.example.job
+launchctl	limit	local.guard.broker
+launchctl	limit	local.guard.guardd
+launchctl	limit	system
+launchctl	limit	system/local.guard.guardd
+launchctl	limit	user/501
+launchctl	list
+launchctl	list	-F
+launchctl	list	-w
+launchctl	list	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	list	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	list	/tmp/x.plist
+launchctl	list	gui/501
+launchctl	list	gui/501	/tmp/x.plist
+launchctl	list	gui/501/local.guard.menu
+launchctl	list	local.example.job
+launchctl	list	local.guard.broker
+launchctl	list	local.guard.guardd
+launchctl	list	system
+launchctl	list	system/local.guard.guardd
+launchctl	list	user/501
+launchctl	load
+launchctl	load	-F
+launchctl	load	-w
+launchctl	load	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	load	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	load	/tmp/x.plist
+launchctl	load	gui/501
+launchctl	load	gui/501	/tmp/x.plist
+launchctl	load	gui/501/local.guard.menu
+launchctl	load	local.example.job
+launchctl	load	local.guard.broker
+launchctl	load	local.guard.guardd
+launchctl	load	system
+launchctl	load	system/local.guard.guardd
+launchctl	load	user/501
+launchctl	managername
+launchctl	managername	-F
+launchctl	managername	-w
+launchctl	managername	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	managername	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	managername	/tmp/x.plist
+launchctl	managername	gui/501
+launchctl	managername	gui/501	/tmp/x.plist
+launchctl	managername	gui/501/local.guard.menu
+launchctl	managername	local.example.job
+launchctl	managername	local.guard.broker
+launchctl	managername	local.guard.guardd
+launchctl	managername	system
+launchctl	managername	system/local.guard.guardd
+launchctl	managername	user/501
+launchctl	managerpid
+launchctl	managerpid	-F
+launchctl	managerpid	-w
+launchctl	managerpid	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	managerpid	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	managerpid	/tmp/x.plist
+launchctl	managerpid	gui/501
+launchctl	managerpid	gui/501	/tmp/x.plist
+launchctl	managerpid	gui/501/local.guard.menu
+launchctl	managerpid	local.example.job
+launchctl	managerpid	local.guard.broker
+launchctl	managerpid	local.guard.guardd
+launchctl	managerpid	system
+launchctl	managerpid	system/local.guard.guardd
+launchctl	managerpid	user/501
+launchctl	manageruid
+launchctl	manageruid	-F
+launchctl	manageruid	-w
+launchctl	manageruid	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	manageruid	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	manageruid	/tmp/x.plist
+launchctl	manageruid	gui/501
+launchctl	manageruid	gui/501	/tmp/x.plist
+launchctl	manageruid	gui/501/local.guard.menu
+launchctl	manageruid	local.example.job
+launchctl	manageruid	local.guard.broker
+launchctl	manageruid	local.guard.guardd
+launchctl	manageruid	system
+launchctl	manageruid	system/local.guard.guardd
+launchctl	manageruid	user/501
+launchctl	monitor
+launchctl	monitor	-F
+launchctl	monitor	-w
+launchctl	monitor	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	monitor	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	monitor	/tmp/x.plist
+launchctl	monitor	gui/501
+launchctl	monitor	gui/501	/tmp/x.plist
+launchctl	monitor	gui/501/local.guard.menu
+launchctl	monitor	local.example.job
+launchctl	monitor	local.guard.broker
+launchctl	monitor	local.guard.guardd
+launchctl	monitor	system
+launchctl	monitor	system/local.guard.guardd
+launchctl	monitor	user/501
+launchctl	plist
+launchctl	plist	-F
+launchctl	plist	-w
+launchctl	plist	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	plist	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	plist	/tmp/x.plist
+launchctl	plist	gui/501
+launchctl	plist	gui/501	/tmp/x.plist
+launchctl	plist	gui/501/local.guard.menu
+launchctl	plist	local.example.job
+launchctl	plist	local.guard.broker
+launchctl	plist	local.guard.guardd
+launchctl	plist	system
+launchctl	plist	system/local.guard.guardd
+launchctl	plist	user/501
+launchctl	print
+launchctl	print	-F
+launchctl	print	-w
+launchctl	print	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	print	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	print	/tmp/x.plist
+launchctl	print	gui/501
+launchctl	print	gui/501	/tmp/x.plist
+launchctl	print	gui/501/local.guard.menu
+launchctl	print	local.example.job
+launchctl	print	local.guard.broker
+launchctl	print	local.guard.guardd
+launchctl	print	system
+launchctl	print	system/local.guard.guardd
+launchctl	print	user/501
+launchctl	print-cache
+launchctl	print-cache	-F
+launchctl	print-cache	-w
+launchctl	print-cache	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	print-cache	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	print-cache	/tmp/x.plist
+launchctl	print-cache	gui/501
+launchctl	print-cache	gui/501	/tmp/x.plist
+launchctl	print-cache	gui/501/local.guard.menu
+launchctl	print-cache	local.example.job
+launchctl	print-cache	local.guard.broker
+launchctl	print-cache	local.guard.guardd
+launchctl	print-cache	system
+launchctl	print-cache	system/local.guard.guardd
+launchctl	print-cache	user/501
+launchctl	print-disabled
+launchctl	print-disabled	-F
+launchctl	print-disabled	-w
+launchctl	print-disabled	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	print-disabled	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	print-disabled	/tmp/x.plist
+launchctl	print-disabled	gui/501
+launchctl	print-disabled	gui/501	/tmp/x.plist
+launchctl	print-disabled	gui/501/local.guard.menu
+launchctl	print-disabled	local.example.job
+launchctl	print-disabled	local.guard.broker
+launchctl	print-disabled	local.guard.guardd
+launchctl	print-disabled	system
+launchctl	print-disabled	system/local.guard.guardd
+launchctl	print-disabled	user/501
+launchctl	procinfo
+launchctl	procinfo	-F
+launchctl	procinfo	-w
+launchctl	procinfo	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	procinfo	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	procinfo	/tmp/x.plist
+launchctl	procinfo	gui/501
+launchctl	procinfo	gui/501	/tmp/x.plist
+launchctl	procinfo	gui/501/local.guard.menu
+launchctl	procinfo	local.example.job
+launchctl	procinfo	local.guard.broker
+launchctl	procinfo	local.guard.guardd
+launchctl	procinfo	system
+launchctl	procinfo	system/local.guard.guardd
+launchctl	procinfo	user/501
+launchctl	reboot
+launchctl	reboot	-F
+launchctl	reboot	-w
+launchctl	reboot	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	reboot	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	reboot	/tmp/x.plist
+launchctl	reboot	gui/501
+launchctl	reboot	gui/501	/tmp/x.plist
+launchctl	reboot	gui/501/local.guard.menu
+launchctl	reboot	local.example.job
+launchctl	reboot	local.guard.broker
+launchctl	reboot	local.guard.guardd
+launchctl	reboot	system
+launchctl	reboot	system/local.guard.guardd
+launchctl	reboot	user/501
+launchctl	remove
+launchctl	remove	-F
+launchctl	remove	-w
+launchctl	remove	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	remove	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	remove	/tmp/x.plist
+launchctl	remove	gui/501
+launchctl	remove	gui/501	/tmp/x.plist
+launchctl	remove	gui/501/local.guard.menu
+launchctl	remove	local.example.job
+launchctl	remove	local.guard.broker
+launchctl	remove	local.guard.guardd
+launchctl	remove	system
+launchctl	remove	system/local.guard.guardd
+launchctl	remove	user/501
+launchctl	resolveport
+launchctl	resolveport	-F
+launchctl	resolveport	-w
+launchctl	resolveport	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	resolveport	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	resolveport	/tmp/x.plist
+launchctl	resolveport	gui/501
+launchctl	resolveport	gui/501	/tmp/x.plist
+launchctl	resolveport	gui/501/local.guard.menu
+launchctl	resolveport	local.example.job
+launchctl	resolveport	local.guard.broker
+launchctl	resolveport	local.guard.guardd
+launchctl	resolveport	system
+launchctl	resolveport	system/local.guard.guardd
+launchctl	resolveport	user/501
+launchctl	runstats
+launchctl	runstats	-F
+launchctl	runstats	-w
+launchctl	runstats	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	runstats	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	runstats	/tmp/x.plist
+launchctl	runstats	gui/501
+launchctl	runstats	gui/501	/tmp/x.plist
+launchctl	runstats	gui/501/local.guard.menu
+launchctl	runstats	local.example.job
+launchctl	runstats	local.guard.broker
+launchctl	runstats	local.guard.guardd
+launchctl	runstats	system
+launchctl	runstats	system/local.guard.guardd
+launchctl	runstats	user/501
+launchctl	setenv
+launchctl	setenv	-F
+launchctl	setenv	-w
+launchctl	setenv	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	setenv	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	setenv	/tmp/x.plist
+launchctl	setenv	gui/501
+launchctl	setenv	gui/501	/tmp/x.plist
+launchctl	setenv	gui/501/local.guard.menu
+launchctl	setenv	local.example.job
+launchctl	setenv	local.guard.broker
+launchctl	setenv	local.guard.guardd
+launchctl	setenv	system
+launchctl	setenv	system/local.guard.guardd
+launchctl	setenv	user/501
+launchctl	shutdown
+launchctl	shutdown	-F
+launchctl	shutdown	-w
+launchctl	shutdown	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	shutdown	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	shutdown	/tmp/x.plist
+launchctl	shutdown	gui/501
+launchctl	shutdown	gui/501	/tmp/x.plist
+launchctl	shutdown	gui/501/local.guard.menu
+launchctl	shutdown	local.example.job
+launchctl	shutdown	local.guard.broker
+launchctl	shutdown	local.guard.guardd
+launchctl	shutdown	system
+launchctl	shutdown	system/local.guard.guardd
+launchctl	shutdown	user/501
+launchctl	singleuser
+launchctl	singleuser	-F
+launchctl	singleuser	-w
+launchctl	singleuser	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	singleuser	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	singleuser	/tmp/x.plist
+launchctl	singleuser	gui/501
+launchctl	singleuser	gui/501	/tmp/x.plist
+launchctl	singleuser	gui/501/local.guard.menu
+launchctl	singleuser	local.example.job
+launchctl	singleuser	local.guard.broker
+launchctl	singleuser	local.guard.guardd
+launchctl	singleuser	system
+launchctl	singleuser	system/local.guard.guardd
+launchctl	singleuser	user/501
+launchctl	start
+launchctl	start	-F
+launchctl	start	-w
+launchctl	start	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	start	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	start	/tmp/x.plist
+launchctl	start	gui/501
+launchctl	start	gui/501	/tmp/x.plist
+launchctl	start	gui/501/local.guard.menu
+launchctl	start	local.example.job
+launchctl	start	local.guard.broker
+launchctl	start	local.guard.guardd
+launchctl	start	system
+launchctl	start	system/local.guard.guardd
+launchctl	start	user/501
+launchctl	stop
+launchctl	stop	-F
+launchctl	stop	-w
+launchctl	stop	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	stop	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	stop	/tmp/x.plist
+launchctl	stop	gui/501
+launchctl	stop	gui/501	/tmp/x.plist
+launchctl	stop	gui/501/local.guard.menu
+launchctl	stop	local.example.job
+launchctl	stop	local.guard.broker
+launchctl	stop	local.guard.guardd
+launchctl	stop	system
+launchctl	stop	system/local.guard.guardd
+launchctl	stop	user/501
+launchctl	submit
+launchctl	submit	-F
+launchctl	submit	-w
+launchctl	submit	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	submit	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	submit	/tmp/x.plist
+launchctl	submit	gui/501
+launchctl	submit	gui/501	/tmp/x.plist
+launchctl	submit	gui/501/local.guard.menu
+launchctl	submit	local.example.job
+launchctl	submit	local.guard.broker
+launchctl	submit	local.guard.guardd
+launchctl	submit	system
+launchctl	submit	system/local.guard.guardd
+launchctl	submit	user/501
+launchctl	uncache
+launchctl	uncache	-F
+launchctl	uncache	-w
+launchctl	uncache	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	uncache	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	uncache	/tmp/x.plist
+launchctl	uncache	gui/501
+launchctl	uncache	gui/501	/tmp/x.plist
+launchctl	uncache	gui/501/local.guard.menu
+launchctl	uncache	local.example.job
+launchctl	uncache	local.guard.broker
+launchctl	uncache	local.guard.guardd
+launchctl	uncache	system
+launchctl	uncache	system/local.guard.guardd
+launchctl	uncache	user/501
+launchctl	unload
+launchctl	unload	-F
+launchctl	unload	-w
+launchctl	unload	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	unload	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	unload	/tmp/x.plist
+launchctl	unload	gui/501
+launchctl	unload	gui/501	/tmp/x.plist
+launchctl	unload	gui/501/local.guard.menu
+launchctl	unload	local.example.job
+launchctl	unload	local.guard.broker
+launchctl	unload	local.guard.guardd
+launchctl	unload	system
+launchctl	unload	system/local.guard.guardd
+launchctl	unload	user/501
+launchctl	unsetenv
+launchctl	unsetenv	-F
+launchctl	unsetenv	-w
+launchctl	unsetenv	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	unsetenv	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	unsetenv	/tmp/x.plist
+launchctl	unsetenv	gui/501
+launchctl	unsetenv	gui/501	/tmp/x.plist
+launchctl	unsetenv	gui/501/local.guard.menu
+launchctl	unsetenv	local.example.job
+launchctl	unsetenv	local.guard.broker
+launchctl	unsetenv	local.guard.guardd
+launchctl	unsetenv	system
+launchctl	unsetenv	system/local.guard.guardd
+launchctl	unsetenv	user/501
+launchctl	userswitch
+launchctl	userswitch	-F
+launchctl	userswitch	-w
+launchctl	userswitch	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	userswitch	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	userswitch	/tmp/x.plist
+launchctl	userswitch	gui/501
+launchctl	userswitch	gui/501	/tmp/x.plist
+launchctl	userswitch	gui/501/local.guard.menu
+launchctl	userswitch	local.example.job
+launchctl	userswitch	local.guard.broker
+launchctl	userswitch	local.guard.guardd
+launchctl	userswitch	system
+launchctl	userswitch	system/local.guard.guardd
+launchctl	userswitch	user/501
+launchctl	variant
+launchctl	variant	-F
+launchctl	variant	-w
+launchctl	variant	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	variant	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	variant	/tmp/x.plist
+launchctl	variant	gui/501
+launchctl	variant	gui/501	/tmp/x.plist
+launchctl	variant	gui/501/local.guard.menu
+launchctl	variant	local.example.job
+launchctl	variant	local.guard.broker
+launchctl	variant	local.guard.guardd
+launchctl	variant	system
+launchctl	variant	system/local.guard.guardd
+launchctl	variant	user/501
+launchctl	version
+launchctl	version	-F
+launchctl	version	-w
+launchctl	version	-w	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	version	/Library/LaunchDaemons/local.guard.guardd.plist
+launchctl	version	/tmp/x.plist
+launchctl	version	gui/501
+launchctl	version	gui/501	/tmp/x.plist
+launchctl	version	gui/501/local.guard.menu
+launchctl	version	local.example.job
+launchctl	version	local.guard.broker
+launchctl	version	local.guard.guardd
+launchctl	version	system
+launchctl	version	system/local.guard.guardd
+launchctl	version	user/501

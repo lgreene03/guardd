@@ -1,0 +1,67 @@
+# How coding agents are installed on Linux, one install a row, checked 2026-12-30.
+# The tests hold guardd-linux, guard status and guard-setup.sh to it: add a row
+# when an agent ships another way, and the tests say what no longer matches.
+# start: what the developer starts, or - where another program starts it; ~ is the home.
+# start_is: link, to runs; shim, a shell script or a manager's own program that
+# starts it; or - where start is what runs. runs: the native program, or the script
+# by_node or by_python runs. held: whether the default roots hold it.
+# login: whether it may read its own saved login there: yes; root, as a program
+# only root can change; no; or -, for one Guard does not hold or judge so.
+# named: whether guard status and guard-setup.sh check name it when it is there.
+# source: where the layout was read; "layout" is the package manager's usual one,
+# and "unconfirmed" was not read anywhere.
+agent	installed	start	start_is	runs	how	held	login	named	source
+claude_code	native installer	~/.local/bin/claude	link	~/.local/share/claude/versions/2.1.358	native	yes	yes	yes	https://code.claude.com/docs/en/setup
+claude_code	npm, a prefix in the home	~/.npm-global/bin/claude	link	~/.npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	yes	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs
+claude_code	npm, the system prefix	/usr/local/bin/claude	link	/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	yes	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs
+claude_code	npm before 2.1.113	/usr/local/bin/claude	link	/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js	by_node	yes	yes	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/2.1.112
+claude_code	npm, while its own update replaces it	-	-	~/.npm-global/lib/node_modules/@anthropic-ai/.claude-code-tVWAnUUt/bin/claude.exe (deleted)	native	yes	yes	no	https://code.claude.com/docs/en/troubleshoot-install
+claude_code	npm, started by its fallback, cli-wrapper.cjs	-	-	~/.npm-global/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-linux-x64-musl/claude	native	yes	yes	no	https://unpkg.com/@anthropic-ai/claude-code-linux-x64/?meta
+claude_code	npm local, by old versions	~/.claude/local/node_modules/.bin/claude	link	~/.claude/local/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	no	yes	https://code.claude.com/docs/en/troubleshoot-install
+claude_code	nvm	~/.nvm/versions/node/v24.1.0/bin/claude	link	~/.nvm/versions/node/v24.1.0/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	yes	yes	https://code.claude.com/docs/en/troubleshoot-install
+claude_code	fnm	~/.local/share/fnm/node-versions/v24.1.0/installation/bin/claude	link	~/.local/share/fnm/node-versions/v24.1.0/installation/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	yes	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs; layout
+claude_code	Volta	~/.volta/bin/claude	shim	~/.volta/tools/image/packages/@anthropic-ai/claude-code/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	yes	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs; layout
+claude_code	pnpm	~/.local/share/pnpm/claude	shim	~/.local/share/pnpm/global/5/.pnpm/@anthropic-ai+claude-code@2.1.358/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	no	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs; https://pnpm.io/settings/other
+claude_code	pnpm 11	~/.local/share/pnpm/bin/claude	shim	~/.local/share/pnpm/global/v11/4f1c/.pnpm/@anthropic-ai+claude-code@2.1.358/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	no	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs; https://pnpm.io/settings/other
+claude_code	Bun	~/.bun/bin/claude	link	~/.bun/install/global/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	no	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs; https://bun.com/docs/runtime/bunfig
+claude_code	npx	-	-	~/.npm/_npx/0a1b2c/node_modules/@anthropic-ai/claude-code/bin/claude.exe	native	yes	yes	yes	https://registry.npmjs.org/@anthropic-ai/claude-code/latest, https://unpkg.com/@anthropic-ai/claude-code/install.cjs; layout
+claude_code	dnf	/usr/bin/claude	-	/usr/bin/claude	native	yes	root	yes	https://downloads.claude.ai/claude-code/rpm/stable/repodata/repomd.xml, its file list
+claude_code	apt	/usr/bin/claude	-	/usr/bin/claude	native	yes	root	yes	unconfirmed: the repository lists no files; taken as the rpm package's
+claude_code	apk	/usr/bin/claude	-	/usr/bin/claude	native	yes	root	yes	unconfirmed: taken as the rpm package's
+claude_code	Homebrew	/home/linuxbrew/.linuxbrew/bin/claude	link	/home/linuxbrew/.linuxbrew/Caskroom/claude-code/2.1.352/claude	native	yes	yes	yes	https://formulae.brew.sh/api/cask/claude-code.json
+claude_code	VS Code extension	-	-	~/.vscode/extensions/anthropic.claude-code-2.1.358-linux-x64/resources/native-binary/claude	native	yes	yes	yes	https://open-vsx.org/vscode/unpkg/Anthropic/claude-code/2.1.358/extension/resources/native-binary
+claude_code	VS Code extension, on a remote machine	-	-	~/.vscode-server/extensions/anthropic.claude-code-2.1.358-linux-x64/resources/native-binary/claude	native	yes	yes	yes	https://open-vsx.org/vscode/unpkg/Anthropic/claude-code/2.1.358/extension/resources/native-binary; layout
+claude_code	the same extension in Cursor	-	-	~/.cursor/extensions/anthropic.claude-code-2.1.358-linux-x64/resources/native-binary/claude	native	yes	yes	yes	https://open-vsx.org/vscode/unpkg/Anthropic/claude-code/2.1.358/extension/resources/native-binary; layout
+claude_code	JetBrains plugin	-	-	~/.local/share/claude/versions/2.1.358	native	yes	yes	no	https://code.claude.com/docs/en/jetbrains: it runs the claude command and carries none
+claude_code	Claude Desktop's own copy	-	-	~/.config/Claude/claude-code/2.1.350/claude	native	yes	no	yes	https://code.claude.com/docs/en/desktop says that it keeps one; where is unconfirmed
+claude_code	Agent SDK, in a program built on it	-	-	~/work/app/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude	native	yes	no	no	https://unpkg.com/@anthropic-ai/claude-agent-sdk-linux-x64/?meta
+codex	npm, its first process	~/.npm-global/bin/codex	link	~/.npm-global/lib/node_modules/@openai/codex/bin/codex.js	by_node	yes	yes	yes	https://unpkg.com/@openai/codex/bin/codex.js, https://unpkg.com/@openai/codex@0.180.0-linux-x64/?meta
+codex	npm, its native program	-	-	~/.npm-global/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex	native	yes	yes	no	https://unpkg.com/@openai/codex/bin/codex.js, https://unpkg.com/@openai/codex@0.180.0-linux-x64/?meta
+codex	nvm	~/.nvm/versions/node/v24.1.0/bin/codex	link	~/.nvm/versions/node/v24.1.0/lib/node_modules/@openai/codex/bin/codex.js	by_node	yes	yes	yes	https://unpkg.com/@openai/codex/bin/codex.js, https://unpkg.com/@openai/codex@0.180.0-linux-x64/?meta
+codex	Volta	~/.volta/bin/codex	shim	~/.volta/tools/image/packages/@openai/codex/lib/node_modules/@openai/codex/bin/codex.js	by_node	yes	yes	yes	https://unpkg.com/@openai/codex/bin/codex.js, https://unpkg.com/@openai/codex@0.180.0-linux-x64/?meta; layout
+codex	pnpm	~/.local/share/pnpm/codex	shim	~/.local/share/pnpm/global/5/.pnpm/@openai+codex@0.180.0/node_modules/@openai/codex/bin/codex.js	by_node	yes	no	yes	https://unpkg.com/@openai/codex/bin/codex.js, https://unpkg.com/@openai/codex@0.180.0-linux-x64/?meta; https://pnpm.io/settings/other
+codex	Bun	~/.bun/bin/codex	link	~/.bun/install/global/node_modules/@openai/codex/bin/codex.js	by_node	yes	no	yes	https://unpkg.com/@openai/codex/bin/codex.js, https://unpkg.com/@openai/codex@0.180.0-linux-x64/?meta; https://bun.com/docs/runtime/bunfig
+codex	its own installer	~/.local/bin/codex	link	~/.codex/packages/standalone/releases/0.180.0-x86_64-unknown-linux-musl/bin/codex	native	yes	yes	yes	https://chatgpt.com/codex/install.sh
+codex	Homebrew	/home/linuxbrew/.linuxbrew/bin/codex	link	/home/linuxbrew/.linuxbrew/Caskroom/codex/0.180.0/bin/codex	native	yes	yes	yes	https://formulae.brew.sh/api/cask/codex.json
+codex	a release binary, under its own name	~/.local/bin/codex-x86_64-unknown-linux-musl	-	~/.local/bin/codex-x86_64-unknown-linux-musl	native	yes	no	no	https://api.github.com/repos/openai/codex/releases/latest
+codex	its server, as an editor or its installer runs it	-	-	~/.local/bin/codex-app-server	native	yes	no	no	https://api.github.com/repos/openai/codex/releases/latest
+codex	VS Code extension	-	-	~/.vscode/extensions/openai.chatgpt-26.51218.102019-linux-x64/bin/linux-x86_64/codex	native	yes	yes	yes	https://open-vsx.org/vscode/unpkg/openai/chatgpt/26.51218.102019/extension/bin lists linux-aarch64; the file's name is unconfirmed
+gemini_cli	npm	~/.npm-global/bin/gemini	link	~/.npm-global/lib/node_modules/@google/gemini-cli/bundle/gemini.js	by_node	yes	-	yes	https://registry.npmjs.org/@google/gemini-cli/latest
+gemini_cli	npm, older versions	/usr/local/bin/gemini	link	/usr/local/lib/node_modules/@google/gemini-cli/dist/index.js	by_node	yes	-	yes	https://registry.npmjs.org/@google/gemini-cli/0.20.0
+gemini_cli	nvm	~/.nvm/versions/node/v24.1.0/bin/gemini	link	~/.nvm/versions/node/v24.1.0/lib/node_modules/@google/gemini-cli/bundle/gemini.js	by_node	yes	-	yes	https://registry.npmjs.org/@google/gemini-cli/latest
+gemini_cli	Volta	~/.volta/bin/gemini	shim	~/.volta/tools/image/packages/@google/gemini-cli/lib/node_modules/@google/gemini-cli/bundle/gemini.js	by_node	yes	-	yes	https://registry.npmjs.org/@google/gemini-cli/latest; layout
+gemini_cli	pnpm	~/.local/share/pnpm/gemini	shim	~/.local/share/pnpm/global/5/.pnpm/@google+gemini-cli@0.74.1/node_modules/@google/gemini-cli/bundle/gemini.js	by_node	yes	-	yes	https://registry.npmjs.org/@google/gemini-cli/latest; https://pnpm.io/settings/other
+gemini_cli	Bun	~/.bun/bin/gemini	link	~/.bun/install/global/node_modules/@google/gemini-cli/bundle/gemini.js	by_node	yes	-	yes	https://registry.npmjs.org/@google/gemini-cli/latest; https://bun.com/docs/runtime/bunfig
+gemini_cli	npx	-	-	~/.npm/_npx/9f8e7d/node_modules/@google/gemini-cli/bundle/gemini.js	by_node	yes	-	yes	https://geminicli.com/docs/get-started/installation/; layout
+gemini_cli	Homebrew	/home/linuxbrew/.linuxbrew/bin/gemini	link	/home/linuxbrew/.linuxbrew/Cellar/gemini-cli/0.74.0/libexec/lib/node_modules/@google/gemini-cli/bundle/gemini.js	by_node	yes	-	yes	https://github.com/Homebrew/homebrew-core/blob/HEAD/Formula/g/gemini-cli.rb
+gemini_cli	its server package	-	-	~/.npm-global/lib/node_modules/@google/gemini-cli-a2a-server/dist/a2a-server.mjs	by_node	yes	-	no	https://registry.npmjs.org/@google/gemini-cli-a2a-server/latest
+gemini_cli	a native build	~/.local/bin/gemini	-	~/.local/bin/gemini	native	yes	no	yes	unconfirmed: its source can make one; no release carries one for Linux
+cursor_agent	its own installer	~/.local/bin/cursor-agent	link	~/.local/share/cursor-agent/versions/2026.12.29-c9d2c23/cursor-agent	shim	no	-	yes	https://cursor.com/install
+copilot_cli	npm	~/.npm-global/bin/copilot	link	~/.npm-global/lib/node_modules/@github/copilot/npm-loader.js	by_node	no	-	yes	https://registry.npmjs.org/@github/copilot/latest
+copilot_cli	Homebrew	/home/linuxbrew/.linuxbrew/bin/copilot	link	/home/linuxbrew/.linuxbrew/Caskroom/copilot-cli/1.0.129/copilot	native	no	-	yes	https://formulae.brew.sh/api/cask/copilot-cli.json
+opencode	its own installer	~/.opencode/bin/opencode	-	~/.opencode/bin/opencode	native	no	-	yes	https://opencode.ai/install
+opencode	npm	~/.npm-global/bin/opencode	link	~/.npm-global/lib/node_modules/opencode-ai/bin/opencode.exe	native	no	-	yes	https://registry.npmjs.org/opencode-ai/latest
+aider	pip, pipx or uv	~/.local/bin/aider	link	~/.local/share/uv/tools/aider-chat/bin/aider	by_python	no	-	yes	layout
+amp	its own installer	~/.local/bin/amp	link	~/.amp/bin/amp	native	no	-	yes	https://ampcode.com/install.sh
+amp	npm	~/.npm-global/bin/amp	link	~/.npm-global/lib/node_modules/@sourcegraph/amp/node_modules/@ampcode/cli/bin/amp.exe	native	no	-	yes	https://registry.npmjs.org/@sourcegraph/amp/latest
+goose	its own installer or Homebrew	~/.local/bin/goose	-	~/.local/bin/goose	native	no	-	yes	https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.sh

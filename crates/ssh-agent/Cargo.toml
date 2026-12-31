@@ -1,0 +1,33 @@
+[package]
+name = "ssh-agent"
+description = "guard-ssh-agent on macOS: Guard's proxy in front of the developer's SSH agent, which judges what a session's ssh asks of it and refuses a session's agent forwarding"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# Installed as guard-ssh-agent, the name Linux's proxy has. Built under
+# another name, since linux-client's binary of that name is in the same
+# workspace and two binaries of one name would overwrite each other in the
+# target folder.
+[[bin]]
+name = "guard-ssh-agent-mac"
+path = "src/main.rs"
+
+[dependencies]
+# The agent protocol's reading and judging, the engine Linux's proxy uses
+# too (policy::agent).
+policy.workspace = true
+model.workspace = true
+# The answer socket's wire format, shared with guardd (control::agent).
+control.workspace = true
+# The peer's audit token and the handle of its end of a connection.
+sockets.workspace = true
+# getpeereid, getsockopt, poll and free. Already in the build through every
+# crate that talks to the kernel.
+libc = "0.2.188"
+
+[dev-dependencies]
+# The agent protocol's message builders, for the proxy's tests alone.
+policy = { workspace = true, features = ["test-builders"] }

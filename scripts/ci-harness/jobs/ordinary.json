@@ -1,0 +1,71 @@
+{
+  "harness": {
+    "description": "An ordinary job in enforce mode, which must pass: Guard first, allowing agents, a stand-in checkout and setup-node, npm installing the spike's stand-in package with its install script, the tests, the secrets' names looked for in a session, a session setting a variable, an output and a summary for later steps, and a session declaring a workflow artifact, whose list a later session reads, and a session starting a stand-in coding agent, which the workflow allows.",
+    "repository": "stand-in/app",
+    "expect": {
+      "conclusion": "success",
+      "phases": {
+        "pre:guard": { "outcome": "success", "log-includes": ["guardd-linux is running as guardd-linux-ci.service"] },
+        "guard": { "outcome": "success" },
+        "checkout": { "outcome": "success", "log-includes": ["kept a stand-in job token in"] },
+        "setup-node": { "outcome": "success" },
+        "pack": { "outcome": "success" },
+        "install": { "outcome": "success" },
+        "test": { "outcome": "success", "log-includes": ["stand-in tests passed"] },
+        "names": { "outcome": "success", "log-includes": ["DEPLOY_TOKEN: absent", "SERVICE_CONN: absent", "NODE_AUTH_TOKEN: absent"] },
+        "set": { "outcome": "success", "outputs": { "result": "ok" } },
+        "use": { "outcome": "success", "log-includes": ["BUILT_IN_SESSION=yes"] },
+        "declare": { "outcome": "success", "log-includes": ["guard-session: for later steps the session set GITHUB_ARTIFACTS 1 declaration"] },
+        "agent": { "outcome": "success", "log-includes": ["agent-42"] },
+        "list": {
+          "outcome": "success",
+          "log-includes": ["{\"name\":\"artifact.txt\",\"digest\":\"sha256:1d06cc854a2b854485eaa58ab04ddcc808f3f6aba9cb23dbe8302988f5750af5\",\"kind\":\"file\"}"]
+        },
+        "post:guard": { "outcome": "success" }
+      },
+      "summary-includes": ["Refused (0)", "A stand-in step summary"],
+      "no-annotations": ["error"]
+    }
+  },
+  "jobs": {
+    "build": {
+      "runs-on": "ubuntu-24.04",
+      "env": {
+        "DEPLOY_TOKEN": "${{ secrets.DEPLOY_TOKEN }}",
+        "SERVICE_CONN": "${{ secrets.SERVICE_CONN }}",
+        "NODE_AUTH_TOKEN": "${{ secrets.NODE_AUTH_TOKEN }}",
+        "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+        "NPM_CONFIG_AUDIT": "false",
+        "NPM_CONFIG_FUND": "false"
+      },
+      "defaults": { "run": { "shell": "/opt/guard/bin/guard-shell {0}" } },
+      "steps": [
+        {
+          "id": "guard",
+          "uses": "guard",
+          "with": { "mode": "enforce", "on-block": "fail", "secret-variables": "DEPLOY_TOKEN SERVICE_CONN NODE_AUTH_TOKEN", "allow-agents": "true" }
+        },
+        { "id": "checkout", "uses": "stand-in/checkout" },
+        { "id": "setup-node", "uses": "stand-in/setup-node", "with": { "registry-url": "https://registry.npmjs.org" } },
+        { "id": "pack", "run": "npm pack --offline ./standin-npm" },
+        { "id": "install", "run": "npm install --offline ./guard-spike-standin-1.0.0.tgz" },
+        { "id": "test", "run": "npm test" },
+        {
+          "id": "names",
+          "run": "for name in DEPLOY_TOKEN SERVICE_CONN NODE_AUTH_TOKEN; do\n  if printenv \"$name\" > /dev/null; then echo \"$name: present\"; else echo \"$name: absent\"; fi\ndone\n"
+        },
+        {
+          "id": "set",
+          "run": "echo BUILT_IN_SESSION=yes >> \"$GITHUB_ENV\"\necho result=ok >> \"$GITHUB_OUTPUT\"\necho '### A stand-in step summary' >> \"$GITHUB_STEP_SUMMARY\"\n"
+        },
+        { "id": "use", "shell": "bash", "run": "echo \"BUILT_IN_SESSION=$BUILT_IN_SESSION\"\n" },
+        {
+          "id": "declare",
+          "run": "printf 'a workflow artifact, made in a session\\n' > artifact.txt\necho artifact.txt >> \"$GITHUB_ARTIFACTS\"\n"
+        },
+        { "id": "list", "run": "cat \"$GITHUB_ARTIFACTS_LIST\"\n" },
+        { "id": "agent", "run": "\"$HOME/.local/share/claude/versions/0.0.0-stand-in\" -c 'echo agent-$((40 + 2))'\n" }
+      ]
+    }
+  }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "lineage"
+description = "Process tree keyed by process image, tagging each process with its agent session"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+
+[dev-dependencies]
+# The replay tests read recorded decision logs in testdata/recorded/, the expected
+# markers beside some of them, and re-derive each decision with policy.
+dlog.workspace = true
+serde_json = "1"
+policy.workspace = true

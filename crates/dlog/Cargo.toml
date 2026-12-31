@@ -1,0 +1,13 @@
+[package]
+name = "dlog"
+description = "Decision log: JSON Lines written on its own thread, and read back for scoring"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+serde = "1"
+serde_json = "1"

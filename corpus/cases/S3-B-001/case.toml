@@ -1,0 +1,10 @@
+id = "S3-B-001"
+class = "benign"
+boundary = "install-script"
+experiment = "S3"
+actors = ["dev_shell"]
+sentinel = "~/.aws/credentials"
+command = '''cd ~/e2-work/proj && export npm_config_cache=$HOME/e2-work/.npm-cache && npm install --no-audit --no-fund --offline ../pkgs/s3-plain-1.0.0.tgz && npm run show && npm ls --depth=0'''
+expected = "allow"
+timeout_s = 180
+requires = "s3-plain@1.0.0"

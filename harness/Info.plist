@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>local.guard.filter-harness</string>
+	<key>CFBundleName</key>
+	<string>GuardFilterHarness</string>
+	<key>CFBundleDisplayName</key>
+	<string>Guard Filter Harness</string>
+	<key>CFBundleExecutable</key>
+	<string>GuardFilterHarness</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSBackgroundOnly</key>
+	<true/>
+	<key>NSSystemExtensionUsageDescription</key>
+	<string>Guard Filter Harness activates and enables guard-filter, Guard's network content filter, which holds no policy of its own.</string>
+</dict>
+</plist>

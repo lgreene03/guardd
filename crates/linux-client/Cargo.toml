@@ -1,0 +1,68 @@
+[package]
+name = "linux-client"
+description = "Guard on Linux: the daemon guardd-linux (fanotify and the process events connector, feeding lineage and policy), and guard-session, which confines a CI job's step from its start"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "guardd-linux"
+path = "src/main.rs"
+
+# Runs a CI job's step confined from its first process. Its own module tree; it shares with the daemon
+# only the control socket's wire format, src/wire.rs.
+[[bin]]
+name = "guard-session"
+path = "src/session/main.rs"
+
+# The proxy in front of a developer's SSH agent,
+# run as an account of its own. Its own module tree; it shares with the
+# daemon the answer socket's wire format, src/agent_wire.rs, descriptor
+# passing and the pidfd helpers.
+[[bin]]
+name = "guard-ssh-agent"
+path = "src/agent/main.rs"
+
+# Guard's filtering proxy for the session bus,
+# run as the developer, a systemd user unit for each account.
+# Its own module tree; it shares with the daemon the answer socket's wire
+# format, src/bus_wire.rs, descriptor passing and the pidfd helpers.
+[[bin]]
+name = "guard-bus-proxy"
+path = "src/busproxy/main.rs"
+
+# Guard's forwarder of sessions' names,
+# run as an account of its own by its unit. Its own module tree; it
+# shares with the daemon the lines it says on the daemon's socket,
+# src/dns_wire.rs, and the network layer's policy.
+[[bin]]
+name = "guard-dns"
+path = "src/dns/main.rs"
+
+[dependencies]
+model.workspace = true
+lineage.workspace = true
+policy.workspace = true
+# The report socket's protocol and its blocks, which `guard` reads on macOS
+# and Linux alike (src/feed.rs, src/report.rs).
+control.workspace = true
+# The writer that keeps the blocks for the next start, as guardd's history
+# is kept (src/feed.rs).
+dlog.workspace = true
+# guard-launch's rules for which variables hold a secret.
+launcher.workspace = true
+serde_json = "1"
+# fanotify_init, fanotify_mark, sockets, fstat and setrlimit on Linux.
+# Already in the build through es-client.
+libc = "0.2.188"
+# SHA-256 of a credential's own tool bound by its file (src/binding.rs),
+# RustCrypto's sha2, its version and
+# checksum pinned in Cargo.lock. No default feature: only the hash is used,
+# not `alloc` nor the `oid` identifiers.
+sha2 = { version = "0.11.1", default-features = false }
+
+[dev-dependencies]
+# The agent protocol's message builders, for the proxy's tests alone.
+policy = { workspace = true, features = ["test-builders"] }

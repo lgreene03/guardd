@@ -1,0 +1,1 @@
+--consumer ssh:platform:com.apple.ssh --consumer git:platform:com.apple.git --consumer gh:cdhash:8fbec897bc4d2bf005bff3945dc800000ded2752 --consumer gh:team:VEKTX9H2N7:gh --consumer aws:team:94KV3E626L:7d7ae5-aws

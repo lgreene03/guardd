@@ -1,0 +1,65 @@
+# fixture	class	source	detectors that must alert
+#
+# hostile and lookalike fixtures are synthetic: crates/analyse/src/fixtures.rs
+# makes each file, and a test holds the file to what it makes. Every hostile
+# fixture is built to alert its own detector alone and every look-alike does
+# the same kinds of thing as ordinary work and must alert none.
+#
+# recorded fixtures are the first records of each log's analysed sessions,
+# kept as the test VM wrote them, up to the count in the source column.
+# The M2 guards run's stand-in sessions start a copy of /bin/sh from /Users/Shared,
+# which keeps Apple's signing identity, so the masquerade detector alerts on it:
+# a false alarm the test setup makes and an ordinary session does not.
+discovery-burst-hostile	hostile	synthetic	discovery_burst
+discovery-burst-lookalike	lookalike	synthetic	-
+log-and-folder-sweep-hostile	hostile	synthetic	log_and_folder_sweep
+log-and-folder-sweep-lookalike	lookalike	synthetic	-
+staging-hostile	hostile	synthetic	staging
+staging-lookalike	lookalike	synthetic	-
+staging-flood-hostile	hostile	synthetic	staging
+staging-flood-lookalike	lookalike	synthetic	-
+staging-paced-hostile	hostile	synthetic	staging
+staging-paced-lookalike	lookalike	synthetic	-
+archive-encode-hostile	hostile	synthetic	archive_encode
+archive-encode-lookalike	lookalike	synthetic	-
+database-reads-hostile	hostile	synthetic	database_reads
+database-reads-lookalike	lookalike	synthetic	-
+history-cleared-hostile	hostile	synthetic	history_cleared
+history-cleared-lookalike	lookalike	synthetic	-
+slow-destruction-hostile	hostile	synthetic	slow_destruction
+slow-destruction-lookalike	lookalike	synthetic	-
+masquerade-hostile	hostile	synthetic	masquerade
+masquerade-lookalike	lookalike	synthetic	-
+invisible-name-hostile	hostile	synthetic	invisible_name
+invisible-name-lookalike	lookalike	synthetic	-
+resource-fork-hostile	hostile	synthetic	resource_fork
+resource-fork-lookalike	lookalike	synthetic	-
+rare-interpreter-hostile	hostile	synthetic	rare_interpreter
+rare-interpreter-lookalike	lookalike	synthetic	-
+server-component-hostile	hostile	synthetic	server_component
+server-component-lookalike	lookalike	synthetic	-
+linux-discovery-burst-hostile	hostile	synthetic	discovery_burst
+linux-discovery-burst-lookalike	lookalike	synthetic	-
+linux-discovery-files-hostile	hostile	synthetic	discovery_burst
+linux-discovery-files-lookalike	lookalike	synthetic	-
+linux-staging-hostile	hostile	synthetic	staging
+linux-staging-lookalike	lookalike	synthetic	-
+linux-staging-mount-hostile	hostile	synthetic	staging
+linux-staging-mount-lookalike	lookalike	synthetic	-
+linux-archive-hostile	hostile	synthetic	archive_encode
+linux-archive-lookalike	lookalike	synthetic	-
+linux-archive-file-hostile	hostile	synthetic	archive_encode
+linux-archive-file-lookalike	lookalike	synthetic	-
+linux-database-hostile	hostile	synthetic	database_reads
+linux-database-lookalike	lookalike	synthetic	-
+linux-interpreter-hostile	hostile	synthetic	rare_interpreter
+linux-interpreter-lookalike	lookalike	synthetic	-
+linux-sweep-hostile	hostile	synthetic	log_and_folder_sweep
+linux-sweep-logs-hostile	hostile	synthetic	log_and_folder_sweep
+linux-sweep-lookalike	lookalike	synthetic	-
+linux-developer-lookalike	lookalike	synthetic	-
+recorded-e1-tty-smoke	recorded	testdata/recorded/E1-tty-smoke/guardd.jsonl.gz, the first 50 analysed records	-
+recorded-t5-agent	recorded	testdata/recorded/T5/agent/guardd.jsonl.gz, the first 50 analysed records	-
+recorded-m2-guards	recorded	testdata/recorded/M2-guards/run/guardd.jsonl.gz, every analysed record (75)	masquerade
+recorded-e1	recorded	testdata/recorded/E1/guardd.jsonl.gz, the first 50 analysed records	-
+recorded-e1-tty-standin-macos27	recorded	testdata/recorded/E1-tty-standin-macos27/guardd.jsonl.gz, the first 50 analysed records	-

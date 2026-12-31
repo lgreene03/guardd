@@ -1,0 +1,71 @@
+#!/bin/sh
+# Guard's package, before its files are removed. On remove, where the
+# package's own record says it made or took over the install here, the
+# setup script's own uninstall: it stops guardd-linux, removes every part it
+# laid out, the analyser's service, configuration, findings and
+# rotated findings among them, and puts back each setting --bind-tools
+# changed while it is still as Guard left it, ending with "left: none" or with
+# what is left. When it leaves nothing the record goes too. A setting it could
+# not put back, and its record in /etc/guard-linux, stay with the package's
+# record; the package is removed all the same, so that it can always be
+# removed, and purge then removes that record and the pins, and no other file
+# the uninstall left. An agent's settings that still run Guard's hook are the
+# developer's to change, which no purge does, so with those alone left the
+# record goes too. The uninstall's "left:" line is said again last, so that it
+# is not lost among apt's lines. On an upgrade,
+# nothing: guardd-linux runs on from /opt/guard/bin, and the new package's
+# postinst upgrades it. On deconfigure, nothing either: the configure or
+# abort-deconfigure that follows finds the install as it was.
+set -e
+STATE=/var/lib/guard
+RECORD=$STATE/package-install
+ETC=/etc/guard-linux
+PINS=/sys/fs/bpf/guard-linux
+GUARD_BIN=/opt/guard/bin
+
+case "$1" in
+remove)
+	if [ ! -f "$RECORD" ]; then
+		echo "guard prerm: the package did not install Guard here, so nothing is uninstalled"
+		exit 0
+	fi
+	pr_rc=0
+	pr_out=$(sh /usr/lib/guard/guard-setup.sh uninstall 2>&1) || pr_rc=$?
+	printf '%s\n' "$pr_out"
+	pr_left=$(printf '%s\n' "$pr_out" | sed -n 's/^guard-setup: left: //p' | tail -n 1)
+	pr_hooks=""
+	pr_rest=""
+	for pr_p in $pr_left; do
+		case $pr_p in
+		/etc/claude-code/managed-settings.d/50-guard.json | /etc/codex/requirements.toml) pr_hooks="$pr_hooks $pr_p" ;;
+		none) ;;
+		*) pr_rest=yes ;;
+		esac
+	done
+	if [ "$pr_rc" = 0 ] || { [ -n "$pr_hooks" ] && [ -z "$pr_rest" ]; }; then
+		rm -f "$RECORD"
+		rmdir "$STATE" 2> /dev/null || true
+		echo "guard prerm: the uninstall left: ${pr_left:-none}"
+	else
+		pr_purge=""
+		# A purge leaves everything where either of these is still here.
+		if [ ! -e "$ETC/setup.conf" ] && [ ! -e "$GUARD_BIN/guard-setup" ]; then
+			for pr_p in "$ETC/consumers" "$ETC/restore" "$PINS"; do
+				[ ! -e "$pr_p" ] || pr_purge="$pr_purge $pr_p"
+			done
+		fi
+		echo "guard prerm: the uninstall left: ${pr_left:-what it names above}; the package is removed all the same${pr_purge:+, and apt purge guard then removes$pr_purge}" >&2
+	fi
+	for pr_p in $pr_hooks; do
+		echo "guard prerm: open $pr_p and take the lines that run /opt/guard/bin/guard hook out by hand: that program is gone" >&2
+	done
+	# What else the uninstall left to do, but for those hooks, again.
+	printf '%s\n' "$pr_out" | sed -n -e '/^Left for you to do: open /d' -e 's/^Left for you to do: /guard prerm: left for you to do: /p' >&2
+	;;
+upgrade | failed-upgrade | deconfigure) ;;
+*)
+	echo "guard prerm: called with an unknown argument: $1" >&2
+	exit 1
+	;;
+esac
+exit 0

@@ -1,0 +1,84 @@
+{
+  "harness": {
+    "description": "A step's own command, not a package's script, reading checkout's stand-in token in the runner's temporary folder, in observe mode. guard-session has guardd-linux open the step's session, so guardd-linux tells the step's own cat under R-026 as a warning and in the job summary, while the step's read of its own script, which guard-shell names with --readable, is let through and not told. guard-session tells it on the step's own log as a warning workflow command too.",
+    "repository": "stand-in/app",
+    "expect": {
+      "conclusion": "success",
+      "phases": {
+        "pre:guard": {
+          "outcome": "success"
+        },
+        "own": {
+          "outcome": "success",
+          "log-includes": [
+            "the step's own read: done"
+          ],
+          "annotations": [
+            {
+              "level": "warning",
+              "includes": "Guard would have refused /usr/bin/cat under R-026"
+            }
+          ],
+          "no-annotations": [
+            "error"
+          ]
+        },
+        "post:guard": {
+          "outcome": "success"
+        }
+      },
+      "summary-includes": [
+        "Would have been refused (",
+        "R-026",
+        "/usr/bin/cat",
+        "git-credentials-"
+      ],
+      "summary-excludes": [
+        "Would have been refused (0)",
+        ".sh"
+      ],
+      "annotations": [
+        {
+          "level": "warning",
+          "includes": "R-026"
+        }
+      ],
+      "no-annotations": [
+        "error"
+      ]
+    }
+  },
+  "jobs": {
+    "step-own": {
+      "runs-on": "ubuntu-24.04",
+      "env": {
+        "DEPLOY_TOKEN": "${{ secrets.DEPLOY_TOKEN }}",
+        "SERVICE_CONN": "${{ secrets.SERVICE_CONN }}",
+        "NODE_AUTH_TOKEN": "${{ secrets.NODE_AUTH_TOKEN }}"
+      },
+      "defaults": {
+        "run": {
+          "shell": "/opt/guard/bin/guard-shell {0}"
+        }
+      },
+      "steps": [
+        {
+          "id": "guard",
+          "uses": "guard",
+          "with": {
+            "mode": "observe",
+            "secret-variables": "DEPLOY_TOKEN SERVICE_CONN NODE_AUTH_TOKEN"
+          }
+        },
+        {
+          "id": "checkout",
+          "uses": "stand-in/checkout"
+        },
+        {
+          "id": "own",
+          "run": "cat \"$GITHUB_WORKSPACE\"/../../_temp/git-credentials-*.config > /dev/null\necho \"the step's own read: done\"\n"
+        }
+      ]
+    }
+  }
+}

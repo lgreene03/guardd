@@ -1,0 +1,11 @@
+# The Linux spike's stand-in Cargo package: its build
+# script runs the stand-in install script that STANDIN_PROBE names, if any.
+# A workspace of its own, so it is no part of Guard's.
+[package]
+name = "guard-spike-standin"
+version = "1.0.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+
+[workspace]

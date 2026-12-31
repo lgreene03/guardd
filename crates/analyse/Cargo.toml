@@ -1,0 +1,37 @@
+[package]
+name = "analyse"
+description = "Guard's analyser: summarises what agent and script sessions did, asks a model on the Mac about the unusual windows, and tells the developer; never blocks"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "analyse"
+path = "src/lib.rs"
+
+[[bin]]
+name = "guard-analyse"
+path = "src/main.rs"
+
+[dependencies]
+model.workspace = true
+dlog.workspace = true
+# The root-only file check, for the configuration `watch` reads as root.
+control.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# For setpriority, to run at background priority, and for the process and
+# socket listing that identifies the model server. Already in the build
+# through es-client and guard.
+libc = "0.2.188"
+
+# Every process's TCP sockets and audit tokens, to find who holds the model
+# server's end of a connection: the reader guardd shares.
+sockets.workspace = true
+
+[dev-dependencies]
+# `policy::net::mac_target`, to build a real Mac network destination's own
+# shape in the sample-exclusion tests, rather than an invented one.
+policy.workspace = true

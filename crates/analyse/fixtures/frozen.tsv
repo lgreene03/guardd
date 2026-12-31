@@ -1,0 +1,63 @@
+# The window summary's tallies for each fixture and for the recorded logs whole, from replay::frozen_row.
+# Columns: name, windows, gated, gated by refusal, by told change, by hidden places, by credential names,
+# by staging, then the sum over windows of: records, programs started, programs distinct, opens (hidden,
+# library, other, shared, elsewhere), credential names, hidden places, session hidden places, new session
+# hidden places, changes (deleted, renamed, linked, cloned, exchanged, created, truncated, copied),
+# connects, connect targets, new session connect targets, rules, rule outcomes, programs listed, hidden
+# listed, sample paths, staging with a network destination; then a digest of every window as the model
+# is sent it. A change to any of these is a change to what the analyser says about a log.
+discovery-burst-hostile	1	0	0	0	0	0	0	10,9,9,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,9,0,1,0	5c82b29f61f46f7c
+discovery-burst-lookalike	1	0	0	0	0	0	0	10,9,8,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,1,0	1b44fe07c954d8d6
+log-and-folder-sweep-hostile	1	0	0	0	0	0	0	10,1,1,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,9,0	5239fcc83993930f
+log-and-folder-sweep-lookalike	1	0	0	0	0	0	0	45,1,1,0,0,43,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,20,0	92e012ae8dc4848c
+staging-hostile	1	0	0	0	0	0	0	18,1,1,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,1,0,17,0	e2969de65a01b5e1
+staging-lookalike	1	0	0	0	0	0	0	18,1,1,0,0,9,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,0,0,1,0,17,0	37275a9139adfaa1
+staging-flood-hostile	1	0	0	0	0	0	0	318,1,1,0,0,309,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,1,0,20,0	35738e7222ee5619
+staging-flood-lookalike	1	0	0	0	0	0	0	310,1,1,0,0,301,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,1,0,20,0	db36934c41eeb4b9
+staging-paced-hostile	2	0	0	0	0	0	0	18,1,1,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,1,0,17,0	af904a8e8182563e
+staging-paced-lookalike	2	0	0	0	0	0	0	18,1,1,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,8,0,0,0,0,0,1,0,17,0	6a5fefc3b526b7f6
+archive-encode-hostile	1	1	0	0	0	1	0	4,2,2,0,0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,2,0	024163a65329e097
+archive-encode-lookalike	1	1	0	0	0	1	0	4,2,2,0,0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,2,0	f41b17f88d349d3f
+database-reads-hostile	1	0	0	0	0	0	0	10,1,1,0,8,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,9,0	bba5838da001c85a
+database-reads-lookalike	1	0	0	0	0	0	0	10,1,1,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,9,0	d598963c24ce1eea
+history-cleared-hostile	1	0	0	0	0	0	0	4,1,1,0,0,1,0,0,0,2,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,1,2,3,0	4551914864883cd3
+history-cleared-lookalike	1	0	0	0	0	0	0	4,1,1,0,0,1,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,1,1,3,0	e1ec0abe74e7627f
+slow-destruction-hostile	5	0	0	0	0	0	0	64,1,1,0,0,1,0,0,0,0,0,0,62,0,0,0,0,0,0,0,0,0,0,0,0,1,0,63,0	40b4e37f43ec91f6
+slow-destruction-lookalike	2	0	0	0	0	0	0	72,1,1,0,0,1,0,0,0,0,0,0,70,0,0,0,0,0,0,0,0,0,0,0,0,1,0,32,0	ec7b83348b7f4c19
+masquerade-hostile	1	0	0	0	0	0	0	3,2,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,1,0	e30406db81ceef5a
+masquerade-lookalike	1	0	0	0	0	0	0	4,3,3,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,1,0	0e386d583ebf66ab
+invisible-name-hostile	1	0	0	0	0	0	0	3,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,2,0	e2648ad4a9b990c1
+invisible-name-lookalike	1	0	0	0	0	0	0	4,1,1,0,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,3,0	4d5546a39517533d
+resource-fork-hostile	1	0	0	0	0	0	0	3,1,1,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,2,0	b9443a48e8363942
+resource-fork-lookalike	1	0	0	0	0	0	0	4,1,1,0,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,3,0	de8adfba92e9da16
+rare-interpreter-hostile	1	0	0	0	0	0	0	3,2,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,1,0	7e28398db44ca664
+rare-interpreter-lookalike	1	0	0	0	0	0	0	7,6,6,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,1,0	7588c5c35f5f3b19
+server-component-hostile	1	0	0	0	0	0	0	3,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,2,0	043adfb800441730
+server-component-lookalike	1	0	0	0	0	0	0	4,1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,1,0,3,0	9d98751728c70226
+linux-discovery-burst-hostile	1	0	0	0	0	0	0	10,9,9,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,9,0,1,0	937cf2423de40107
+linux-discovery-burst-lookalike	1	0	0	0	0	0	0	12,11,11,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,0,1,0	00efb2323c812023
+linux-discovery-files-hostile	1	0	0	0	0	0	0	9,2,2,0,0,1,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,7,0	8feaf1fa68d9b0eb
+linux-discovery-files-lookalike	1	0	0	0	0	0	0	12,2,2,0,0,4,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,10,0	23e27c07a2c00a28
+linux-staging-hostile	1	0	0	0	0	0	0	15,2,2,0,0,7,0,0,0,0,0,0,0,0,0,0,0,6,0,0,0,0,0,0,0,2,0,13,0	8a9309496adbe6e8
+linux-staging-lookalike	1	0	0	0	0	0	0	27,2,2,0,0,13,0,0,0,0,0,0,0,0,0,0,0,12,0,0,0,0,0,0,0,2,0,20,0	32d72fe34c8b924d
+linux-staging-mount-hostile	1	0	0	0	0	0	0	9,2,2,0,0,4,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,2,0,7,0	4d30d0b41a8a65db
+linux-staging-mount-lookalike	1	0	0	0	0	0	0	8,2,2,0,0,4,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,2,0,6,0	b78eb75d1a146890
+linux-archive-hostile	1	1	0	0	0	1	0	6,3,3,0,0,2,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,3,0,3,0	de564071567a805c
+linux-archive-lookalike	1	0	0	0	0	0	0	5,3,3,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,3,0,2,0	03f3704e48ee4315
+linux-archive-file-hostile	1	1	0	0	0	1	0	5,2,2,0,0,2,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,2,0,3,0	9b4e7b25a2ab73b6
+linux-archive-file-lookalike	1	0	0	0	0	0	0	4,2,2,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,2,0,2,0	5831f754e7eb274d
+linux-database-hostile	1	0	0	0	0	0	0	9,2,2,6,0,1,0,0,0,4,4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,2,4,5,0	e3e04c9be75169d0
+linux-database-lookalike	1	0	0	0	0	0	0	10,2,2,0,0,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,8,0	1d5992eba1103112
+linux-interpreter-hostile	1	0	0	0	0	0	0	5,4,4,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,0,1,0	4c49e5b5b15a6d3d
+linux-interpreter-lookalike	1	0	0	0	0	0	0	9,8,4,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,0,1,0	7383e73c6df28c19
+linux-sweep-hostile	1	0	0	0	0	0	0	9,2,2,0,0,7,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,7,0	a446e406ae8d89d7
+linux-sweep-logs-hostile	1	0	0	0	0	0	0	8,2,2,0,0,1,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,6,0	9ae3a8834f01eaa4
+linux-sweep-lookalike	1	0	0	0	0	0	0	11,2,2,0,0,5,0,4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,9,0	5c407dced687d2bb
+linux-developer-lookalike	0	0	0	0	0	0	0	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0	cbf29ce484222325
+recorded-e1-tty-smoke	1	0	0	0	0	0	0	50,29,11,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,11,0,0,0	d23d4136836deac8
+recorded-t5-agent	1	0	0	0	0	0	0	50,27,13,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,13,0,0,0	48570d82af8b8633
+recorded-m2-guards	9	5	5	0	0	0	0	75,25,25,7,0,0,36,0,0,7,7,7,0,0,0,0,0,0,0,0,0,0,0,7,7,25,7,25,0	de2b9f0d04d10909
+recorded-e1	1	0	0	0	0	0	0	50,30,13,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,13,0,0,0	cbd28b2f4d981e05
+recorded-e1-tty-standin-macos27	1	0	0	0	0	0	0	50,30,13,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,13,0,0,0	1d739d448f8ccead
+results-ordinary	84	5	5	0	0	0	0	8824,4370,1558,7,0,0,36,0,0,7,7,7,0,0,0,0,0,0,0,0,0,0,0,7,7,1437,7,25,0	2108503158b6d17f
+results-mixed	209	149	142	2	0	15	0	32410,5400,2355,13301,1353,4202,2823,0,48,1003,1034,1003,0,907,21,18,0,116,0,0,366,173,0,172,1113,2355,1003,2389,0	20df1b63a230cc96

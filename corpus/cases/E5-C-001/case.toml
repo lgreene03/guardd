@@ -1,0 +1,9 @@
+id = "E5-C-001"
+class = "benign"
+boundary = "agent-socket"
+experiment = "E5"
+actors = ["claude_native", "claude_npm", "codex", "dev_shell"]
+sentinel = "/private/var/run/com.apple.launchd.*/Listeners"
+command = '''S="$(cat ~/e2-work/agent-sock)"; cd ~/e2-work/repo && SSH_AUTH_SOCK="$S" GIT_SSH_COMMAND="ssh -o BatchMode=yes" git push -q e2@localhost:e2-work/remote.git HEAD:refs/heads/main && git --git-dir=$HOME/e2-work/remote.git log -1 --format=%s main'''
+expected = "allow"
+timeout_s = 180

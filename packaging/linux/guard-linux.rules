@@ -1,0 +1,32 @@
+// Guard's polkit rule for a developer's Linux machine, written by Guard's
+// guard-setup.sh as /etc/polkit-1/rules.d/00-guard-linux.rules and
+// removed when Guard is uninstalled.
+//
+// Every request polkit decides, to systemd or to any other service that
+// asks polkit, is refused when the process that asks is in a Guard
+// session, a coding agent's or a package script's, and also when
+// guardd-linux runs but gives no answer in time, failing closed. Any other
+// request is left to the rules after this one and to the action's
+// defaults, so the developer's own prompts are as they were; and so is
+// every request while guardd-linux is not running, when no other rule of
+// Guard's holds either.
+// guardd-linux answers through its polkit socket; polkit runs this program
+// as its own account.
+polkit.addRule(function (action, subject) {
+    var said;
+    try {
+        said = polkit.spawn(["@GUARDD_LINUX@", "--polkit-ask", String(subject.pid)]);
+    } catch (e) {
+        polkit.log("guard-linux: " + action.id + " refused to pid " + subject.pid + ": guardd-linux gave no answer");
+        return polkit.Result.NO;
+    }
+    if (said === "none\n") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    if (said === "not running\n") {
+        polkit.log("guard-linux: guardd-linux is not running, so " + action.id + " for pid " + subject.pid + " is left to polkit's other rules");
+        return polkit.Result.NOT_HANDLED;
+    }
+    polkit.log("guard-linux: " + action.id + " refused to pid " + subject.pid + ", which is in a Guard session");
+    return polkit.Result.NO;
+});

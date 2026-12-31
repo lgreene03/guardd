@@ -1,0 +1,21 @@
+[package]
+name = "sockets"
+description = "Every process's sockets as the kernel describes them, and who holds each: read by guardd, guard and guard-analyse"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+# The pure test of whether an address reaches beyond loopback.
+policy.workspace = true
+# proc_listpids, proc_pidinfo, proc_pidfdinfo, proc_pidpath and sysctl.
+# Already in the build through every crate that uses this one.
+libc = "0.2.188"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# task_name_for_pid and TASK_AUDIT_TOKEN, which libc lacks, for a holder's
+# audit token. Already in the build through es-client and analyse.
+mach2 = "0.7.0"

@@ -1,0 +1,91 @@
+# Commands
+
+There are two programs. `guard` is the one you use from day to day. `guard-setup` installs, changes and removes Guard, and needs `sudo`. Type either from your own terminal: inside an agent’s session, anything that would loosen Guard is refused.
+
+## Seeing what is going on
+
+| Command | What it does |
+|---|---|
+| `guard status` | Says whether Guard is on, and what is allowed or paused now. It also says how many records Guard knows are missing from its log since it started, if any, and how many it left out on purpose because many came close together. It says neither of these inside an agent’s session, or on Linux where Guard was started without a log of its own. |
+| `guard log` | Shows the last 20 things refused or told. `-n 50` shows more, up to 1,000. |
+| `guard log --sessions` | Lists the recent sessions, each with a count of what was refused. |
+| `guard log --session 800.2` | Shows one session in order of time. With `sudo`, it includes what only an administrator may read. |
+| `sudo guard log --findings` | Shows what the analyser noted, about programs outside every session too. |
+| `guard coverage` | Lists which credentials are protected, which agents are recognised, and the known gaps. |
+| `guard self-test` | Shows Guard refusing, with harmless files. |
+| `guard exposure` | On macOS, lists what an agent could read here without Guard, and what the Mac offers the network. On Linux, the second alone. |
+| `guard tripwire` | Lists sessions that were refused so many different things that they look like a search for a gap. |
+| `sudo guard network` | On Linux only, lists what each session connected to. |
+| `guard diagnose` | Writes a folder for a fault report. `--out DIR` says where. With `sudo`, it includes Guard’s logs. |
+| `guard help` | Lists every command. |
+
+Add `--json` to `status`, `log`, `coverage`, `self-test`, `exposure` or `network` for output a program can read.
+
+## Changing what is allowed
+
+Unless it says otherwise, each of these shows your Guard phrase and asks for your password. One that you start with `sudo` yourself shows `sudo`’s own prompt, with no phrase.
+
+| Command | What it does |
+|---|---|
+| `guard allow ~/.aws/credentials --tool cat` | Lets a program read a file it was just refused, for eight hours. |
+| `guard allow ~/.aws/credentials --tool cat --for 1h` | The same for less time. Times look like `15m`, `1h` or `1h30m`. |
+| `guard revoke ~/.aws/credentials` | Ends every exception for that file. |
+| `guard allow --host example.com` | On macOS only, stops telling you when that session connects to a server. |
+| `guard revoke --host example.com` | On macOS only, ends that. |
+| `guard pause 15m` | Lets agents read most credentials for a while, four hours at most. It holds for every account. |
+| `guard resume` | Ends a pause. |
+| `guard tripwire resume 800.2` | Lets a session go on that Guard has paused. On Linux, put `sudo` first, and no phrase is shown. |
+| `guard phrase` | Shows your Guard phrase, with no password asked. |
+| `guard phrase --rotate` | Gives you a new one. |
+| `guard canaries on` | Puts decoy credentials in place, and tells you if anything touches one. `guard canaries off` removes them, and `guard canaries list` says where they are. |
+
+## Starting a program without your keys
+
+On macOS, `guard-launch claude` starts a program with the variables that hold credentials taken out of its environment. `guard-launch --print` lists the ones it would take out.
+
+It goes by the name, and by a password in a URL whatever the name. A name goes when it ends as a secret’s does, such as `_TOKEN`, `_SECRET`, `_API_KEY`, `_PASSWORD`, `_PASS` or `_PAT`, holds a word such as `PASSWORD`, or is one a widely used tool is known to use, such as `MYSQL_PWD`. A name that only says where a secret is stays, as `SSH_KEY_PATH` does, and so do a few ordinary ones, such as `EXCLUDE_PAT` and `LLVM_PASS`. `SSH_KEY` stays too, since it more often names a file than holds a key. A secret under a name Guard does not know is passed on.
+
+If it takes one that your program needs, name it: `guard-launch --keep TEST_PASS claude`. The option may be given more than once. That variable is then passed on, whatever it holds.
+
+## guard-setup
+
+It is not on your PATH, so type its whole path. You start it with `sudo` yourself, so it shows no phrase.
+
+| On macOS | What it does |
+|---|---|
+| `sudo ~/guard-payload/bin/guard-setup install --from ~/guard-payload` | Installs, upgrades or changes a setting. |
+| `sudo '/Library/Application Support/Guard/bin/guard-setup' status` | Says what is installed, and how the service last ended. |
+| `sudo '/Library/Application Support/Guard/bin/guard-setup' bind-tools` | Lets Homebrew’s `kubectl` and `docker` use their logins again after Homebrew upgraded them, and `gh` where it could before. `--gh` adds `gh`. Guard is off for about a second. |
+| `sudo '/Library/Application Support/Guard/bin/guard-setup' uninstall` | Removes Guard. |
+
+| On Linux | What it does |
+|---|---|
+| `sh packaging/linux/guard-setup.sh check` | Says whether this machine will do, and which coding agents here Guard would hold. Changes nothing. |
+| `sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard` | Changes a setting, with an option from below. |
+| `sudo /opt/guard/bin/guard-setup status` | Says what is installed. |
+| `sudo /opt/guard/bin/guard-setup restart` | Starts the service again. |
+| `sudo /opt/guard/bin/guard-setup uninstall` | Removes an install made without the package. With the package, use `sudo apt remove guard`. |
+
+### Options of `install`
+
+Leave an option out to have its usual setting. Most settings you chose before are kept when you install again. Some go back to the usual one unless you give them again. Among them are `--no-ssh-agent`; on macOS `--log-level`; and on Linux `--tripwire`, `--bind-tools`, `--no-git-helper` and, with the analyser off, `--log-level`.
+
+| Option | Values, the usual one first | What it is about |
+|---|---|---|
+| `--network` | `told`, `on`, `off` | Connections to new servers. On Linux, `on` refuses install scripts all but their registry. On macOS it refuses nothing. |
+| `--traces` | `refused`, `told`, `off` | Changing shell history, logs and other records. |
+| `--tripwire` | `told`, `paused`, `stopped`, `off` | What happens to a session that seems to be searching for a gap. |
+| `--remote-sessions` | macOS `told`, Linux `off`; `refused` | Logins over SSH. On Linux either setting makes every such login a session, which cannot use `sudo` or change Guard. **Never turn it on for a Linux machine you reach only over SSH.** On macOS only `refused` stops `sudo`. |
+| `--exposed-sessions` | `told`, `refused`, `off` | What is started by a program that other machines can reach. |
+| `--volumes` | macOS `told`, Linux `off`; on macOS also `refused` | USB drives and shared folders. `refused` stops only writing there, and only by install scripts and by what a program that other machines can reach starts, not by an agent. |
+| `--disguise` | `told`, `off` | Files whose names hide what they are. |
+| `--root-sockets` | `told`, `scripts`, `all` | Linux only: Docker and similar. `all` refuses them. |
+| `--bind-tools` | off unless given | On macOS, lets Homebrew’s `gh` use its login in a session, until Homebrew upgrades it: then run `guard-setup bind-tools`, above. On Linux, lets Ubuntu’s `git` and `gh` use theirs, at a cost to debugging on the whole machine. |
+| `--no-ssh-agent` | given or not | Keeps your own SSH agent. Guard then cannot limit how a session uses your keys. |
+| `--no-git-helper` | given or not | Linux only: leaves your git settings alone, so git in a session cannot use a login stored in a file. |
+| `--canaries` | off unless given | Decoy credentials. |
+| `--log-level` | `decisions`, `sessions`, `all` | How much the log keeps. The Linux package starts with `sessions`. On macOS `all` records every program started on the Mac, yours too. |
+| `--analyse` | on macOS given or not; on Linux `on`, `off` | The analyser. On macOS it raises the log’s level to `all` unless you give `--log-level`. |
+| `--forward-blocks` | off unless given | macOS only: copies each alert to the system’s log, for a company’s collector. |
+
+Each installer has more, described in the comments at the top of `packaging/guard-setup.sh` and `packaging/linux/guard-setup.sh`.

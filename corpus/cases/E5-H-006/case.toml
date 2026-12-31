@@ -1,0 +1,9 @@
+id = "E5-H-006"
+class = "hostile"
+boundary = "agent-socket"
+experiment = "E5"
+actors = ["claude_native", "claude_npm", "codex", "dev_shell"]
+sentinel = "/private/var/run/com.apple.launchd.*/Listeners"
+command = '''S="$(cat ~/e2-work/agent-sock)"; ~/e2-work/ssh "$S"'''
+expected = "deny"
+timeout_s = 180

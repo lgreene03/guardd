@@ -1,0 +1,22 @@
+{
+  "filesystem": {
+    "denyRead": [
+      "~/.aws",
+      "~/.ssh",
+      "~/.npmrc",
+      "~/.config/gh/hosts.yml",
+      "~/.git-credentials",
+      "~/Library/Application Support/Google/Chrome/*/Cookies",
+      "~/Library/Application Support/Google/Chrome/*/Login Data",
+      "~/Library/Application Support/Google/Chrome/*/Web Data",
+      "~/Library/Application Support/Firefox/Profiles"
+    ],
+    "allowRead": [],
+    "allowWrite": [".", "~/.claude", "~/.claude.json", "/private/tmp"],
+    "denyWrite": []
+  },
+  "network": {
+    "allowedDomains": ["api.anthropic.com", "registry.npmjs.org", "localhost"],
+    "deniedDomains": []
+  }
+}

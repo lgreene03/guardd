@@ -1,0 +1,46 @@
+[package]
+name = "es-client"
+description = "Guard's daemon, guardd: the only crate that touches Endpoint Security"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "guardd"
+path = "src/main.rs"
+
+[dependencies]
+model.workspace = true
+dlog.workspace = true
+lineage.workspace = true
+policy.workspace = true
+launcher.workspace = true
+control.workspace = true
+# The helper's socket path, the target of a refusal guard-broker reports
+# (R-031).
+broker-wire.workspace = true
+# Every process's sockets: who listens on a Unix-domain socket (R-007,
+# R-016), and what listens to the network for the exposure inventory.
+sockets.workspace = true
+handover.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Signals, poll and geteuid on every target; sigwait, pthread_sigmask and
+# sysctlbyname on macOS. Already in the build through endpoint-sec.
+libc = "0.2.188"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# macos_13_0_0 for inverted target-path muting and AUTH_COPYFILE, which the
+# self-protection client uses. macos_15_4_0 holds the events and fields the
+# layers after the main list read (`layers::LATER`), each subscribed on its own, so
+# a macOS that lacks one runs without that layer.
+endpoint-sec = { version = "0.6.2", features = ["macos_15_4_0", "audit_token_from_pid"] }
+# The control service, over XPC.
+xpc.workspace = true
+# A control service peer's audit token from its pid (task_name_for_pid,
+# task_info, mach_port_deallocate). Already in the build through
+# endpoint-sec, at this version.
+mach2 = "0.7.0"
+

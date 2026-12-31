@@ -1,0 +1,116 @@
+#!/bin/sh
+# Disguised names and programs, told and never refused (R-045), checked in a VM
+# from a clean install with a stand-in agent (a copy of /bin/sh that guardd
+# treats as a Claude Code session root), Guard at log level all
+# (scripts/vm/guest/disguise.sh):
+#   - a name that ends in a space, reverses or hides a character, or is hidden
+#     in a shared folder, made or moved to by a session; and a program or script
+#     run under a document's name, a system program's in a shared folder, a
+#     hidden one or one that ends in a space, and a renamed copy of a system
+#     program: each told by one record that names it, and each paired at once
+#     with the developer's own, which is not told;
+#   - so a program with UPX's marker, and a file named as the system's loader
+#     names the one it makes for a bundle loaded from memory;
+#   - a copy under its own name, a plain program and a project's dot file not
+#     told, and the words of guard log and guard status;
+#   - with --disguise off, none of it told;
+# then Guard is uninstalled and nothing is left. The check passes only with no
+# failing case and at least FLOOR passing ones.
+#
+# Start the VM contained (scripts/vm/start-contained.sh). Run from the
+# repository root.
+# Usage: scripts/vm/disguise-check.sh VM OUT
+set -eu
+
+# The passing cases a whole run has, counted from guest/disguise.sh by
+# test-disguise-check.sh (two for each of 19 cases, ten more, and two with the
+# setting off) and here (the daemon runs and holds the rule, 1; the uninstall
+# left nothing, 1).
+FLOOR=52
+
+# shellcheck disable=SC1091 # beside this script.
+. "$(dirname "$0")/check-lib.sh"
+check_init "$@"
+base=/Users/Shared/disguise
+check_contained
+
+status=0
+installed=no
+cleaned=no
+cleanup() {
+	if [ "$cleaned" = no ]; then
+		g "sh $guest/disguise.sh clean" > "$out/clean-on-exit.txt" 2>&1 || true
+	fi
+	if [ "$installed" = yes ]; then
+		g "sh $guest/guard-daemon.sh uninstall" > "$out/uninstall-on-exit.txt" 2>&1 || true
+	fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+echo "2. Sync"
+scripts/vm/sync.sh "$vm"
+g "sw_vers" > "$out/versions.txt"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+{
+	echo "commit $(git -C "$repo" rev-parse HEAD 2> /dev/null || echo unknown)"
+	echo "uncommitted $(git -C "$repo" status --porcelain 2> /dev/null | wc -l | tr -d ' ')"
+} > "$out/tree.txt"
+result() {
+	echo "   $1"
+	printf '%s\n' "$1" | g "cat >> $base/results"
+}
+
+echo "3. The stand-ins; Guard removed if an earlier run left it"
+g "sh $guest/guard-daemon.sh uninstall" > /dev/null 2>&1 || true
+g "sh $guest/disguise.sh setup" > "$out/setup.txt" 2>&1 || {
+	cat "$out/setup.txt"
+	echo "STOP: setup failed"
+	exit 1
+}
+
+echo "4. Install Guard at log level all, with the stand-in agent"
+installed=yes
+if ! g "sh $guest/guard-daemon.sh install --test-root $base/agent-sh --log-level all" > "$out/install.txt" 2>&1; then
+	cat "$out/install.txt"
+	echo "STOP: the install failed"
+	exit 1
+fi
+tail -n 3 "$out/install.txt"
+echo "5. The daemon under test is this tree's own and serves"
+check_fresh R-045
+result "pass: guardd runs and holds R-045, so the build under test is this tree's"
+
+echo "6. The cases, each paired with the developer's own"
+g "sh $guest/disguise.sh cases" > "$out/cases.txt" 2>&1 || status=1
+grep -E '^(pass|FAIL|note):' "$out/cases.txt" || true
+
+echo "7. The setting off"
+if g "sh $guest/guard-daemon.sh install --test-root $base/agent-sh --log-level all --disguise off" > "$out/install-off.txt" 2>&1; then
+	g "sh $guest/disguise.sh off" > "$out/off.txt" 2>&1 || status=1
+	grep -E '^(pass|FAIL|note):' "$out/off.txt" || true
+else
+	result "FAIL: the install with --disguise off failed: $(tail -n 1 "$out/install-off.txt")"
+	status=1
+fi
+
+echo "8. The decision log's records, clean, uninstall; nothing may be left"
+g "sudo grep -F '\"rule\":\"R-045\"' /Library/Logs/Guard/decisions.jsonl" > "$out/records.jsonl" 2>&1 || true
+echo "   $(wc -l < "$out/records.jsonl" | tr -d ' ') records kept in $out/records.jsonl"
+g "cat $base/results" > "$out/results.txt" 2>&1 || true
+g "sh $guest/disguise.sh clean" > "$out/clean.txt" 2>&1 || status=1
+cleaned=yes
+g "sh $guest/guard-daemon.sh uninstall" > "$out/uninstall.txt" 2>&1 || status=1
+installed=no
+tail -n 2 "$out/uninstall.txt"
+if grep -q '^left: none' "$out/uninstall.txt"; then
+	echo "pass: the uninstall left nothing" >> "$out/results.txt"
+else
+	echo "FAIL: the uninstall left something: $(grep '^left:' "$out/uninstall.txt" | head -n 1)" >> "$out/results.txt"
+	status=1
+fi
+
+grep -v '^note: ' "$out/results.txt" || true
+grep '^note: ' "$out/results.txt" | cut -c 1-400 || true
+check_summary "Disguised names and programs" "$FLOOR"
+exit "$status"

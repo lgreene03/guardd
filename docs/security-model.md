@@ -1,0 +1,340 @@
+# Security model
+
+What Guard protects, whom it trusts, what it does when it cannot decide in time, and where it falls short. It is written for a security engineer judging the design and for anyone deciding whether to install it. The [threat model](threat-model.md) is the short form. `docs/architecture.md` describes the parts, and `docs/attack-coverage-rules.tsv` names the test behind each rule.
+
+## Threat model
+
+**In scope.** Code that runs with the developer’s access on behalf of something else: what a coding agent runs after a page, an issue or a tool has misled it, and a package’s install or build script. Guard assumes such code is hostile, knows Guard is there, and will rename files, use the SSH agent and try to switch Guard off. Code that arrives through a remote login, a listening program or a content handler is in scope while the switch for it is on.
+
+**Out of scope.** The developer and whatever they start themselves, malware included; root outside every session; a flaw in the kernel or in a set-ID program; physical access. Secrets a session gets by asking a permitted tool for them, and data an agent already holds being sent somewhere it may connect to, are not prevented either.
+
+A **session** is a recognised program and everything started from it. Guard refuses almost nothing outside a session.
+
+| Kind of session | What starts one | macOS default | Linux default |
+|---|---|---|---|
+| Coding agent | An agent Guard recognises | Refused | Refused |
+| Script | An npm lifecycle script, a Cargo build script, a Python package build, the native build of a Ruby gem being installed | Refused, with no exceptions | Refused, with no exceptions |
+| CI step | A step run through Guard’s shell | None | Refused, where a CI job is set up for it |
+| Remote login | An SSH login to this machine | Told | Off |
+| Exposed | What a program listening beyond this machine starts that is not its own code | Told | Told |
+| Content | What a named browser, mail client or viewer starts that is not its own code | Off | Off |
+
+**Refused** means the operation fails and is recorded. **Told** means it goes ahead and the developer is notified. **Off** means the kind makes no session. In a session whose kind is set to told, most refusals become tells; the few that never do are listed under the known limits.
+
+## Trust boundaries
+
+Guard’s daemon runs as root: `guardd` on macOS, through Apple’s Endpoint Security, and `guardd-linux` on Linux, through fanotify and Guard’s own BPF programs in the kernel. It takes the asker’s identity from the kernel, never from the request.
+
+| Who asks | How Guard knows who it is | What it refuses them |
+|---|---|---|
+| The developer, outside every session | No recognised program among the processes that started it | Almost nothing. The exceptions are the credential broker’s store on macOS, your own `defaults write` of a launch job on macOS, a file a session put in a place that runs code on Linux, any write or run in the startup places on Linux while Guard cannot read its record of such files, an `ssh` that would reach a master connection a session made on macOS, waking a paused session, and what a late answer refuses |
+| A coding agent and its children | Code signature on macOS, or the script’s path for an agent that is a script; program file or package script on Linux; then the process tree, and on Linux a cgroup too | What the table of rules says |
+| An install or build script | The marker its package manager sets in the environment, or the program’s name | The same and more. No exception or pause ever applies, and it may not start a coding agent |
+| Root inside a session | As any other process in the session | On macOS, the same. **On Linux a session that is already root is not contained** |
+| Root outside every session | The kernel’s record of the process | On macOS, plain reads of the credential broker’s store. Otherwise nothing: it can stop or change Guard |
+| A credential’s own tool | macOS: signing identity or exact code hash, with a valid signature, no debugger and no injected library. Linux: a file only root can change, with its SHA-256 recorded | Every credential but its own, and in most cases writing to its own |
+| An agent reading its own login | macOS: its signature, or for a script agent its place in the process chain. Linux: the session’s own program, where no session could have changed it | Every other agent’s login |
+| A program asking Guard for a report | The kernel’s record of the connection | Another account’s blocks. A session sees only its own blocks, never the developer’s other sessions |
+| Somebody changing Guard’s settings | Administrator rights, asked for anew each time, outside every session | Any change from inside a session, root included, except on Linux a session that is already root |
+| A second Guard daemon in a macOS upgrade | Root, in no session, running the program at the code hash the installer recorded | Anything else that claims to be the other daemon |
+
+**Who a caller is.** The report socket reads the caller from the connection. An ordinary caller sees its own account’s blocks, a session its own, and root all. Nothing sent to that socket weakens what is enforced; on Linux, root outside every session may use it to resume a paused session, and that is the one request that changes anything.
+
+**Changes need the developer, every time.** The `guard` command asks through `sudo -k`, and the macOS app through the system’s administrator prompt after a confirmation in its own window, so a change cannot ride on an earlier password. Each confirmation starts with four words that Guard chose for your account and no session can read, so that you can tell Guard’s own prompt from an imitation.
+
+**Settings are root’s.** Guard uses a configuration or exceptions file only if it and every folder above it belong to root and nobody else can write them. An exceptions file that fails this is ignored, which leaves the strict rules in force. The daemon will not start on a configuration that fails it, and nothing is then enforced until it is put right.
+
+## What is protected
+
+**Tiers.** The developer can lift some read refusals for a while. An exception lets one tool, or on Linux always one session, read one file for at most eight hours. A pause lets agents read for at most four hours, and records each read. Both cover reads of Tier 1 files only: credentials under R-001, R-003 to R-005, R-009 to R-011, R-015 and R-100, and a Kerberos ticket on macOS. Neither covers writing, a file with more than one name, a script, or a session of the last three kinds above. Everything else that is refused stays refused, SSH private keys included.
+
+**Consumers.** A credential’s own tool, once bound to it, may read that credential from a session. A binding names a program by its signature, its exact hash or its recorded file, never by its path alone.
+
+In the table, the macOS and Linux columns say what a standard install does by default. “Tests only” marks what has passed automated tests but has not been shown in a virtual machine. “None” means Guard has no such rule there.
+
+| Rule | What it protects | macOS | Linux | What may still use it |
+|---|---|---|---|---|
+| R-001 | AWS credentials: everything under `~/.aws` | Refused | Refused | macOS: the official AWS CLI, not Homebrew’s. Linux: nothing unless root binds a tool by hand |
+| R-002 | SSH private keys in `~/.ssh`, and keys an `IdentityFile` line names elsewhere | Refused | Refused | Nothing, `ssh` included. Sessions sign in through the SSH agent (R-007) |
+| R-003 | The npm token file, `~/.npmrc` | Refused | Refused | Nothing |
+| R-004 | The GitHub CLI’s login and git’s stored passwords | Refused | Refused | macOS: the official `gh`, Homebrew’s `gh` if you bind it, Apple’s `git`. Linux: Guard’s own git helper; `git` and `gh` with `--bind-tools` |
+| R-005 | Cookies, logins and web data of the Chrome and Firefox families and of Safari, and the signed-in state of nine desktop apps such as Slack and Signal | Refused | Refused | Nothing |
+| R-006 | Folders that hold credentials, against being renamed, linked, copied whole or replaced; on macOS also the mounting of snapshots | Refused; snapshots tests only | Refused | Linux: a new file may be moved over an agent’s own login |
+| R-007 | SSH agents, so that a session cannot borrow your keys for anything but a sign-in | Refused | Refused for Guard’s agent, gpg-agent’s SSH socket and forwarded agents | `ssh`, to sign in, through Guard’s proxy. Forwarding the agent and signing in to this machine are refused |
+| R-008 | Guard itself: its files, jobs and processes; on macOS also shutting down or restarting the machine | Refused | Writes to Guard’s files refused; removal, renaming and signals only with two settings that are off | Nothing in a session |
+| R-009 | Logins by host in `~/.netrc` | Refused | Refused | macOS: `curl` and git’s HTTPS helper. Linux: nothing |
+| R-010 | Publishing tokens for Cargo, PyPI and RubyGems | Refused | Refused | Nothing |
+| R-011 | Coding agents’ own logins | Refused | Refused | Each agent, its own. On Linux only Claude Code and Codex, and only from an install no session could have changed |
+| R-012 | Your agent’s login, against a script that starts a coding agent | Refused | Refused | Agents may start agents |
+| R-013 | Files that run code later: startup items, shell profiles, git settings and hooks, agent and editor settings, CI workflows, programs on the PATH, scheduled jobs, system modules and settings | Refused | Writes refused; a file moved or linked into place is locked or removed afterwards; several of the places tests only | An agent is told, not refused, for settings in its own project, for its own settings, and for programs it installs on the PATH |
+| R-014 | Your files outside the project, against bulk change: the 51st change in 10 seconds is refused, and all of them for five minutes; the 100th file in an hour is told | Refused, then told | Refused, then told | An agent started in a home folder is told, never refused (tests only) |
+| R-015 | Cloud, cluster and container logins: Kubernetes, Docker, Terraform, Google Cloud, Azure; on Linux eight more tools | Refused | Refused | macOS: the official Terraform, and the `kubectl` and Docker CLI found at install. Linux: nothing unless root binds a tool by hand. Never the Google Cloud or Azure CLI |
+| R-016 | Running terminals and connections: tmux and screen, `ssh` master connections, Neovim and Emacs servers | Refused | Refused | The session that started the server |
+| R-017 | Scheduled jobs, and the service manager starting work outside the session | Refused | Refused | Commands that only report; on macOS, stopping your own jobs |
+| R-018 | Other applications: asking one to act, on macOS a container engine among them, and taking the place of a program’s socket | Asking is told; taking a socket’s place is refused | Taking a socket’s place is refused | Agents may use `open` and `osascript`; sessions of the last three kinds may not |
+| R-019 | Wallets and password managers, command-line ones included; on Linux also GnuPG’s private keys | Refused | Refused | Nothing |
+| R-020 | The Keychain’s files and bulk export; Linux desktop keyrings | Refused; one saved password asked for through `security` is refused to scripts and told for agents (tests only) | Refused | macOS: Apple’s Keychain clients and most programs signed by a third-party developer |
+| R-021 | Your login password: checking, changing or prompting for it, and changes to accounts | Refused | None (see R-027) | Nothing |
+| R-022 | What scripts have no reason to read: `.env` files, shell history, database and tool logins, agent settings that can hold keys | Refused to scripts | Refused to scripts | Agents. Templates such as `.env.example` are open to all |
+| R-023 | Where a session connects and how much it sends | Told, never refused; amounts tests only | Told; `--network on` refuses | Known registries and an agent’s own provider are not told |
+| R-025 | SSH logins to this machine | Told | Told | Everyone |
+| R-026 | In CI, the runner’s temporary and command folders | None | Refused, in a CI job set up for it | Nothing in a session |
+| R-027 | Becoming root: `sudo`, `su`, set-ID programs, `systemd-run` | None (see R-042) | Refused; sockets as good as root, such as Docker’s, are told | Programs that the kernel gives no privilege |
+| R-028 | Signing in to this same machine over SSH | None | Refused | Nothing |
+| R-029 | Another process’s environment, read through `/proc` | None | Refused, in part | The session’s own processes |
+| R-030 | Decoy credentials, which reveal a session that goes looking | Off; told when on | Off; told when on | Everyone |
+| R-031 | Credentials moved into Guard’s broker | Off; every session refused when on | None | The developer |
+| R-032 | In CI, credential files the job’s environment names | None | Refused, in a CI job set up for it | Nothing in a session |
+| R-033 | Another process’s memory and control | Refused; an attached tracer and an injected thread are told afterwards | Off | macOS: Apple’s `ps` and `top` |
+| R-035 | The screen, the clipboard and input | Stock tools told for agents and refused to scripts; other programs told | Told; `--input refused` refuses | Not applicable |
+| R-036 | Removable and shared volumes, and on macOS folders that sync to a cloud | Told; a setting refuses scripts’ writes | Off; only tells | The volume that holds the project |
+| R-037 | The Mac’s own settings: firewall, Gatekeeper, System Integrity Protection, disks, FileVault, network, profiles, logs, trusted certificates | Refused | None | Commands that only report. A certificate trusted for your account alone is told |
+| R-038 | Guard’s command names, against a look-alike put on the PATH | Refused (tests only) | Refused (tests only) | Nothing in a session |
+| R-039 | A session’s first SSH sign-in to a host key new to your account | Told | Told | Not applicable |
+| R-040 | You, by an alert when the analyser finds a suspicious pattern | Off (tests only) | One pattern, a burst of discovery, is told; the rest are recorded and told to nobody | Not applicable |
+| R-041 | The same, by pausing the session the analyser names | Off (tests only) | Off (tests only) | Not applicable |
+| R-042 | Becoming root: `sudo`, `su`, `login`, system password helpers, set-ID programs that are not Apple’s | Refused; told in a remote login | None (see R-027) | `sudo` in forms that only report or drop privilege |
+| R-043 | The macOS privacy database, against being written | Refused | None | Reading it |
+| R-044 | Records of what happened: command history, system logs, login records, mail stores and mail rules | Changes refused; login records, the audit log and mail tests only | Writes refused; removal told afterwards | Reading, under this rule |
+| R-045 | You, against names and programs disguised as something else | Told | Told | Not applicable |
+| R-046 | Linux programs run from an open file, and data hidden in file attributes | None | Off | Not applicable |
+| R-100 | Mail stores and mail passwords; on macOS also text messages | Refused (tests only) | Refused | Your own mail programs, outside sessions |
+| R-101 | The machine’s own secrets: SSH host keys, Kerberos files, network and TLS keys, account password files | Refused | Keys refused; password files told | System services, outside sessions |
+| R-102 | Hardware devices: packet capture on macOS; input, video, sound, raw disks and memory on Linux | Told for agents, refused to scripts (tests only) | Capture told; writing to a raw disk or memory refused, reading told | Not applicable |
+| R-103 | Runs of programs with a known use, such as password crackers, miners, sniffers and screen grabbers, and some telling commands | Told | Told | Everyone; nothing is refused |
+
+R-024 and R-034 are reserved for proposals that no daemon enforces. R-050 covers Windows system tools: it exists as tested decision tables, and Guard does not run on Windows.
+
+**Files under other names.** Guard notes each protected file by its identity on disk at the start and follows renames. A hard link found then, or a file renamed while Guard runs, stays protected. A plain copy you made does not, nor on macOS a clone made while Guard was stopped that its bounded start-up scan does not reach. Mail, messages, histories in part, and the machine’s own secrets on macOS are known by name alone.
+
+**Operations refused.** On macOS a session may not open, delete, truncate, rename, link or clone a credential. On Linux it may not open, rename, exchange or hard-link one, but it may delete one or truncate it by path, which gives it nothing to read.
+
+## When Guard is late, flooded, restarted or upgraded
+
+Every decision has a deadline. If Guard has not decided in time, a second thread answers from the path and the file’s identity alone, usually without knowing which session asks.
+
+| | macOS | Linux |
+|---|---|---|
+| Refused late, to everyone, you included | Credentials; most files that run code later; Guard’s files; starting a coding agent; any `launchctl` or `osascript`; the refused forms of `crontab`, `at`, `dscl`, `sudo` and `security`; connecting to a known terminal, `ssh` or editor server; reading `.env` files and histories; mounting by anyone but root | Credentials and files that run code later; after a further wait of up to 10 seconds, writes to Guard’s files, folders closed in CI, starting a coding agent and programs that give root |
+| Refused late unless the asker is shown to be outside every session | Becoming root; the machine’s secrets; mail; the privacy database; some startup places; keys named by `IdentityFile` | The machine’s keys; mail; `.env` files and histories; administrator settings |
+| **Let through late, with no record** | The screen and clipboard, packet devices, volumes, the Mac’s settings, records of what happened, the bulk-change count, reads through a mounted copy, most asks for one saved password, and every tell | Records of what happened other than mail stores, opens under the bulk-change count, and every tell |
+
+**Under a flood** the same table applies. A session that keeps Guard busy cannot turn a refusal in the first row into an allow while the daemon runs, but it can do so for the last row, and it chooses when. It can also have your own `sudo`, `ssh-agent` or credential reads refused for a while. That denies you service and gives the session nothing.
+
+**After a crash** the system starts Guard again: about a second on macOS, and at once on Linux. Until then file opens and program runs are not judged. On Linux the BPF programs go on refusing what they refuse. On macOS, processes already running count as outside every session until Guard has rebuilt the process tree, which takes at most 5 seconds. A worker stuck for 30 seconds ends the daemon on purpose, so that it can start afresh; on Linux a stand-in first refuses files to the sessions Guard already holds, for 45 seconds at most. No stand-in covers a daemon that is killed. A session able to stall Guard for 30 seconds can force this restart again and again, and in the short gap each time only the BPF programs refuse anything.
+
+**After a reboot** there is a moment before the system starts Guard when nothing is checked.
+
+**In an upgrade** on macOS the new daemon starts beside the old one, has to show that it refuses a test read, and then takes over; if it does not, the old one stays. The first upgrade from a version without this handover stops and starts instead. The hand-back when a new daemon fails after taking over has been tested only outside a virtual machine. On Linux a stand-in refuses sessions’ file reads by the late rules while the daemon restarts, and bound tools are refused their credentials for that moment.
+
+## Self-protection
+
+On macOS a session, root included, may not change Guard’s files, signal or inspect its processes, stop its jobs, or read the files that hold your phrase and the list of decoys. On Linux the default covers less: a session may not open Guard’s files for writing. Refusing removal, renaming, changes of mode and signals needs `--guard-files` and `--guard-signals`, which are off; there the defence is that a session cannot become root (R-027).
+
+Agents’ hooks, which explain a block to the agent, are installed as managed settings, so a project cannot switch them off. The decision log belongs to root.
+
+**The probing tripwire** counts each session’s different refusals and trips at 5 in ten minutes or 20 in a day. By default it tells you. It can be set to pause the session, which only root can resume, or to end it. The developer’s own remote login is never paused.
+
+## Known limits
+
+Limits are grouped by what they touch. Each holds on both systems unless it names one.
+
+### Agents and sessions
+
+**Recognition is by known names and markers.** macOS recognises Claude Code, Codex, OpenCode, Copilot CLI, Gemini CLI, Cursor’s agent and Aider; Linux recognises only Claude Code, Codex and Gemini CLI. An agent that is renamed on Linux, signed differently, or started through some Bun and Deno options is not held. A program laid out like an agent is held as one.
+
+**Some builds carry no marker.** CocoaPods’ prepare commands, Swift package plugins, Composer plugins and Rust procedural macros are not recognised as scripts. Older versions of uv are missed too, and most of the Python markers come from the tools’ source and have not been seen in a real build. A marker counts whoever set it, so a project that sets one in your shell makes your own commands there a script session.
+
+**Editor and desktop launches are tested in part.** On macOS, agents started from Visual Studio Code’s own terminal and from its extensions’ process were held. An editor’s own agent panel, a desktop app, and editors on Linux are untested, and may have a different process tree.
+
+**A Ruby gem is held only while it is built.** What a gem does when your program or `gem` itself loads it is not in a session, and nor is a gem’s `configure` script.
+
+**`guardd.app` can be opened as an app, and then ends.** A session may do so, and is told of it only where it used `open`. The copy started has nothing to do, and Guard goes on as it was.
+
+**Handing work to something outside is narrowed, not closed.** Work that a session has something outside it start belongs to no session. On macOS the open ways are a program that speaks to `launchd` directly, Apple Events not sent through `osascript` or `open`, a helper asked over XPC, and a sign-in to this Mac with a key the agent holds. On Linux they are any server of your account that Guard does not name, and a running container’s own controls.
+
+**A container engine on macOS is told, and refused only where `ssh` holds its socket.** A session that may use one can have a container read or change whatever folders the engine shares, often your whole home and the credentials in it. Guard tells you when a session tries to connect to the control socket of Docker Desktop, Colima, OrbStack, Rancher Desktop or a Podman machine: once a week for an agent’s use of each engine, and once a session for a package’s script, inside an agent’s session or not, and for any other kind of session. The decision log has every session’s first, and the first by a script in it. An engine that is not running counts as told, and a restart of Guard may tell a use again.
+
+Colima and Rancher Desktop built on Lima before 2.3.0 pass the engine’s socket through `ssh`. Guard takes such a socket for an SSH connection of yours and refuses it to a session that did not start it (R-016), so an agent cannot use that engine.
+
+Guard does not see what a container does. Nor does it know an engine whose socket was put elsewhere, Docker Desktop’s other sockets, an engine reached over its TCP port or a remote context, or the `podman` command itself, which normally reaches its machine over SSH.
+
+**A session may write the instructions the next agent reads.** `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` are covered by no rule, since agents and developers write them in ordinary work. Guard neither refuses nor tells a change to one.
+
+**Work outside a session’s start folder meets refusals.** Agent settings, git hooks, workflows and similar files are told inside the project and usually refused elsewhere, so a clone or a module download into another folder can fail part way. Start the agent in the folder it is to work in. An agent started in a home folder has no project.
+
+**A remote login, exposed or content switch set to told tells what stays inside the session.** A remote login’s or a listener’s session set to told can read your credentials, and you are only notified. Refused all the same: on macOS R-008, R-013, R-016, R-017, R-018, R-033, R-038 and R-042, the last not in a remote login; on Linux R-008, R-013, R-016, R-017, R-018, R-027, R-028 and R-038.
+
+**A login over loopback leaves every session, while the remote switch is off.** On macOS a session’s `ssh` can sign in to the Mac itself if Remote Login is on and accepts a key the session can use, although Guard’s proxy refuses to sign for the Mac’s own host keys. On Linux R-028 refuses it, except through a relay elsewhere or a forwarder on this machine.
+
+**With the remote switch on, Guard is changed only at the machine.** Every SSH login is then a session, so over SSH you cannot change Guard, and on macOS cannot restart the Mac. On Linux `sudo` is refused in such a login even when the switch is set to told, which is why it is off there.
+
+**A remote login’s TCP forwarding is not judged.** On Linux a login also has a few milliseconds before Guard moves it into its session, and its first forward to a local socket can slip through then. `DisableForwarding yes` in the SSH server’s settings closes both.
+
+**Listeners and content handlers are followed only so far.** On Linux a listener handed its socket by another program is known only at the next listing, a minute apart by default. Code that stays inside the listener’s or the handler’s own process, a helper forked before the listen, a container’s listener, an app started by the desktop’s service manager, and a handler from an account’s own snap or Flatpak start no session. Nor does one content handler starting another. After a macOS restart, sessions of these kinds are only partly restored.
+
+**On Linux, a session is held by a cgroup as well as by lineage.** The cgroup holds processes that detach themselves from the tree. If the kernel cannot provide Guard’s hierarchy, Guard says so and follows the process tree alone, which a process can leave. A server a session starts stays in that session for life, so your own later use of it is judged as the session’s.
+
+**A root that runs before it is moved.** On Linux the first program of a session can run for a moment before it is in its cgroup, longer when Guard is behind. Guard takes in what it started meanwhile, but can miss a child that has already become another program, or one whose start was lost in a flood of events.
+
+**On Linux, what Guard’s BPF programs leave open.** They know tmux, screen, `ssh`, Neovim and Emacs by their usual program files, so another build or a copy elsewhere is not judged. Nor is a service listening at an unusual path. If the kernel cannot load the programs, Guard runs without them, says so, and refuses only what it can by file opens and program runs.
+
+**The session bus depends on Guard’s proxy.** On Linux a session reaches only notifications through it, and no saved password unless root maps one to a tool. Where the proxy is not installed, the bus is told and not refused, and a session can start programs through it. A session chooses the words of its own notifications, which are marked as coming from a session.
+
+**On macOS, R-016 keeps `ssh` masters and editors’ servers by the program’s name.** A server under another name, or one listening over TCP, is not covered. An agent run inside your own Neovim or Emacs is refused that editor, so a commit that opens it fails. A session’s git over SSH may fail when your `ssh` settings share connections.
+
+**A socket’s place is kept only once Guard has seen it.** A session may listen first at a path your program has not used yet, such as tmux’s before your first `tmux`. On macOS a restart forgets the places kept, and a socket made by an unrecognised program before Guard started is not kept. Connecting to an ordinary server of yours is not judged.
+
+**A program that watches the screen is refused only if it is a stock tool.** On macOS another program that reaches the screen, clipboard or an input device is told afterwards. The camera, the microphone and a tap on key presses give no event; a known capture program is told by its name. On Linux connections to the display, sound and accessibility servers are told.
+
+**Another process’s memory is only partly covered.** On macOS a request that Guard cannot place in a session is let through, and a trace attach is reported after it is made. On Linux Guard’s programs for this are off, so the kernel’s own setting decides; at Ubuntu’s default a session may attach to processes it started, and to any that allow it.
+
+### Credentials
+
+**Use is bypassable where Read is not.** A session can ask a bound tool to act with your login, and `git`, `gh` and `kubectl` have commands that print it. Guard stops theft of the file, not misuse through its tool. A key in the SSH agent can be used to sign in anywhere it is accepted while the session runs, but never copied.
+
+**A credential’s own tool may change some credentials.** On macOS a bound tool may replace its own credential by a rename. On Linux Guard’s git helper stores and forgets logins as git asks, and a bound AWS CLI renews its cached ones, so a session can put another identity there or remove yours. An agent may replace or remove its own login.
+
+**Some tools cannot be bound.** Homebrew’s `aws`, npm, and the Google Cloud and Azure CLIs are scripts, so in a session they are refused their own login. Run them from your own terminal. On Linux a bound tool that must write its credential, as `gh auth login` and `kubectl config use-context` do, is refused too.
+
+**A binding trusts what was installed when it was made.** On macOS `kubectl`, the Docker CLI and Homebrew’s `gh` are bound by exact content, from folders a session can write. A binding made after a session has replaced the program would trust the replacement. An upgrade by Homebrew ends the binding until you make it again.
+
+**A bound tool on Linux needs the machine set for it.** On Ubuntu’s defaults another process of your account could read a tool’s memory or its crash dump, so no tool binds, and `gh` is refused its login in a session. `--bind-tools` changes the machine: it turns off crash reports, makes debuggers need `sudo`, and stops programs in sessions from writing core dumps. Git over HTTPS needs none of this, because Guard’s own helper is kept apart by a group; the helper is on by default and turns off crash dumps of programs that change privilege.
+
+**On Linux a tool binds only while its file is the one recorded.** Guard records a tool only if a system package owns it, and records it again after each package run. Until then a changed tool is refused. On a very busy machine a bound tool’s read can be mistaken for a write and refused.
+
+**The Keychain is covered only as files, and only partly.** Signed programs that are not known copiers, interpreters or agents may read the login keychain, and a program that asks through the Keychain’s own interface is not seen. Some requests in an agent’s session for that agent’s own saved password, or for `gh`’s, are neither refused nor told. A script that reads the Keychain on purpose is refused.
+
+**SSH agent forwarding is refused only through Guard’s proxy.** While Guard is down on macOS, a session reaches the keys’ agent directly. On macOS an agent the proxy does not front, such as 1Password’s, Secretive’s or gpg-agent’s, is not kept from forwarding. An account Guard was not set up for is not covered by the proxy’s checks.
+
+**On Linux the SSH agent is Guard’s own, behind a proxy.** Keys in any other agent, the desktop’s included, are open to every program in a session. If Guard does not answer, the proxy refuses everyone, you included. Without the default protection of `ssh` a session could steer its own `ssh`, and with it a session in a sandbox that forbids privilege changes cannot use the agent.
+
+**A session can take the place of an SSH agent Guard does not know.** On macOS that is an agent from MacPorts, Nix or a source build at an unusual path. The paths used for 1Password’s, Secretive’s and Homebrew’s agents come from documentation and have not been tested.
+
+**Keys named by `IdentityFile`** are read every five seconds, up to a fixed number for each account, so a new one is open until the next reading. Values that depend on the host are not followed. The share kept for keys named in included files has a limit, past which later ones are not protected; `guard status` says when a share is full. This has not been shown in a virtual machine.
+
+**A key you copy to a temporary `known_hosts` name is not known as a key** until the next scan. That is about five seconds on Linux, and the next start on macOS.
+
+**Copies are not followed.** On macOS a credential seen through a mounted backup or snapshot is refused as the original is, but not when the answer is late, not when it was a link in your home, and not when the copy holds only part of a home. A writable mounted copy is not fully covered. A disk laid out like a home is refused even if it is a test fixture.
+
+**Environment variables are not covered, but for two cases.** `guard-launch` removes known credential variables from a session it starts. R-029 stops a Linux session reading another process’s starting environment through `/proc`, but not through a debugger or a memory dump. Command lines are readable by all.
+
+**The lists have gaps.** A browser, app, wallet or tool that no rule names is not protected, among them the state of editors and of apps that keep it in a macOS container, and browser stores and wallets in some snap and Flatpak folders. Many places come from vendors’ documentation and have not been checked on a real install. Homes outside the usual folder are mostly not covered.
+
+**Scripts are kept from known names only.** A secret kept in `.env.example` or a similar template is read by any script. Configuration that a build itself reads, such as pip’s, Maven’s or Gradle’s, can hold a token and is left open. On Linux, if the BPF programs do not load, a script can rename a `.env` file Guard has not learnt of and read it.
+
+**A script agent’s login rests on its process chain, not a signature.** On macOS this holds for Gemini CLI and Aider, and a debugger attached to their interpreter is not refused by the login’s rule. On Linux no agent has a signature: Claude Code and Codex read their login only from an install no session can change, not from pnpm or Bun, and under Node.js only with an option that Ubuntu’s own Node.js lacks. Gemini CLI’s login is refused to it there.
+
+**Permissions can be changed.** A session may make a credential file readable by other accounts, or lock it. Guard refuses and tells nothing of that, though the session still cannot read the file.
+
+**Mail is known by name.** A hard link to or a copy of a mail store, and what a mail program hands over when asked, are not covered. On macOS this rule has not been shown in a virtual machine.
+
+**An exception for one session outlives the session.** It ends after at most eight hours or at a reboot, and on Linux also when Guard restarts. An exception for a built-in or unsigned program covers every program in that session.
+
+**The credential broker’s store is kept from passive readers alone.** The broker is an optional store on macOS for credentials you would rather not keep in files. Root outside every session can stop Guard, or read the store and its key together from a snapshot or backup. A request laundered out of its session is answered as yours. Sessions get no credential from the broker at all, since grants do not exist yet, and a session can keep it too busy to serve you.
+
+**Decoys tell; they do not stop.** A careful program can recognise one by its dates and name without opening it. A backup or search you run is told as well until you name it a known reader.
+
+### Persistence
+
+**R-013 is a list, so a start-up file it does not name is not judged.** Known to be left out are plugin managers’ own folders, JetBrains and Sublime Text, `.husky`, `.envrc`, `.pre-commit-config.yaml` and dev container files, Homebrew’s shell completions, hooks in a folder that `core.hooksPath` names, and on Linux a Chromium profile’s own settings, the loader’s configuration and package scripts. Several places come from documentation and have not been checked.
+
+**R-013 judges paths, so some moves and links escape it.** A plainly named folder that holds project settings can be moved unjudged. On macOS a hard link made to a startup file created after Guard started is not known, nor to a project’s hooks. Deleting a startup file is allowed, and so is a symbolic link made where a credential’s folder does not exist yet.
+
+**On Linux, R-013 refuses a write by an open and acts on a move afterwards.** A file a session moves into such a place is there for a moment, then held: nobody may open or run it, you included, until you rename it out of that place. A session that is root can leave a package half installed this way, and so can your own package manager while Guard is late. If the record of holds cannot be read, writes to and runs of those places are refused to everyone until root repairs it.
+
+**An agent may write settings in a tree it made.** A clone or worktree beside the project, or in a temporary folder, may bring workflows, hooks and editor settings; you are told once for the tree. In a package manager’s cache nothing is told but a hook. If you later open that tree, what it holds can run. On Linux this has not been shown in a virtual machine.
+
+**A script may write start-up code in a temporary environment it made.** Package builds need this. An environment left at a name you would reuse, such as `/tmp/venv`, runs that code for you, and scripts in the same install share this allowance. It has not been shown in a virtual machine.
+
+**An agent’s own install is told only when its own program writes it.** An agent’s own program may change its settings in any project, and you are told, not asked. Later writes in the same place go to the log without a notification. A plugin that git or another helper writes outside the project is refused.
+
+**Two macOS services write for whoever asks them.** A program that asks the preferences service directly can change a setting that runs code later, such as Terminal’s, and one that asks the directory service directly can change an account. The usual commands for both are judged. Your own `defaults write` of a launch job is refused as well.
+
+**Mounts are judged where the session asks for them.** On macOS a mount through a symbolic link, `open smb://`, automount or a direct request to the disk service is not covered. On Linux a mount over a startup place is not seen, though a session is refused the programs that make one.
+
+**The bulk-change limit can miss a session.** A session running before Guard started is not counted, and one that stays below both rates is never stopped. An agent started in a home folder is only told, and not at all for downloads or for repositories already there. An agent may change all of its own repository. A session can also cause a folder not to be counted for later sessions. On macOS some ordinary work counts double, and a clone with many hard links or a large folder renamed to a build name can trip the limit.
+
+**On Linux, R-014 counts what the kernel sees, and more than macOS does.** What this costs you: an exchange counts at both ends, and twice where the bpf LSM runs; a hard link of your file outside the project counts as a change, so a local clone or a link-based copy of another of your repositories can pass the limit; a change below a build folder not judged yet counts until the judgement lands; on a file system other than ext4 a build folder a program asks about is judged to have no marker; a project marker past a folder’s first 4,096 entries is not seen, and a judge kept busy leaves a build folder counted until it is judged; past 4,095 sessions running at once the rest share one count and one cool-down; a session whose root’s folder cannot be read counts every change; an open whose access cannot be told counts as a write; a folder moved into a session’s project while it runs counts against that session; a moved folder’s mark stays while the folder is there, on a file system other than ext4 until the machine restarts, and once the moved map is full a session’s rename of a folder is refused; and on a file system with no birth read a session’s own new files count. What it misses is a file with a second name in an uncounted place, a folder moved out whole, which is one change, a project marker the session adds beside a build folder, and opens answered late.
+
+**Records of what happened are only partly kept.** A shell can be told not to write its history, and an event answered late is let through. On Linux a removal is told after it, never undone, and a change of a log’s size, times or mode needs `--trace-programs`, which is off. Package managers’ logs are not covered.
+
+**Disguises are told by a few signs.** A name made outside the session, a packer Guard does not know, and disguise inside code are not told. On Linux files made in a temporary folder held in memory are not seen being made.
+
+**Volumes are classed by how they are mounted.** On macOS neither a real removable disk nor a real synced folder has been tried. A temporary or build folder on an external disk makes ordinary builds noisy. On Linux the rule is off, only tells, and covers no synced folders. On macOS a check on a network or stalled volume is not made or not waited for, and the strict answer is given.
+
+### Network
+
+**By default nothing is refused.** macOS only tells: a filter that could refuse a connection exists, but the installer does not install it. On Linux `--network on` refuses a script’s connections beyond its registry, and `--network-agents refused` those of an agent beyond its lists.
+
+**Guard does not read what a connection carries.** Data sent through a permitted site, or to an agent’s own provider in the shape of ordinary prompts, is not told. Tunnels and disguised or encrypted channels look like any other connection.
+
+**A connection to a package host can go untold.** Each such host, GitHub included, is told once a week for each account, and so is a port of this machine that an agent reaches on Linux. Another site at the same address shares that silence.
+
+**Amounts are told late and only past a limit.** The limits are 2 MB for a script, and for an agent 10 MB to an unlisted place, 100 MB to a private network or registry and 1 GB by its own program. On Linux only TCP is counted, and only when the connection ends. On macOS the amounts have not been shown in a virtual machine.
+
+**Some traffic is not judged on Linux.** That includes sockets inherited from outside the session, extra paths of multi-path connections, the kernel’s own traffic, names an agent asks of the system’s resolver directly, and the first moments of a session. Commands run directly by a CI step are outside the BPF programs’ view, so nothing those programs refuse, renames and signing in with your SSH keys among it, is refused to them.
+
+**The first sign-in to a new host is told, not stopped,** and only when it goes through Guard’s SSH agent. The told name is what the session typed, not proof of where it went, and a burst of new hosts is summarised.
+
+### Privilege
+
+**On Linux, sessions are kept from root by their runs and polkit’s rule alone.** Guard refuses the programs that give root, and its polkit rule refuses every request a session makes of the system’s services. This also refuses ordinary uses, such as `mount`, `passwd`, `sshfs` and AppImages. Where polkit is not installed there is no such rule, and while Guard is stopped the rule leaves requests to polkit’s other rules.
+
+**Docker and its like give root.** On Linux a session’s connection to a socket as good as root is told and goes ahead, so an agent that may use Docker can become root through it. `--root-sockets scripts` or `all` refuses it. Some rootless engines’ sockets are refused only to exposed and content sessions and are otherwise not even told.
+
+**On Linux, a session started as root is not contained.** `sudo npm install -g` makes a script session that is root from its first instruction. It is refused credentials and writes to Guard’s files, but it can stop Guard. Run package managers as yourself.
+
+**On macOS, a session already root is not contained by R-042.** Every other rule still holds for it, Guard’s own protection included. Nor does R-042 stop a program that asks the system for root by another route, a grant you approve in a system prompt, or the making of a set-ID file.
+
+**On Linux, an answer R-027 makes late refuses whoever asks,** so your own `sudo` can fail while Guard is behind. On macOS the same can happen to a `sudo` from a shell Guard has not placed yet. Run it again.
+
+**A shared terminal can be typed into.** Where a Linux kernel still allows a program to put input into its terminal, a session can leave a command there for your shell to run. Ubuntu 24.04’s kernel 7.0 does not allow it; its other kernels have not been checked.
+
+**Password prompts are recognised by their words.** On macOS `osascript` is refused in a session when its text names a hidden answer or administrator privileges. The match is on words, so it can be avoided, and a harmless script that mentions them is refused. A prompt drawn by a session’s own program is not seen.
+
+**The Mac’s settings are judged by program and place.** A program that calls the system’s frameworks itself, or writes to a disk device with `cp` or a shell redirect, is not covered. Several of the programs in R-037 have been tested only outside a virtual machine.
+
+### Guard itself
+
+**A late answer judges less.** What is let through late is in the table above. A session that can keep Guard busy chooses when that happens.
+
+**A restart leaves a moment unchecked.** Beyond the times given above, macOS rebuilds the tree from processes as they are at that moment. A job that has detached from its agent, or a process not read within the time allowed, is outside every session from then on. A session that never ends its work can so outlive its own record.
+
+**On Linux, R-008 refuses only writes made by an open** unless `--guard-files` or `--guard-signals` is given. A link, a removal, a rename or a signal by a session that is root is otherwise not refused. Even with both, a hard link, a mount over Guard’s folders and the unloading of its programs are not judged.
+
+**Self-protection has gaps on macOS.** A program that speaks to `launchd` directly could ask it to stop a job of Guard’s. Only four programs are known as restarting the Mac. A process too new to be placed in its session can be judged as outside it.
+
+**Some system daemons go unjudged.** macOS keeps a set of its own daemons from Endpoint Security’s clients to avoid deadlocks, and Guard leaves that set in place for the ones it knows. A session is refused running one of them itself.
+
+**Inspecting Guard can restart it.** Your own `sample` or `heap` of the macOS daemon suspends it, and macOS may then end it. Nothing is refused until it is back. A session is refused this.
+
+**Another program can draw a dialog that looks like Guard’s prompt.** Nothing prevents it. The four-word phrase, which only you can read, tells the real one apart if you look for it.
+
+**The control service identifies a caller by process ID, which can be reused.** On macOS, in a rare race, a session could be answered as your account and see its other blocks, the paths of recently touched decoys and which settings only tell. It can change nothing.
+
+**Reports can be delayed or crowded out.** The report socket keeps the newest 1,000 blocks of all accounts together. A session that fills your account’s queue can keep `guard` from an answer. On Linux a process of your account can end the notifier; the system starts it again, and each block stays in `guard log`. Members of Ubuntu’s `adm` group can read Guard’s own lines in the journal, which name no file a session opened.
+
+**A session can learn its limits.** The agent’s explanation leaves out the bulk limit and the tripwire’s count, but both can be read by a session that looks. A session can also keep a later hook from mentioning a background refusal; the refusal still holds and is recorded.
+
+**The probing tripwire counts what is recorded.** Refusals made late are not counted, and a search kept below both thresholds never trips it. Honest work can trip it. A pause works by signals, so a process may run for up to a second in rare cases, and a pause does not survive a reboot.
+
+**The analyser reads the log after the fact.** It finds a pattern that has already happened. Most detectors need a fuller log than the default to see anything. How often it is wrong in real use has not been measured.
+
+**Program names are weak evidence.** R-103 knows a program by its file name, and on macOS by its signature too, so a renamed copy on Linux is missed, and so is the same act done inside another program. A raw device that something else opened and handed to the session is not judged either.
+
+**What has been shown is limited.** Tests in virtual machines ran on macOS 26 and 27 with System Integrity Protection off, and on Ubuntu 24.04 with kernel 7.0 on arm64. On kernel 6.8 and on x86_64 only part of the checks has run. The cost of the BPF programs to other work, and how often Guard stops legitimate work, have not been measured. Nobody outside the project has audited it.
+
+### Installation
+
+**Guard runs on macOS only with System Integrity Protection off,** because it does not have Apple’s Endpoint Security entitlement, which has not been requested. That means a test virtual machine. Do not switch System Integrity Protection off on a Mac you use.
+
+**The installer checks a payload’s integrity, and its origin only when told.** Whoever can write the payload can write matching checksums. Give `--expect-sums` the hash from a build you trust, or on macOS use a signed release. A Developer ID check does not exist yet.
+
+**What a session could write, root should not run.** Guard cannot vouch for a source tree an agent has worked in. Build the installer from a clean clone that no session can write.
+
+**The installer changes the machine.** On macOS it replaces the login’s SSH agent job, and open terminals keep the old one until you log in again. On Linux it does the same for the account it is set up for, replaces git’s plain password store with Guard’s helper, and may set Node.js options for you. Uninstalling puts back each setting that nobody has changed since, and names what it leaves.
+
+## Reporting a vulnerability
+
+`SECURITY.md` says how to report one in private. Please do not describe a suspected vulnerability in a public issue.

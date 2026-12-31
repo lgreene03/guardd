@@ -1,0 +1,68 @@
+# Written by Guard's guard-setup.sh for this developer's machine; removed when Guard is uninstalled.
+# Guard's analyser: guard-analyse watch reads guardd-linux's decision log and writes what
+# it finds, its findings, beside it. It blocks nothing, and guardd-linux never waits for
+# it. guard-setup.sh install, unless told --analyse off, copies this file from the programs folder to
+# /etc/systemd/system and enables it. What is marked a proposal below is a figure or a set chosen
+# before anything was measured on Linux.
+
+[Unit]
+Description=Guard: its analyser, which reads the decision log and writes findings
+After=guardd-linux.service
+# A configuration the analyser refuses ends it at once, so it is started again at most five times
+# in ten minutes, and then left stopped for guard-setup.sh status to say.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/opt/guard/bin/guard-analyse watch --config /etc/guard-linux/analyse.json
+Restart=on-failure
+RestartSec=30
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+# Proposals: half of one CPU and 256 MiB, the lowest scheduling priority, and a better chance than
+# an ordinary process of being the one the kernel ends when memory runs out, as guardd-linux has
+# the least.
+CPUQuota=50%
+MemoryMax=256M
+Nice=19
+OOMScoreAdjust=500
+# Everything is read-only but a folder of its own, inside the one the daemon keeps its decision log,
+# its held sessions and its signed hosts in: its findings file and its rotated files are written
+# there, a file cannot be renamed that is bound alone, so the folder is what is writable, and the
+# decision log, which it reads, and what the daemon trusts beside it are out of its reach.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ReadOnlyPaths=/etc/guard-linux
+ReadWritePaths=/var/lib/guard-linux/analyse
+# IPv4 loopback alone, the port of the model server it asks, never an address beyond this machine,
+# and not ::1: its configuration refuses a server named by that address on Linux.
+IPAddressDeny=any
+IPAddressAllow=127.0.0.0/8
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# A proposal: to read which process holds the model server's end of a connection, and the file
+# that process runs, the check of the server reads the entries of another account's processes in
+# /proc, which takes these two. ProtectProc= and ProcSubset= are left out for the same reason. If
+# the check finds no holder, this is the line to widen first.
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

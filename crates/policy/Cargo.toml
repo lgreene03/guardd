@@ -1,0 +1,24 @@
+[package]
+name = "policy"
+description = "A pure function from an event and its lineage tag to allow, deny or log"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+model.workspace = true
+# The register of decoy credentials (`canary`), a root-only JSON file.
+# Already in the build through model.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The processor time a test takes (`cputime`).
+libc = "0.2.188"
+
+[features]
+# The agent protocol's message builders (policy::agent::build), for the
+# proxies' tests alone.
+test-builders = []

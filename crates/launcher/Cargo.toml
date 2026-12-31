@@ -1,0 +1,16 @@
+[package]
+name = "launcher"
+description = "guard-launch: starts an agent session with credential environment variables removed"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "guard-launch"
+path = "src/main.rs"
+
+# The scrub rules are pure and have no dependencies; the binary uses this
+# package's own library.
+[dependencies]
