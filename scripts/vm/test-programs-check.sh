@@ -47,7 +47,7 @@ for k in $(sed -n '/pub fn name(self)/,/^    }/p' "$policy" | sed -n 's/^       
 done
 [ -z "$missing" ] && pass "every kind a Mac can have is run" || fail "no case for:$missing"
 
-singles=$(sed -n '/^cases)/,/^	;;/p' "$guest" | grep -c -e 'pass "' -e '^	hidden_once ')
+singles=$(sed -n '/^cases)/,/^	;;/p' "$guest" | grep -c -e 'pass "' -e '^	hidden_once ' -e '^	untold ')
 offs=$(sed -n '/^off)/,/^	;;/p' "$guest" | grep -c 'pass "')
 floor=$(sed -n 's/^FLOOR=//p' "$driver")
 want=$((($(count "$named") + $(count "$acts")) * 2 + singles + offs + 2))

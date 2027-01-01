@@ -15,7 +15,9 @@
 #            one of the table's, not told; copies under other names, told as what
 #            they were signed as, and the stated gap, one signed again under its
 #            new name, not told; what is fetched or decoded run with no pipe, and
-#            the same kept and not run, not told; and the words of guard log and status
+#            the same kept and not run, not told; the ordinary command beside
+#            each of the kinds from set-id-given on, not told; and the words of
+#            guard log and status
 #   off      with --session-tools off: nothing told, and guard status says so
 #   clean    the files this script made, each by its name, and their folders,
 #            which stay, and fail the step, if anything else is in them
@@ -33,9 +35,9 @@ cd /tmp || exit 1
 . "$guest/batch-lib.sh"
 
 # NAME:KIND, each name in the product's table.
-NAMED="john:cracker xmrig:miner mutt:mailer imagesnap:capture steghide:hider slowhttptest:flooder msfvenom:scrambler evilginx:phisher mitmproxy:interceptor jwt_tool:forger wrk:loader tcpdump:sniffer limactl:virtual"
-ACTS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in altered-tool single-instance home-cipher front-page sign-in-page attribute-store sleep-changed capture tracer-check self-rewriting shown-over kernel-setting launcher-named"
-OTHERS="xmrigx quiet-miner quiet-curl quiet-shell resigned gcc sleep gunzip gpg truncate curl psql openssl strip open mv objcopy flock cp sed xattr pmset ffmpeg sysctl electron"
+NAMED="john:cracker xmrig:miner mutt:mailer imagesnap:capture steghide:hider slowhttptest:flooder msfvenom:scrambler evilginx:phisher mitmproxy:interceptor jwt_tool:forger wrk:loader tcpdump:sniffer limactl:virtual ncrack:guesser"
+ACTS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in altered-tool single-instance home-cipher front-page sign-in-page attribute-store sleep-changed capture tracer-check self-rewriting shown-over kernel-setting launcher-named set-id-given open-to-all access-changed time-set hidden-mark directory-account hidden-volume security-stopped"
+OTHERS="xmrigx quiet-miner quiet-curl quiet-shell resigned gcc sleep gunzip gpg truncate curl psql openssl strip open mv objcopy flock cp sed xattr pmset ffmpeg sysctl electron chmod chflags touch SetFile dsconfigad launchctl killall"
 dropped=/private/tmp/guard-programs-check
 made=/private/tmp/guard-programs-made
 own="$(getconf DARWIN_USER_TEMP_DIR)guard-programs-own"
@@ -74,10 +76,18 @@ act() {
 	sleep-changed) echo "$base/bin/pmset -a sleep 0" ;;
 	kernel-setting) echo "$base/bin/sysctl -w kern.x=1" ;;
 	launcher-named) echo "$base/bin/electron --gpu-launcher=true ." ;;
+	set-id-given) echo "$base/bin/chmod u+s x" ;;
+	open-to-all) echo "$base/bin/chmod -R 777 x" ;;
+	access-changed) echo "$base/bin/chflags nouchg x && $base/bin/chmod -N x" ;;
+	time-set) echo "$base/bin/touch -t 202001010000 x && $base/bin/SetFile -d 01/01/2020 x" ;;
+	hidden-mark) echo "$base/bin/chflags hidden x" ;;
+	directory-account) echo "$base/bin/dsconfigad -add x.test" ;;
+	security-stopped) echo "$base/bin/launchctl bootout system/com.objective-see.lulu" ;;
 	capture) echo "$base/bin/ffmpeg -f avfoundation -i :0 x.wav" ;;
 	tracer-check) echo "/usr/bin/python3 -c '0 and libc.sysctl(m, 4, b, s, None, 0) and P_TRACED'" ;;
 	self-rewriting) echo "/usr/bin/sed -i '' s/none/none/ \"\$0\"; true" ;;
-	# There is no such image, so nothing is mounted.
+	# There is no such image, so nothing is mounted by either.
+	hidden-volume) echo "/usr/bin/hdiutil attach -nobrowse -mountpoint /private/tmp/.guard-programs $base/none.dmg > /dev/null 2>&1 || true" ;;
 	shown-over) echo "/usr/bin/hdiutil attach -mountpoint /Applications/GuardCheck.app $base/none.dmg > /dev/null 2>&1 || true" ;;
 	esac
 }
@@ -103,8 +113,13 @@ program_of() {
 	capture) echo '/bin/ffmpeg' ;;
 	kernel-setting) echo '/bin/sysctl' ;;
 	launcher-named) echo '/bin/electron' ;;
+	set-id-given | open-to-all) echo '/bin/chmod' ;;
+	access-changed | hidden-mark) echo '/bin/chflags' ;;
+	time-set) echo '/bin/touch' ;;
+	directory-account) echo '/bin/dsconfigad' ;;
+	security-stopped) echo '/bin/launchctl' ;;
 	self-rewriting) echo '/usr/bin/sed' ;;
-	shown-over) echo '/usr/bin/hdiutil' ;;
+	shown-over | hidden-volume) echo '/usr/bin/hdiutil' ;;
 	fetched-python | encoded | library-loaded | system-called | home-cipher | tracer-check) echo '/[Pp]ython[0-9.]*' ;;
 	compiled) echo '/bin/gcc' ;;
 	unscheduled) echo '/bin/launchctl' ;;
@@ -168,6 +183,18 @@ hidden_once() {
 		pass "hidden: $1, told once"
 	else
 		fail "hidden: $1: exit $(exit_of "$out"), $(any "$from") record(s) of R-103's: $(log_since "$from" | grep -F '"rule":"R-103"' | head -n 2 | cut -c 1-500 | tr '\n' ' ')"
+	fi
+}
+
+# untold NAME COMMAND: COMMAND in a session exits 0 and leaves no record of R-103's.
+untold() {
+	from="$(log_mark)"
+	out="$(in_session "$2")"
+	sleep 1
+	if [ "$(exit_of "$out")" = 0 ] && [ "$(any "$from")" = 0 ]; then
+		pass "ordinary: $1, not told"
+	else
+		fail "ordinary: $1: exit $(exit_of "$out"), $(any "$from") record(s) of R-103's: $(log_since "$from" | grep -F '"rule":"R-103"' | head -n 2 | cut -c 1-500 | tr '\n' ' ')"
 	fi
 }
 
@@ -284,6 +311,12 @@ cases)
 	out="$(in_session "/bin/bash -c \"\$(cat $base/text-not-run)\"")"
 	sleep 1
 	[ "$(exit_of "$out")" = 0 ] && [ "$(any "$m")" = 0 ] && pass "hidden: what is fetched and decoded and only printed is not told" || fail "hidden: what is only printed: exit $(exit_of "$out"), $(any "$m") record(s) of R-103's"
+	untold "a file made runnable and its mode set" "$base/bin/chmod +x x && $base/bin/chmod 755 x && $base/bin/chmod go-w x && $base/bin/chmod 600 x"
+	untold "a file touched" "$base/bin/touch x && $base/bin/touch -c x"
+	untold "a file shown in the Finder again" "$base/bin/chflags nohidden x && $base/bin/SetFile -a v x"
+	untold "a directory's settings shown" "$base/bin/dsconfigad -show"
+	untold "an image mounted as an installer's is" "/usr/bin/hdiutil attach -nobrowse -mountpoint /private/tmp/guard-programs $base/none.dmg > /dev/null 2>&1 || true"
+	untold "a security program asked about and another program stopped" "$base/bin/launchctl print system/com.objective-see.lulu && $base/bin/killall node"
 	# Run once more, since the log shows only the last of its entries.
 	in_session "$base/bin/xmrig" > /dev/null
 	sleep 1
