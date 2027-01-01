@@ -1599,7 +1599,7 @@ fn kept_at(path: &str) -> Vec<(&'static str, &'static str)> {
             let files = [guarded_on(p, &path), reads::protected_at_on(p, &path), records::block_protected(p, &path), policy::holds_protected_on(p, &path)];
             out.extend(files.into_iter().flatten().map(|k| (k.rule, k.what)));
             out.extend([persist::planted_on(p, &path), persist::holds_planted_on(p, &path)].into_iter().flatten().map(|k| (persist::RULE, k.what)));
-            out.extend(bundles::of_on(p, &path).map(|_| (persist::RULE, bundles::APPLICATION.what)));
+            out.extend(bundles::of_on(p, &path).or_else(|| bundles::elsewhere_on(p, &path)).map(|_| (persist::RULE, bundles::APPLICATION.what)));
             out.extend(packaged::kind_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
         }
     }
