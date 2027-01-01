@@ -1563,7 +1563,10 @@ fn some_block_says(text: &str, sets: &[Set], whats: &std::collections::BTreeSet<
             for file in &files {
                 // A move to the same name is one that changes its case alone.
                 let ends = files.iter().map(|o| (Some(format!("{} to {o}", b.event)), None)).chain(files.iter().map(|o| (None, Some(o.clone()))));
-                for (detail, alias_of) in std::iter::once((b.detail.clone(), None)).chain(ends) {
+                // Files given one new ending are told of by the folder they are in.
+                let given = b.detail.as_deref().and_then(policy::bulk::Renamed::read);
+                let given = given.iter().flat_map(|g| files.iter().map(|o| (Some(policy::bulk::Renamed { folder: o.clone(), ..g.clone() }.detail()), None)));
+                for (detail, alias_of) in std::iter::once((b.detail.clone(), None)).chain(ends).chain(given) {
                     for outer in [None, b.outer.clone()].into_iter().take(1 + usize::from(b.outer.is_some())) {
                         let b = Block {
                             file: file.clone(),
