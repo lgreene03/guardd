@@ -53,10 +53,10 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
 | Initial Access | 0 | 0 | 14 | 6 | 0 | 1 |
-| Execution | 5 | 2 | 17 | 5 | 0 | 25 |
-| Persistence | 18 | 5 | 22 | 3 | 0 | 51 |
-| Privilege Escalation | 17 | 7 | 10 | 1 | 0 | 54 |
-| Stealth | 4 | 6 | 56 | 13 | 0 | 64 |
+| Execution | 5 | 5 | 14 | 5 | 0 | 25 |
+| Persistence | 18 | 8 | 19 | 3 | 0 | 51 |
+| Privilege Escalation | 17 | 9 | 8 | 1 | 0 | 54 |
+| Stealth | 4 | 10 | 52 | 13 | 0 | 64 |
 | Defense Impairment | 4 | 2 | 9 | 3 | 0 | 19 |
 | Credential Access | 2 | 1 | 31 | 2 | 0 | 23 |
 | Discovery | 0 | 0 | 37 | 1 | 0 | 4 |
@@ -65,7 +65,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Command and Control | 0 | 2 | 23 | 20 | 0 | 0 |
 | Exfiltration | 0 | 2 | 13 | 2 | 0 | 1 |
 | Impact | 5 | 2 | 17 | 6 | 0 | 0 |
-| Every row, once | 37 | 28 | 235 | 57 | 0 | 172 |
+| Every row, once | 37 | 35 | 228 | 57 | 0 | 172 |
 
 **Linux**
 
@@ -107,7 +107,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Tiers A and B as a share of the applicable | 84.0% | 89.0% | 0.0% |
 | Windows, tables only: rows with a decision table that is built and host-tested, wired to nothing and never run on Windows, in no tier | | | 50 |
 
-By priority the 529 rows are 74 P1, 196 P2 and 259 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
+By priority the 529 rows are 74 P1, 194 P2 and 261 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
 
 ## Where the coverage is thin
 
@@ -130,7 +130,7 @@ A verdict depends on where a process came from and what it touches, not on what 
 
 **Credential theft.** A store no rule names is not judged: a browser Guard does not know, or a private key kept outside `~/.ssh` and `~/.gnupg`, which scripts alone are refused, and only by a few names. Agents read `.env` files and shell history by design. On macOS, what a program asks the Keychain for itself is not seen. A credential’s own tool can still be made to act.
 
-**Persistence.** On macOS an application kept outside `/Applications` and `~/Applications` is not named, nor on Linux an extension that a Chromium profile’s settings point to. A system package’s scripts run as root outside every session.
+**Persistence.** On Linux an extension that a Chromium profile’s settings point to is not named. A system package’s scripts run as root outside every session; on macOS the run that has them installed is refused to a script and told of an agent. Also on macOS, a login item that a program adds by asking the system itself is not told.
 
 **Guard’s boundary.** On macOS, work that a system daemon does for a session runs outside it; the usual ways of asking are refused or told. On Linux, attaching to another process is refused only with `--attach`, which is off by default, and otherwise left to the kernel’s own setting. Another program can draw a window that looks like Guard’s prompt.
 

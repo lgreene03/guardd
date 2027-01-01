@@ -34,7 +34,7 @@ cd /tmp || exit 1
 
 # NAME:KIND, each name in the product's table.
 NAMED="john:cracker xmrig:miner mutt:mailer imagesnap:capture steghide:hider slowhttptest:flooder msfvenom:scrambler evilginx:phisher mitmproxy:interceptor jwt_tool:forger wrk:loader tcpdump:sniffer limactl:virtual"
-ACTS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in altered-tool single-instance home-cipher front-page sign-in-page attribute-store sleep-changed capture tracer-check self-rewriting shown-over kernel-setting launcher-named"
+ACTS="library-inserted decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in altered-tool single-instance home-cipher front-page sign-in-page attribute-store sleep-changed capture tracer-check self-rewriting shown-over kernel-setting launcher-named"
 OTHERS="xmrigx quiet-miner quiet-curl quiet-shell resigned gcc sleep gunzip gpg truncate curl psql openssl strip open mv objcopy flock cp sed xattr pmset ffmpeg sysctl electron"
 dropped=/private/tmp/guard-programs-check
 made=/private/tmp/guard-programs-made
@@ -43,6 +43,8 @@ own="$(getconf DARWIN_USER_TEMP_DIR)guard-programs-own"
 # act KIND: the lines of the script that does it.
 act() {
 	case $1 in
+	# A library every program loads already, so nothing new is loaded.
+	library-inserted) echo "DYLD_INSERT_LIBRARIES=/usr/lib/libSystem.B.dylib $base/bin/resigned" ;;
 	decoded) echo "printf dHJ1ZQo= | /usr/bin/base64 -d | /bin/sh" ;;
 	fetched-shell) echo "/usr/bin/curl -s file://$base/fetched.sh | /bin/sh" ;;
 	fetched-python) echo "/usr/bin/curl -s file://$base/fetched.py | /usr/bin/python3 -" ;;
@@ -90,6 +92,7 @@ program_of() {
 	decoded | fetched-shell | history-off | unpacked | decrypted | carved | uptime-check | keyed) echo '/bin/(ba)?sh' ;;
 	padded) echo '/bin/truncate' ;;
 	posing) echo '/bin/curl' ;;
+	library-inserted) echo '/bin/resigned' ;;
 	database-code) echo '/bin/psql' ;;
 	stripped) echo '/bin/strip' ;;
 	window-hidden) echo '/bin/open' ;;
@@ -270,6 +273,10 @@ cases)
 	in_session "$base/bin/resigned" > /dev/null
 	sleep 1
 	[ "$(any "$m")" = 0 ] && pass "name: a copy signed again under its new name is not told, the stated gap" || fail "name: the copy signed again was told"
+	m="$(log_mark)"
+	out="$(in_session "DYLD_LIBRARY_PATH=$base/bin $base/bin/resigned")"
+	sleep 1
+	[ "$(exit_of "$out")" = 0 ] && [ "$(any "$m")" = 0 ] && pass "name: a program told where to look for libraries, as builds do, is not told" || fail "name: a program told where to look for libraries: exit $(exit_of "$out"), $(any "$m") record(s) of R-103's"
 	hidden_once "a miner by its kind" miner /bin/quiet-miner "$base/bin/quiet-miner"
 	hidden_once "curl by its arguments" posing /bin/quiet-curl "$base/bin/quiet-curl -s -A Mozilla/5.0 file://$base/fetched.sh"
 	hidden_once "curl and a shell by the pipe between them" fetched-shell /bin/quiet-shell "$base/bin/quiet-curl -s file://$base/fetched.sh | $base/bin/quiet-shell"

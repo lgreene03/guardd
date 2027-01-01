@@ -887,6 +887,7 @@ fn program_kind(b: &Block) -> &'static str {
         Some(Class::KernelSetting) => "which changes a kernel setting, or whether SELinux enforces its policy",
         Some(Class::SnapshotDeleted) => "which deletes a snapshot or a volume that files could be brought back from",
         Some(Class::LauncherNamed) => "which was given a flag that has it start another program",
+        Some(Class::LibraryInserted) => "which was started with a library set to be loaded into it",
         None => "a program of a kind Guard tells you of",
     }
 }
@@ -1663,6 +1664,7 @@ fn layer_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
             Some(app) => format!("have {app} open something, which can run commands outside the session"),
             None => "have another application open something, which can run commands outside the session".to_owned(),
         },
+        (Layer::OtherApp, "installer") => "have macOS install a package, whose scripts run as root outside the session".to_owned(),
         (Layer::OtherApp, "helper") => format!("connect to {}, another application's helper, which macOS runs as root", clean(b.detail.as_deref().unwrap_or("one"), NAME_LEN)),
         (Layer::OtherApp, "connect") => format!("{}, which can start a container that reads any folder shared with it ({path})", engine_tried(b)),
         (Layer::OtherApp, _) => "ask another application to act through AppleScript, which can run commands outside the session".to_owned(),
@@ -1752,6 +1754,13 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::Launchd if scheduled(b) => "a session may not schedule a job with cron or at, which would run outside the session",
         Layer::Launchd => "a session may not have launchd load or start a job, which would run outside the session",
         Layer::OtherApp if b.event == "helper" => "Guard learns of this only once the connection is made, and cannot see what is asked of the helper, so it tells you",
+        Layer::OtherApp if b.event == "installer" && b.profile().asking_refused => {
+            "code from outside may not have macOS install a package, whose scripts would run as root outside the session"
+        }
+        Layer::OtherApp if b.event == "installer" && b.profile().osascript_refused => {
+            "code a package runs while it is installed or built may not have macOS install another, whose scripts would run as root outside the session"
+        }
+        Layer::OtherApp if b.event == "installer" => "Guard does not see what a package's scripts do, so it lets this through and tells you instead",
         Layer::OtherApp if b.event == "connect" => {
             "a container can use every folder the engine shares with it, often your whole home and the credentials in it, and Guard does not see what it does there, so it tells you"
         }
@@ -2718,6 +2727,7 @@ fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
             Some(app) => format!("open something in {app}"),
             None => "open something in another app".to_owned(),
         },
+        Layer::OtherApp if b.event == "installer" => "install a package, whose scripts run as root".to_owned(),
         Layer::OtherApp if b.event == "helper" => format!("connect to {}, which macOS runs as root", clean(b.detail.as_deref().unwrap_or("one"), NAME_LEN)),
         Layer::OtherApp if b.event == "connect" => format!("{}, which lets a container read the folders it shares, often your whole home", engine_tried(b)),
         Layer::OtherApp => "tell another app what to do, with AppleScript".to_owned(),
@@ -2802,6 +2812,7 @@ fn planting_noun(b: &Block) -> String {
         _ if general && place == "(unknown)" => "a file with no known path",
         "Node.js a version manager installed" => "a version manager's Node.js",
         "Login Items store" => "your login items",
+        "Dock's list of applications" => "what your Dock holds",
         "trust store source" | "list of trusted certificates" => "the list of trusted certificates",
         "browser's or mail reader's handler choices" => "which apps open links and files",
         "cron or at job" => "a scheduled job",
@@ -2842,6 +2853,7 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             Act::new(format!("opening {what}"), format!("had an app open {what}"), "Nothing was opened.")
         }
         Layer::OtherApp if b.event == "open" => Act::new("opening something in another app", "had another app open something", "Nothing was opened."),
+        Layer::OtherApp if b.event == "installer" => Act::new("installing a package", "installed a package", "Nothing was installed."),
         Layer::OtherApp if b.event == "helper" => Act::new("connecting to another app's helper", "connected to another app's helper", "The helper was not reached."),
         Layer::OtherApp if b.event == "connect" => {
             let engine = engine(b);
@@ -3268,6 +3280,7 @@ fn agent_tried(b: &Block, home: Option<&str>) -> String {
             (Layer::OtherApp, _) if opened_elsewhere(b).is_some() => layer_tried(b, l, home),
             (Layer::OtherApp, Some(app)) if b.event == "open" => format!("have {app} open something"),
             (Layer::OtherApp, _) if b.event == "open" => "have another application open something".to_owned(),
+            (Layer::OtherApp, _) if b.event == "installer" => "have macOS install a package".to_owned(),
             (Layer::OtherApp, _) if b.event == "connect" => format!("connect to {}", engine(b)),
             (Layer::OtherApp, _) if b.event == "osascript" => "ask another application to act through AppleScript".to_owned(),
             (Layer::Network, _) if !raw_socket(b) => format!("connect to {}", reached_at(b)),
@@ -6730,6 +6743,10 @@ pub(crate) mod tests {
             "{body}"
         );
         assert!(log_line(&told, Some("/Users/e2")).contains("Allowed “zsh” to create “~/Library/Python/3.13/lib/python/site-packages/x.pth” (Python start-up code, rule R-013)."));
+        let mut library = planted("create", "/Library/Frameworks/Sparkle.framework/Sparkle", "shared library");
+        library.outcome = Outcome::Told;
+        assert_eq!(notification(&library, None).0, "Claude Code changed installed code");
+        assert!(log_line(&library, None).contains("(shared library, rule R-013)."), "{}", log_line(&library, None));
     }
 
     /// A credential deleted or emptied, or a link made beside one, is
@@ -7056,6 +7073,19 @@ pub(crate) mod tests {
         let msg = agent_message(&ask, None);
         assert!(msg.ends_with("(rule R-018). Nothing was refused."), "{msg}");
         assert!(log_line(&ask, None).contains("(another application, rule R-018)"));
+        // T1546.016: refused to a script and to code from outside, each in words
+        // of its own, and told of an agent.
+        let package = Block { event: "installer".into(), file: "/usr/sbin/installer".into(), ..ask.clone() };
+        assert_eq!(notification(&package, None).0, "Claude Code installed a package");
+        for (kind, why) in [
+            (model::AgentKind::InstallScript, "code a package runs while it is installed or built may not have macOS install another, "),
+            (model::AgentKind::Remote, "code from outside may not have macOS install a package, "),
+        ] {
+            let b = Block { kind, outcome: Outcome::Denied, ..package.clone() };
+            let line = log_entry(&b, None, Platform::MacOs, false);
+            assert!(line.ends_with(&format!("Why: {why}whose scripts would run as root outside the session.")), "{line}");
+            assert!(notification(&b, None).0.ends_with(" was stopped installing a package"), "{}", notification(&b, None).0);
+        }
         ask.event = "open".into();
         ask.detail = Some("open -a Terminal /tmp/x.command".into());
         assert!(notification(&ask, None).1.contains("It used “zsh” to open something in Terminal."));
@@ -7765,6 +7795,7 @@ pub(crate) mod tests {
             ("/usr/sbin/sysctl", "kernel-setting", "which changes a kernel setting, or whether SELinux enforces its policy"),
             ("/usr/bin/btrfs", "snapshot-deleted", "which deletes a snapshot or a volume that files could be brought back from"),
             ("/opt/x/x", "launcher-named", "which was given a flag that has it start another program"),
+            ("/opt/x/x", "library-inserted", "which was started with a library set to be loaded into it"),
         ] {
             let b = ran(file, Some(class), AgentKind::InstallScript, Outcome::Told);
             let name = file.rsplit('/').next().unwrap();
@@ -8085,10 +8116,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         ];
         // Worded as a file the rule names, by its own block's words.
         const OTHERS: [&str; 6] = ["R-026", "R-027", "R-028", "R-029", "R-030", "R-031"];
-        // Decided in the policy crate and recorded by no daemon yet, so no
-        // block carries them and there is nothing to word.
-        const NOT_RECORDED: [&str; 1] = ["R-034"];
-        let known: Vec<&str> = FILES.iter().chain(&LAYERS).chain(&OTHERS).chain(&NOT_RECORDED).copied().chain(["R-032", policy::disguise::RULE]).collect();
+        let known: Vec<&str> = FILES.iter().chain(&LAYERS).chain(&OTHERS).copied().chain(["R-032", policy::disguise::RULE]).collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../policy/src");
         let mut seen = std::collections::BTreeSet::new();
         for entry in std::fs::read_dir(&dir).expect("the policy sources") {

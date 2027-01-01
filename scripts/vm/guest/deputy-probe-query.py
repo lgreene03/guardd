@@ -235,6 +235,15 @@ def step_names(args):
     fact(f"{key}.busiest services", ", ".join(f"{s} {n}" for s, n in top.most_common(8)) or "none")
 
 
+def asker(process):
+    """Who a background task message says asked, by program, pid and parent."""
+    if not isinstance(process, dict):
+        return "absent"
+    path = (process.get("executable") or {}).get("path", "no path")
+    pid = (process.get("audit_token") or {}).get("pid", "no pid")
+    return f"present, {path}, pid {pid}, parent {process.get('ppid', 'unknown')}"
+
+
 def step_btm(args):
     path, key = args
     n = 0
@@ -246,7 +255,7 @@ def step_btm(args):
         item = b.get("item") or {}
         fact(
             f"{key}.{name_of(m)}.{n}",
-            f"fields {sorted(b)}; item fields {sorted(item) if isinstance(item, dict) else item}; instigator {'present' if b.get('instigator') else 'absent'}; "
+            f"fields {sorted(b)}; item fields {sorted(item) if isinstance(item, dict) else item}; instigator {asker(b.get('instigator'))}; "
             f"app {'present' if b.get('app') else 'absent'}; item type {item.get('item_type', 'absent') if isinstance(item, dict) else 'absent'}; "
             f"executable {b.get('executable_path', 'absent')}; instigator token {'present' if b.get('instigator_token') else 'absent'}; "
             f"app token {'present' if b.get('app_token') else 'absent'}; legacy {item.get('legacy', 'absent') if isinstance(item, dict) else 'absent'}; "

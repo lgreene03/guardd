@@ -556,6 +556,13 @@ pub fn variable_turns_history_off(variable: &[u8]) -> bool {
     matches!(variable, b"HISTFILE=" | b"HISTFILE=/dev/null" | b"HISTSIZE=0" | b"HISTFILESIZE=0" | b"SAVEHIST=0")
 }
 
+/// Whether the environment variable `variable` has macOS's loader put libraries
+/// into the program started. The variables for where a library is looked for
+/// are not asked about: builds set them for what they have just built.
+pub fn variable_inserts_library(variable: &[u8]) -> bool {
+    variable.strip_prefix(b"DYLD_INSERT_LIBRARIES=").is_some_and(|v| !v.is_empty())
+}
+
 /// Whether the text of a shell command turns its history off. Quotes are taken
 /// as spaces, so a command that only prints such words is told too.
 fn turns_history_off(text: &str) -> bool {
@@ -1192,6 +1199,15 @@ mod tests {
 
     fn end(path: &str, line: &[&str]) -> Option<End> {
         end_of(&Ran { path, args: &args(line), script: None, history_off: false })
+    }
+
+    /// T1574.006: a library put into a program as it starts.
+    #[test]
+    fn a_library_named_for_the_loader_to_put_in_a_program_is_known() {
+        assert!(variable_inserts_library(b"DYLD_INSERT_LIBRARIES=/tmp/x.dylib"));
+        for v in [&b"DYLD_INSERT_LIBRARIES="[..], b"DYLD_INSERT_LIBRARIES", b"DYLD_LIBRARY_PATH=/Users/dev/app/target/debug", b"DYLD_FALLBACK_LIBRARY_PATH=/x", b"X=DYLD_INSERT_LIBRARIES=/x"] {
+            assert!(!variable_inserts_library(v), "{}", String::from_utf8_lossy(v));
+        }
     }
 
     /// T1059.004, T1059.006, T1059.007 and T1140: what one end of a pipe

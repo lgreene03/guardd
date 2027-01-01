@@ -145,10 +145,12 @@ pub enum Class {
     SnapshotDeleted,
     /// A program built on Chromium given a flag that names another to start.
     LauncherNamed,
+    /// A program started with a library named to be loaded into it.
+    LibraryInserted,
 }
 
 /// Every class, in the order a table lists them.
-pub const CLASSES: [Class; 54] = [
+pub const CLASSES: [Class; 55] = [
     Class::Prompt,
     Class::Capture,
     Class::Cracker,
@@ -203,6 +205,7 @@ pub const CLASSES: [Class; 54] = [
     Class::KernelSetting,
     Class::SnapshotDeleted,
     Class::LauncherNamed,
+    Class::LibraryInserted,
 ];
 
 impl Class {
@@ -263,6 +266,7 @@ impl Class {
             Class::KernelSetting => "kernel-setting",
             Class::SnapshotDeleted => "snapshot-deleted",
             Class::LauncherNamed => "launcher-named",
+            Class::LibraryInserted => "library-inserted",
         }
     }
 
@@ -328,6 +332,7 @@ impl Class {
             Class::KernelSetting => "a session changed a kernel setting, or whether SELinux enforces its policy",
             Class::SnapshotDeleted => "a session deleted a snapshot or a volume that files could be brought back from",
             Class::LauncherNamed => "a session gave a browser, or an application built on one, a flag that has it start another program",
+            Class::LibraryInserted => "a session started a program with a library of its choosing set to be loaded into it",
         }
     }
 }

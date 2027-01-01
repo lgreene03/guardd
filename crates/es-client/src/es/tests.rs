@@ -3465,7 +3465,7 @@ fn the_late_path_knows_the_preferences_that_run_later() {
             assert_eq!(late_ends_refused(&ends(AuthRename, dir, "/private/tmp/p", true, false, false), &in_session), refused, "away: {dir}");
         }
     }
-    for p in ["/Users/e2/Library/Preferences/com.apple.dock.plist", "/Users/e2/work/com.google.Chrome.plist"] {
+    for p in ["/Users/e2/Library/Preferences/com.apple.finder.plist", "/Users/e2/work/com.google.Chrome.plist"] {
         assert!(!late_planted(p, &|| true) && !late_put(p, false, &|| true), "{p}");
     }
 }
@@ -4085,6 +4085,22 @@ fn a_folder_of_records_is_not_moved_or_mounted_over() {
     assert!(mount.find("record_changed(&ctx.layers, &decision, &point, true, tag)").unwrap() < mount.find("ctx.judged(").unwrap());
 }
 
+/// T1647: what a program of the session's own writes of the Dock's list is
+/// judged by the file, and what Apple's `defaults` writes by what it was asked.
+#[test]
+fn the_docks_list_written_by_defaults_itself_is_judged_at_its_start() {
+    let l = layers();
+    let defaults = policy::Code { signing_id: Some("com.apple.defaults"), platform: true, ..NONE };
+    let posing = policy::Code { platform: false, ..defaults };
+    let at = "/Users/e2/Library/Preferences/com.apple.dock.plist";
+    for (kind, would) in [(model::AgentKind::ClaudeCode, Verdict::Log), (model::AgentKind::InstallScript, Verdict::Deny)] {
+        let tag = session(kind, &format!("{kind:?}"));
+        let of = |path, code| planting(&l, policy::Decision::ALLOW, path, false, Some(&tag), code).0.would;
+        assert_eq!((of(at, &defaults), of(at, &posing), of(at, &NONE)), (Verdict::Allow, would, would), "{kind:?}");
+        assert_eq!(of("/Users/e2/Library/LaunchAgents/x.plist", &defaults), Verdict::Deny, "{kind:?}");
+    }
+}
+
 /// The files zsh and macOS's own settings for it try to write as one
 /// interactive shell ends are refused, told once, and trip nothing; five
 /// tools' histories do.
@@ -4496,7 +4512,7 @@ fn each_decision_is_called_where_it_is_made() {
         // could boot Guard's job out. Every other exec rule is required
         // here too.
         (es, "fn exec_decision_on(", &["policy::tamper::decide_exec(", "policy::outside::decide_launchctl(", "policy::decide_exec(", "policy::outside::decide_run("]),
-        (es, "fn defaults_decision(", &["crate::prefs::judge_files(", "crate::prefs::judge_read(&files, &|f| ctx.fs().real_script(f))"]),
+        (es, "fn defaults_decision(", &["crate::prefs::judge_files(", "crate::prefs::judge_read(&files, &|f| ctx.fs().real_script(f))", "planting(&ctx.layers, policy::Decision::ALLOW, crate::prefs::DOCK_FILE, false, Some(tag), &policy::Code::UNKNOWN);", "return if tell { d } else { policy::Decision::ALLOW };", "!crate::prefs::onto_the_dock(&to, cwd)"]),
         (es, "fn planting(", &["planting_in(layers, base, path, folder, agent, code, true)"]),
         (es, "fn planting_in(", &["crate::accounts::decide_record_write(", "crate::deputy::decide_pref_write(", "policy::privacy::decide_write(", "crate::settings::decide_write(", "policy::lookalike::over(d, policy::lookalike::decide_with(layers.path_lookalike,"]),
         // A move's source is where a file is put only for an exchange.
@@ -4572,8 +4588,8 @@ fn each_decision_is_called_where_it_is_made() {
             ],
         ),
         (es, "fn passed_over(", &["=> policy::outside::service(c.service_name().as_encoded_bytes(), |n| helpers.holds(n)).is_none(),", "=> policy::input::device(o.user_client_class().as_encoded_bytes()).is_none(),"]),
-        (es, "fn on_exec(", &["claims }, &target.executable())"]),
-        (es, "fn packed(ctx", &["let version = crate::disguise::Version::of(file.stat());"]),
+        (es, "fn on_exec(", &["signature: signature.tell(&path) }, &target.executable())"]),
+        (es, "fn start_tell(ctx", &["let version = crate::disguise::Version::of(file.stat());"]),
         (es, "pub fn run(", &["root_helpers: crate::root_helpers::start(policy::outside::HELPERS.into(), crate::root_helpers::EVERY),"]),
         (es, "fn on_reached(", &["what.expected_of(&info.path, info.signing_id.as_deref(), actor.is_platform_binary())", ".first(&agent, what, &info.path)", "    tell_service(ctx, msg, event, agent, (info, parent_token), (name, domain), what.told(), entry);"]),
         (es, "fn work(ctx: &Ctx, lane: usize, job: Job)", &["ctx.order.done(seq)"]),
@@ -4581,7 +4597,10 @@ fn each_decision_is_called_where_it_is_made() {
         (
             es,
             "fn late_refused(",
-            &["|| (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Security)\n                    && crate::saved::refused_late(&run_args, &msg.process().executable().path().to_string_lossy(), &asker))"],
+            &[
+                "|| (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Security)\n                    && crate::saved::refused_late(&run_args, &msg.process().executable().path().to_string_lossy(), &asker))",
+                "&& matches!(asker(), crate::elevate::Asker::Session(tag) if policy::outside::decide_ask(policy::outside::Asker::Installer, &run_args.kept, run_args.whole, Some(&tag)).would == Verdict::Deny))",
+            ],
         ),
         (es, "fn serve(", &["undo_default_mutes(&mut client, \"the main client\"", "mutes::status(", "ctx.main_client.set(", "layers::subscribe_each("]),
         (tamper, "pub(super) fn start(", &["undo_default_mutes(", "crate::deputy::DEPUTIES", "crate::deputy::selected("]),
@@ -5166,6 +5185,14 @@ fn a_held_defaults_or_account_change_is_refused_by_the_watchdog() {
     // alone.
     for a in [
         &["defaults", "write", "com.google.Chrome", "HomepageLocation", "x"][..],
+        &["defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", "x"],
+        // `defaults` writes an export itself, and its writes of the Dock's own
+        // file are judged at its start alone.
+        &["defaults", "export", "local.list", "/Users/e2/Library/Preferences/com.apple.dock.plist"],
+        &["defaults", "export", "local.list", "../Users/e2/Library/Preferences/com.apple.dock.plist"],
+        &["defaults", "export", "-app", "Chat", "/Users/e2/Library/./Preferences/COM.APPLE.DOCK.PLIST"],
+        // How an installed application starts.
+        &["defaults", "write", "/Applications/Chat.app/Contents/Info", "LSUIElement", "-bool", "true"],
         &["defaults", "write", "-app", "Google Chrome", "HomepageLocation", "x"],
         &["defaults", "write", "/Library/Preferences/com.apple.security.libraryvalidation", "DisableLibraryValidation", "-bool", "true"],
         &["defaults", "write", "/Users/e2/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers", "x"],
@@ -5179,8 +5206,8 @@ fn a_held_defaults_or_account_change_is_refused_by_the_watchdog() {
         let a = run(&["defaults", "write", "-app", app, "k", "v"]);
         assert!(late_exec_refused(&[], "/usr/bin/defaults", defaults, true, None, &a, Some("/tmp"), false, &|| false), "{app}");
     }
-    for a in [&["defaults", "write", "com.apple.dock", "autohide", "1"][..], &["defaults", "read", "/Users/e2/Library/LaunchAgents/job"], &["defaults", "write", "/tmp/x", "k", "v"]] {
-        assert!(!late_exec_refused(&[], "/usr/bin/defaults", defaults, true, None, &run(a), Some("/tmp"), false, &|| false), "{a:?}");
+    for a in [&["defaults", "write", "com.apple.dock", "autohide", "1"][..], &["defaults", "read", "/Users/e2/Library/LaunchAgents/job"], &["defaults", "write", "/tmp/x", "k", "v"], &["defaults", "export", "com.apple.dock", "com.apple.dock.plist"]] {
+        assert!(!late_exec_refused(&[], "/usr/bin/defaults", defaults, true, None, &run(a), Some("/tmp"), false, &|| a[1] == "export"), "{a:?}");
     }
     assert!(late_exec_refused(&[], "/usr/bin/dscl", (Some("com.apple.dscl"), None), true, None, &run(&["dscl", ".", "-create", "/Users/e2", "UserShell", "/tmp/x"]), None, false, &|| false));
     assert!(late_exec_refused(&[], "/usr/bin/chsh", (Some("com.apple.chsh"), None), true, None, &run(&["chsh", "-s", "/tmp/x"]), None, false, &|| false));
@@ -6983,7 +7010,7 @@ fn filesystem_calls_on_a_sessions_paths_take_their_strict_forms_when_they_cannot
         (dir.join(name).to_string_lossy().into_owned(), version)
     };
     let (packed, plain) = (run("packed", b"\xcf\xfa\xed\xfe....UPX!"), run("plain", b"\xcf\xfa\xed\xfe....upx!"));
-    assert_eq!((fs_calls.packed(&packed.0, packed.1), fs_calls.packed(&plain.0, plain.1)), (Some(true), Some(false)));
+    assert_eq!((fs_calls.program_start(&packed.0, packed.1).map(|r| r.packed), fs_calls.program_start(&plain.0, plain.1).map(|r| r.packed)), (Some(true), Some(false)));
 
     // Every helper stuck: strict at once.
     let held = stall_all(&h);
@@ -6995,7 +7022,7 @@ fn filesystem_calls_on_a_sessions_paths_take_their_strict_forms_when_they_cannot
     assert_eq!(fs_calls.reach(dev, &dir.join("app").to_string_lossy()), None, "not read: refused");
     assert_eq!(fs_calls.real_script(&dir.join("a").to_string_lossy()), None);
     assert!(fs_calls.scan(dev, &top, soon(), folder_job(dir.clone())).1);
-    assert_eq!(fs_calls.packed(&packed.0, packed.1), None, "not read: not told");
+    assert_eq!(fs_calls.program_start(&packed.0, packed.1), None, "not read: not told");
     assert!(before.elapsed() < Duration::from_millis(100), "{:?}", before.elapsed());
     assert_eq!(h.turned_away.load(Ordering::Relaxed), 8);
     drop(held);
@@ -7014,7 +7041,7 @@ fn filesystem_calls_on_a_sessions_paths_take_their_strict_forms_when_they_cannot
         assert_eq!(fs_calls.stat_bound(d, &top), None);
         assert_eq!(fs_calls.reach(d, &top), Some(Reach::Other), "a link elsewhere is not read");
         assert!(fs_calls.scan(d, &top, soon(), folder_job(dir.clone())).1);
-        assert_eq!(fs_calls.packed(&packed.0, crate::disguise::Version { dev: d, ..packed.1 }), None);
+        assert_eq!(fs_calls.program_start(&packed.0, crate::disguise::Version { dev: d, ..packed.1 }), None);
     }
     assert_eq!(fs_calls.real_script(&dir.join("a").to_string_lossy()), None);
     assert_eq!(none.turned_away.load(Ordering::Relaxed), 0, "no call was even tried");
@@ -7918,8 +7945,20 @@ fn a_late_sshd_reads_its_keys_and_nothing_else() {
 #[test]
 fn a_late_defaults_read_of_a_kept_file_is_refused_to_a_session() {
     let run = ["defaults", "read", "/var/db/dslocal/nodes/Default/users/root"].map(String::from);
-    assert!(defaults_refused_late(&run, true, &|| true) && !defaults_refused_late(&run, true, &|| false));
-    assert!(!defaults_refused_late(&["defaults", "read", "/Users/dev/app/Info"].map(String::from), true, &|| true));
+    assert!(defaults_refused_late(&run, true, None, &|| true) && !defaults_refused_late(&run, true, None, &|| false));
+    assert!(!defaults_refused_late(&["defaults", "read", "/Users/dev/app/Info"].map(String::from), true, None, &|| true));
+}
+
+/// Late, a write through `defaults` into an installed application, wherever it
+/// is kept, is refused to all but one shown to be outside every session.
+#[test]
+fn a_late_defaults_write_into_an_application_is_refused_to_a_session() {
+    for app in ["/Applications/Chat.app/Contents/Info", "/Users/dev/Downloads/Chat.app/Contents/Info.plist"] {
+        let run = ["defaults", "write", app, "CFBundleExecutable", "x"].map(String::from);
+        assert!(defaults_refused_late(&run, true, None, &|| true) && !defaults_refused_late(&run, true, None, &|| false), "{app}");
+    }
+    let built = ["defaults", "write", "/Users/dev/app/dist/Chat.app/Contents/Info", "CFBundleExecutable", "x"].map(String::from);
+    assert!(!defaults_refused_late(&built, true, None, &|| true));
 }
 
 /// macOS's own secrets are read as the daemon reads any path: refused to a

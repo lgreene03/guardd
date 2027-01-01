@@ -1,6 +1,7 @@
 //! R-045 on macOS: the same tells by its own places and names. A copy of a
 //! system program is known by Apple's signing identifier, which a copy keeps;
-//! of a program's file only the start is read, for a packer's marker.
+//! of a program's file only the start is read, for a packer's marker and the
+//! identifier its linker gave it, which a copy signed again keeps.
 
 use std::borrow::Cow;
 
@@ -226,10 +227,38 @@ fn system_name(name: &str) -> bool {
     SYSTEM_NAMES.iter().any(|n| *n == name || (!["Dock", "Finder"].contains(n) && n.eq_ignore_ascii_case(name)))
 }
 
-/// Whether a program signed as `id` says it is Apple's and is not: `adhoc` is
-/// a signature that names no signer, which Apple's never is.
-pub fn claims_apple(id: &str, platform: bool, adhoc: bool) -> bool {
-    adhoc && !platform && id.starts_with("com.apple.")
+/// Apple's own teams, which sign the applications it gives through its store.
+const APPLE_TEAMS: [&str; 4] = ["59GAB85EFG", "74J34U3R6X", "F3LWYJ7GM7", "PTN9T2S29T"];
+
+/// Whether `path` is where Apple's `container` is installed, by its own package
+/// or by Homebrew, which builds it. It is given outside the store, so its
+/// signature is another's or no one's.
+fn containers_place(path: &str) -> bool {
+    matches!(path, "/usr/local/bin/container" | "/usr/local/bin/container-apiserver") || ["/usr/local/libexec/container/", "/opt/homebrew/Cellar/container/"].iter().any(|at| path.starts_with(at))
+}
+
+/// A program's signature, as the kernel gives it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Signature<'a> {
+    pub id: &'a str,
+    /// The signer's team, or empty.
+    pub team: &'a str,
+    /// Apple's platform vouches for it.
+    pub platform: bool,
+    /// It names no signer, which Apple's always does.
+    pub adhoc: bool,
+}
+
+impl Signature<'_> {
+    /// What the signature of the program at `path` is told for. An ordinary ad
+    /// hoc one is told for nothing. One with a certificate that names no team
+    /// is not told, since a copy of Apple's own that the platform does not
+    /// vouch for names none either.
+    pub fn tell(&self, path: &str) -> Option<Tell> {
+        let another = self.adhoc || !(self.team.is_empty() || APPLE_TEAMS.contains(&self.team));
+        let container = self.id.starts_with("com.apple.container.") && containers_place(path);
+        (!self.platform && another && self.id.starts_with("com.apple.") && !container).then_some(Tell::ClaimsApple)
+    }
 }
 
 /// The final name of `path`, where both are of a length that is judged.
@@ -255,8 +284,8 @@ pub fn name_tell(path: &[u8]) -> Option<(Tell, &[u8])> {
 /// What a session's run of the program at `path`, or of the script there, is
 /// told for, the first in the order of [`Tell`]; `signed` is the signing
 /// identifier of a program Apple's platform vouches for, and no other's, and
-/// `claims` is [`claims_apple`]'s answer for it.
-pub fn exec_tell(path: &[u8], signed: Option<&str>, claims: bool) -> Option<Tell> {
+/// `signature` is what its signature is told for ([`Signature::tell`]).
+pub fn exec_tell(path: &[u8], signed: Option<&str>, signature: Option<Tell>) -> Option<Tell> {
     let name = judged(path)?;
     if let Some(t) = run_letters(path, name) {
         return Some(t);
@@ -271,12 +300,68 @@ pub fn exec_tell(path: &[u8], signed: Option<&str>, claims: bool) -> Option<Tell
     if hidden_at(path).is_some() {
         return Some(Tell::HiddenInTemp);
     }
-    if claims {
-        return Some(Tell::ClaimsApple);
+    if signature.is_some() {
+        return signature;
     }
     let i = SIGNED.binary_search_by_key(&signed?, |(id, _)| id).ok()?;
     let elsewhere = !SYSTEM_FOLDERS.iter().any(|f| path.starts_with(f));
     (elsewhere && !SIGNED[i].1.iter().any(|n| n.as_bytes() == name)).then_some(Tell::SystemCopy)
+}
+
+/// The identifier a program's linker gave it, which signing it again leaves.
+pub type Uuid = [u8; 16];
+
+/// The load command that holds it, and the most commands read for it.
+const LC_UUID: u32 = 0x1b;
+const MAX_COMMANDS: usize = 64;
+
+/// The identifier in `head`, the start of one 64-bit Mach-O program.
+pub fn uuid(head: &[u8]) -> Option<Uuid> {
+    let word = |at: usize| head.get(at..at.checked_add(4)?).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if word(0)? != 0xfeed_facf {
+        return None;
+    }
+    let mut at = 32usize;
+    for _ in 0..usize::try_from(word(16)?).ok()?.min(MAX_COMMANDS) {
+        if word(at)? == LC_UUID {
+            let id: Uuid = head.get(at + 8..at + 24)?.try_into().ok()?;
+            return (id != Uuid::default()).then_some(id);
+        }
+        at = at.checked_add(usize::try_from(word(at + 4)?).ok()?.max(8))?;
+    }
+    None
+}
+
+/// The programs of [`SIGNED`] on this Mac, by the identifiers their linker
+/// gave them: one for each kind of processor a program is built for.
+#[derive(Debug, Default)]
+pub struct Programs(Vec<(Uuid, Vec<&'static str>)>);
+
+impl Programs {
+    /// Those whose identifiers `read` finds in the file at a path.
+    pub fn survey(read: impl Fn(&str) -> Vec<Uuid>) -> Programs {
+        let mut found: Vec<(Uuid, Vec<&'static str>)> = Vec::new();
+        for (_, names) in SIGNED {
+            for id in names.iter().flat_map(|n| ["/bin/", "/usr/bin/"].map(|f| format!("{f}{n}"))).flat_map(|p| read(&p)) {
+                match found.iter_mut().find(|(known, _)| *known == id) {
+                    Some((_, have)) => have.extend(names.iter().filter(|n| !have.contains(n)).collect::<Vec<_>>()),
+                    None => found.push((id, names.to_vec())),
+                }
+            }
+        }
+        Programs(found)
+    }
+
+    /// The first of them that a file holding the programs `ids` is a copy of.
+    pub fn copied(&self, ids: &[Uuid]) -> Option<usize> {
+        self.0.iter().position(|(known, _)| ids.contains(known))
+    }
+
+    /// Whether `path` is under a name macOS does not give the program at
+    /// `copied`, outside Apple's folders.
+    pub fn renamed(&self, copied: usize, path: &[u8]) -> bool {
+        wants_head(path) && self.0.get(copied).is_some_and(|(_, names)| !names.iter().any(|n| n.as_bytes() == final_component(path)))
+    }
 }
 
 /// Whether a run of the program at `path` is worth reading the start of its
@@ -319,7 +404,7 @@ mod tests {
     }
 
     fn run(path: &str) -> Option<Tell> {
-        exec_tell(path.as_bytes(), None, false)
+        exec_tell(path.as_bytes(), None, None)
     }
 
     #[test]
@@ -332,14 +417,100 @@ mod tests {
         }
     }
 
-    /// T1036.001: an ad hoc signature that names one of Apple's programs.
+    /// T1036.001: a signature, ad hoc or another maker's, that names one of
+    /// Apple's programs.
     #[test]
     fn a_signature_that_claims_to_be_apples_is_told() {
-        assert!(claims_apple("com.apple.curl", false, true));
-        assert!(!claims_apple("com.apple.curl", true, true) && !claims_apple("com.apple.dt.x", false, false));
-        assert!(!claims_apple("com.applesauce", false, true) && !claims_apple("curl", false, true));
-        assert_eq!(exec_tell(b"/Users/dev/curl", None, true), Some(Tell::ClaimsApple));
-        assert_eq!(exec_tell(b"/Users/dev/a.pdf", None, true), Some(Tell::DocumentName), "the first of two");
+        let sound = Signature::default();
+        let adhoc = |id| Signature { id, adhoc: true, ..sound };
+        let team = |id, team| Signature { id, team, ..sound };
+        for (s, want) in [
+            (adhoc("com.apple.curl"), Some(Tell::ClaimsApple)),
+            (team("com.apple.curl", "ABCDE12345"), Some(Tell::ClaimsApple)),
+            // What is built here, by hand or by a linker, and what is no one's.
+            (adhoc("tool-5555494467b2"), None),
+            (adhoc("com.applesauce"), None),
+            (adhoc("com.example.tool"), None),
+            (sound, None),
+            (team("com.example.tool", "ABCDE12345"), None),
+            // Apple's own, from its store, of the system, and a copy.
+            (team("com.apple.dt.Xcode", "59GAB85EFG"), None),
+            (Signature { platform: true, ..adhoc("com.apple.curl") }, None),
+            (team("com.apple.ssh", ""), None),
+        ] {
+            assert_eq!(s.tell("/Users/dev/tool"), want, "{s:?}");
+        }
+        for (path, by_homebrew) in [
+            ("/usr/local/bin/container", false),
+            ("/usr/local/bin/container-apiserver", false),
+            ("/usr/local/libexec/container/plugins/container-runtime-linux/bin/container-runtime-linux", false),
+            ("/opt/homebrew/Cellar/container/1.0.0/bin/container", true),
+        ] {
+            let s = |id| if by_homebrew { adhoc(id) } else { team(id, "ABCDE12345") };
+            assert_eq!(s("com.apple.container.cli").tell(path), None, "{path}");
+            assert_eq!(s("com.apple.curl").tell(path), Some(Tell::ClaimsApple), "{path}");
+            assert_eq!(s("com.apple.container.cli").tell("/Users/dev/container"), Some(Tell::ClaimsApple));
+        }
+        assert_eq!(exec_tell(b"/Users/dev/curl", None, Some(Tell::ClaimsApple)), Some(Tell::ClaimsApple));
+        assert_eq!(exec_tell(b"/Users/dev/a.pdf", None, Some(Tell::ClaimsApple)), Some(Tell::DocumentName), "the first of two");
+    }
+
+    /// A 64-bit program with the load commands `cmds`, each its kind and what
+    /// follows its length.
+    fn macho(cmds: &[(u32, &[u8])]) -> Vec<u8> {
+        let count = u32::try_from(cmds.len()).unwrap();
+        let mut out = [0xfeed_facf_u32, 0, 0, 2, count, 0, 0, 0].map(u32::to_le_bytes).concat();
+        for (kind, rest) in cmds {
+            out.extend(kind.to_le_bytes());
+            out.extend(u32::try_from(8 + rest.len()).unwrap().to_le_bytes());
+            out.extend(*rest);
+        }
+        out
+    }
+
+    #[test]
+    fn a_programs_own_identifier_is_read_from_its_start() {
+        let id = [7u8; 16];
+        assert_eq!(uuid(&macho(&[(0x19, &[0; 64]), (LC_UUID, &id), (0x1d, &[0; 8])])), Some(id));
+        let whole = macho(&[(0x19, &[0; 64]), (LC_UUID, &id)]);
+        for n in 0..whole.len() {
+            assert_eq!(uuid(&whole[..n]), None, "cut at {n}");
+        }
+        for other in [macho(&[]), macho(&[(0x19, &[0; 64])]), macho(&[(LC_UUID, &[0; 16])]), b"\x7fELF".to_vec(), vec![0xff; 400]] {
+            assert_eq!(uuid(&other), None);
+        }
+        // A command that gives no length, and more commands than are read.
+        let mut stuck = macho(&[(0x19, &[0; 8]), (LC_UUID, &id)]);
+        stuck[36..40].fill(0);
+        assert_eq!(uuid(&stuck), None);
+        let many: Vec<(u32, &[u8])> = std::iter::repeat_n((0x19, &[0u8; 8][..]), MAX_COMMANDS).chain([(LC_UUID, &id[..])]).collect();
+        assert_eq!(uuid(&macho(&many)), None);
+    }
+
+    /// T1036.003: a copy signed again keeps what its linker gave it, and not
+    /// its identifier.
+    #[test]
+    fn a_copy_signed_again_under_another_name_is_known_by_its_own_identifier() {
+        let of = |n: u8| [n; 16];
+        let programs = Programs::survey(|p| match p {
+            "/usr/bin/curl" => vec![of(1), of(2)],
+            // One file with two identifiers of Apple's.
+            "/usr/bin/gzip" | "/usr/bin/zcat" => vec![of(3)],
+            _ => vec![],
+        });
+        let told = |ids: &[Uuid], path: &str| programs.copied(ids).is_some_and(|c| programs.renamed(c, path.as_bytes()));
+        assert!(told(&[of(1)], "/Users/dev/bin/updater") && told(&[of(9), of(2)], "/private/tmp/x") && told(&[of(3)], "/Users/dev/curl"));
+        for (ids, path) in [
+            (&[of(1)][..], "/Users/dev/bin/curl"),
+            (&[of(1)], "/usr/bin/updater"),
+            (&[of(1)], "/Library/Developer/CommandLineTools/usr/bin/updater"),
+            (&[of(3)], "/Users/dev/gzip"),
+            (&[of(3)], "/Users/dev/zcat"),
+            (&[of(8)], "/Users/dev/bin/updater"),
+            (&[], "/Users/dev/bin/updater"),
+        ] {
+            assert!(!told(ids, path), "{ids:?} {path}");
+        }
     }
 
     #[test]
@@ -555,7 +726,7 @@ mod tests {
     /// identifier Apple signed it with.
     #[test]
     fn a_renamed_copy_of_a_system_program_is_told() {
-        let copy = |path: &str, id| exec_tell(path.as_bytes(), id, false);
+        let copy = |path: &str, id| exec_tell(path.as_bytes(), id, None);
         assert_eq!(copy("/Users/dev/bin/updater", Some("com.apple.curl")), Some(Tell::SystemCopy));
         assert_eq!(copy("/private/tmp/x", Some("com.apple.osascript")), Some(Tell::SystemCopy));
         for (path, id) in [
@@ -578,6 +749,6 @@ mod tests {
         let long = format!("/private/tmp/.x/{}", "a/".repeat(MAX_PATH));
         assert_eq!((name(&long), run(&long)), (None, None));
         assert_eq!(name(&format!("/private/tmp/.x/{}", "a".repeat(MAX_NAME + 1))), None);
-        assert_eq!((name_tell(b"/Users/dev/\xff "), exec_tell(b"", None, false), name_tell(b"/")), (None, None, None));
+        assert_eq!((name_tell(b"/Users/dev/\xff "), exec_tell(b"", None, None), name_tell(b"/")), (None, None, None));
     }
 }

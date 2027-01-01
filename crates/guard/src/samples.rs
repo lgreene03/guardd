@@ -164,7 +164,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(outside::LAUNCHD, &["/bin/launchctl"], &["launchctl"]), ["launchctl bootstrap gui/501 x.plist".to_owned(), "launchctl submit".to_owned()]));
     out.push(set(outside::LAUNCHD, &["org.freedesktop.systemd1"], &["connect_out"]));
     out.push(set(outside::SCHEDULED, &["/usr/bin/crontab"], &["crontab", "at", "batch"]));
-    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open", "osascript"]), ["open -a Terminal x.command".to_owned(), "osascript -e x".to_owned()]));
+    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open", "osascript", "installer"]), ["open -a Terminal x.command".to_owned(), "osascript -e x".to_owned()]));
     out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open"]), ["open vnc://192.0.2.1".to_owned(), "open smb://192.0.2.1/share".to_owned()]));
     out.push(set(outside::OTHER_APP, &["/run/user/1000/bus"], &["connect_out"]));
     out.push(set(outside::OTHER_APP, &["/Users/e2/.docker/run/docker.sock"], &["connect"]));
@@ -1390,9 +1390,9 @@ fn rules() -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// Rules whose decisions are never a block: a login to this machine, which has
-/// words of its own in `guard log`, and one only the Windows words use.
-const NEVER_A_BLOCK: [&str; 2] = ["R-025", "R-034"];
+/// The rule whose decisions are never a block: a login to this machine, which
+/// has words of its own in `guard log`.
+const NEVER_A_BLOCK: [&str; 1] = ["R-025"];
 
 /// Every block a daemon could tell of, and more: each rule the policy crate has,
 /// with everything it protects, by every event any feed names.
@@ -1600,7 +1600,7 @@ fn kept_at(path: &str) -> Vec<(&'static str, &'static str)> {
             let files = [guarded_on(p, &path), reads::protected_at_on(p, &path), records::block_protected(p, &path), policy::holds_protected_on(p, &path)];
             out.extend(files.into_iter().flatten().map(|k| (k.rule, k.what)));
             out.extend([persist::planted_on(p, &path), persist::holds_planted_on(p, &path)].into_iter().flatten().map(|k| (persist::RULE, k.what)));
-            out.extend(bundles::of_on(p, &path).map(|_| (persist::RULE, bundles::APPLICATION.what)));
+            out.extend(bundles::of_on(p, &path).or_else(|| bundles::elsewhere_on(p, &path)).map(|_| (persist::RULE, bundles::APPLICATION.what)));
             out.extend(packaged::kind_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
         }
     }
