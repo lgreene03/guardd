@@ -1884,9 +1884,18 @@ fn a_connection_too_short_to_be_looked_at_is_told_from_the_kernels_feed() {
             ran.ended(ended.key, 150);
         }
         let asked = Arc::new(AtomicBool::new(false));
+        // A busy machine may give the loop few looks in the time.
+        let (looks, start) = (std::sync::atomic::AtomicUsize::new(0), Instant::now());
+        let look = |_: i32, _: usize, _: &mut HashSet<_>| {
+            looks.fetch_add(1, Ordering::Relaxed);
+            held.clone()
+        };
         thread::scope(|s| {
-            s.spawn(|| watch_connections(&stop, &tracker, &names, &shared, &|_, _, _| held.clone(), &mut Given(flows.into(), lost, Arc::clone(&asked))));
-            thread::sleep(Duration::from_millis(900));
+            s.spawn(|| watch_connections(&stop, &tracker, &names, &shared, &look, &mut Given(flows.into(), lost, Arc::clone(&asked))));
+            let enough = || start.elapsed() >= Duration::from_millis(900) && looks.load(Ordering::Relaxed) >= 30;
+            while !enough() && start.elapsed() < Duration::from_secs(60) {
+                thread::sleep(Duration::from_millis(20));
+            }
             stop.store(true, Ordering::Relaxed);
         });
         let status = shared.counters.status(Instant::now());
