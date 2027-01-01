@@ -1295,27 +1295,35 @@ const RUNS_COMMANDS: [&str; 14] = [
 /// and a man page URL in a terminal of its own.
 const RUNS_URLS: [&str; 2] = ["ssh:", "x-man-page:"];
 
+/// URL schemes, in lower case, that an application of the developer's
+/// connects to another machine for: Screen Sharing, and Finder for a file
+/// server. The connection is that application's and not the session's, so
+/// the network layer does not tell it.
+const REACHES_URLS: [&str; 7] = ["vnc:", "smb:", "cifs:", "afp:", "nfs:", "ftp:", "ftps:"];
+
 /// Whether `open`'s arguments, argv[0] first, name an application, by `-a` or
 /// `-b` alone or in a cluster of options such as `-na`, or open something
 /// that runs commands ([`RUNS_COMMANDS`], [`RUNS_URLS`]), an application
-/// bundle among them. Every argument is judged, an option's value and those
-/// after `--args` included, so no spelling of the options can hide one; the
-/// cost is the odd needless notice.
+/// bundle among them, or that connects elsewhere ([`REACHES_URLS`]). Every
+/// argument is judged, an option's value and those after `--args` included,
+/// so no spelling of the options can hide one; the cost is the odd needless
+/// notice.
 fn names_an_app(args: &[String]) -> bool {
     args.iter().skip(1).any(|a| {
         let cluster = a.strip_prefix('-').filter(|flags| !flags.starts_with('-'));
         let lower = model::name::fold(a.trim_end_matches('/'));
         cluster.is_some_and(|flags| flags.contains(['a', 'b']))
             || RUNS_COMMANDS.iter().any(|ext| lower.ends_with(ext))
-            || RUNS_URLS.iter().any(|scheme| lower.trim_start().starts_with(scheme))
+            || RUNS_URLS.iter().chain(&REACHES_URLS).any(|scheme| lower.trim_start().starts_with(scheme))
     })
 }
 
 /// The decision for a session's run of an asker: told for every osascript,
-/// and for an open that names an application or opens something that runs
-/// commands; an ordinary document or URL is not told. `whole` says `args`
-/// are all its arguments, uncut; an open whose arguments were too many or
-/// too long to read whole is told too.
+/// and for an open that names an application, or opens something that runs
+/// commands or a URL of another machine's screen or files; an ordinary
+/// document or URL is not told. `whole` says `args` are all its arguments,
+/// uncut; an open whose arguments were too many or too long to read whole is
+/// told too.
 pub fn decide_ask(asker: Asker, args: &[String], whole: bool, agent: Option<&AgentTag>) -> Decision {
     let asks = match asker {
         Asker::Osascript => true,
@@ -2170,6 +2178,31 @@ mod tests {
             assert_eq!(told(a), NOT_OURS, "{a:?}");
         }
         assert_eq!(decide_ask(Asker::Open, &args(&["open", "ssh://host"]), true, None), NOT_OURS, "the developer's own");
+    }
+
+    /// T1021.005: `open` hands a screen-sharing URL to Screen Sharing and a
+    /// file server's to Finder, which connect outside the session, so each is
+    /// told here; a web page, a mail draft and a folder are not.
+    #[test]
+    fn an_open_of_a_url_that_connects_to_another_machine_is_told() {
+        let s = session("800.2");
+        for a in [
+            &["open", "vnc://192.168.1.20"][..],
+            &["open", "VNC://dev@host:5901"],
+            &["open", "-g", "vnc://host"],
+            &["open", "smb://host/share"],
+            &["open", "cifs://host/share"],
+            &["open", "afp://host/share"],
+            &["open", "nfs://host/share"],
+            &["open", "ftp://host/file"],
+        ] {
+            let d = decide_ask(Asker::Open, &args(a), true, Some(&s));
+            assert_eq!((d.would, d.rule), (Verdict::Log, Some(OTHER_APP_RULE)), "{a:?}");
+            assert_eq!(decide_ask(Asker::Open, &args(a), true, None), NOT_OURS, "the developer's own: {a:?}");
+        }
+        for a in [&["open", "https://example.com/vnc://x"][..], &["open", "http://localhost:3000"], &["open", "mailto:x@example.com"], &["open", "vnc"], &["open", "./smb"], &["open", "."]] {
+            assert_eq!(decide_ask(Asker::Open, &args(a), true, Some(&s)), NOT_OURS, "{a:?}");
+        }
     }
 
     /// Crontab, at and batch are known by their Apple signatures wherever
