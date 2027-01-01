@@ -7985,10 +7985,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         ];
         // Worded as a file the rule names, by its own block's words.
         const OTHERS: [&str; 6] = ["R-026", "R-027", "R-028", "R-029", "R-030", "R-031"];
-        // Decided in the policy crate and recorded by no daemon yet, so no
-        // block carries them and there is nothing to word.
-        const NOT_RECORDED: [&str; 1] = ["R-034"];
-        let known: Vec<&str> = FILES.iter().chain(&LAYERS).chain(&OTHERS).chain(&NOT_RECORDED).copied().chain(["R-032", policy::disguise::RULE]).collect();
+        let known: Vec<&str> = FILES.iter().chain(&LAYERS).chain(&OTHERS).copied().chain(["R-032", policy::disguise::RULE]).collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../policy/src");
         let mut seen = std::collections::BTreeSet::new();
         for entry in std::fs::read_dir(&dir).expect("the policy sources") {

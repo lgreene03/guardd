@@ -37,7 +37,7 @@ fn definitions() -> BTreeMap<String, Vec<String>> {
 #[test]
 fn no_two_rules_are_defined_with_one_number() {
     let found = definitions();
-    assert!(found.len() >= 30, "{} rules read: {found:?}", found.len());
+    assert_eq!(found.len(), 29, "rules read: {found:?}");
     for (id, owners) in &found {
         assert_eq!(owners.len(), 1, "{id} is defined by more than one constant: {owners:?}");
     }

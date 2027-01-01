@@ -54,7 +54,6 @@ pub mod reach;
 pub mod records;
 pub mod remote;
 pub mod script;
-pub mod service;
 pub mod settings;
 pub mod system;
 pub mod tamper;

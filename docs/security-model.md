@@ -103,7 +103,7 @@ In the table, the macOS and Linux columns say what a standard install does by de
 | R-102 | Hardware devices: packet capture and raw disks on macOS; input, video, sound, raw disks and memory on Linux | Packet capture told for agents and refused to scripts (tests only); writing to a raw disk refused | Capture told; writing to a raw disk or memory refused, reading told | Not applicable |
 | R-103 | Runs of programs with a known use, such as password crackers, miners, sniffers and screen grabbers, and some telling commands, such as those that change the firewall or a kernel setting or delete snapshots | Told | Told | Everyone; nothing is refused |
 
-R-024 and R-034 are reserved for proposals that no daemon enforces. R-050 covers Windows system tools: it exists as tested decision tables, and Guard does not run on Windows.
+R-024 is reserved for a proposal that no daemon enforces. R-050 covers Windows system tools: it exists as tested decision tables, and Guard does not run on Windows.
 
 **Files under other names.** Guard notes each protected file by its identity on disk at the start and follows renames. A hard link found then, or a file renamed while Guard runs, stays protected. A plain copy you made does not, nor on macOS a clone made while Guard was stopped that its bounded start-up scan does not reach. Mail, messages, histories in part, and the machine’s own secrets on macOS are known by name alone.
 

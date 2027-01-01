@@ -1389,9 +1389,9 @@ fn rules() -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// Rules whose decisions are never a block: a login to this machine, which has
-/// words of its own in `guard log`, and one only the Windows words use.
-const NEVER_A_BLOCK: [&str; 2] = ["R-025", "R-034"];
+/// The rule whose decisions are never a block: a login to this machine, which
+/// has words of its own in `guard log`.
+const NEVER_A_BLOCK: [&str; 1] = ["R-025"];
 
 /// Every block a daemon could tell of, and more: each rule the policy crate has,
 /// with everything it protects, by every event any feed names.
