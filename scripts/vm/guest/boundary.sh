@@ -1066,7 +1066,7 @@ libraries)
 	as_rule guard script-library script "echo decoy > $shelf/libboundary-script.dylib" R-013 libboundary-script.dylib
 	as_exec script-dock script "$dock_write" R-013
 	as_exec script-package script "$install" R-018
-	if [ "$(kept "$keep")" = 2 ] && there "$holder/BoundaryHeld.app/Contents" && ! there "$shelf/libboundary-script.dylib"; then
+	if [ "$(kept "$keep")" = 2 ] && sudo test -e "$holder/BoundaryHeld.app/Contents" && ! sudo test -e "$shelf/libboundary-script.dylib"; then
 		say "libraries-kept: works"
 	else
 		say "libraries-kept: FAILED (something the script was refused is there)"
