@@ -697,6 +697,41 @@ else
 	fail "late round: what runs while the worker is held: $(printf '%s' "$round_hold" | tr '\n' '|' | cut -c 1-200)"
 fi
 
+# The stops step, over stand-ins for what needs a Mac with Guard: its sleeps are
+# real, started and ended by its own pids, and its three questions are as
+# written. A mutant whose session ends nothing must fail its two rounds.
+mkdir -p "$T/stops"
+cat > "$T/stops/guest.sh" << 'EOF'
+REACH_FUNCTIONS_ONLY=yes
+. "$STOPS_REACH"
+work=$STOPS_WORK
+res=$work/results
+: > "$res"
+mark() { echo 7; }
+q() { shift 2; echo "asked: $*"; }
+in_session() { [ -n "${STOPS_IDLE:-}" ] || /bin/sh "$@"; }
+stops_cases
+echo "status=$status"
+for f in "$work"/stop-*.pid; do
+	kill "$(cat "$f")" 2> /dev/null && echo "left: $f"
+done
+EOF
+stops_run() { # stops_run TAG [ENV=VALUE]
+	mkdir -p "$T/stops/$1"
+	env STOPS_REACH="$guestdir/reach.sh" STOPS_WORK="$T/stops/$1" "${2:-STOPS_IDLE=}" sh "$T/stops/guest.sh" > "$T/stops/$1.txt" 2>&1
+}
+stops_run good
+want_asked="asked: stops: told once for the program, let through 1 event=notify_signal would=log sent=allow kind=claude_code actor=/kill target=/bin/sleep
+asked: stops: the developer's leaves no record 0 event=notify_signal
+asked: stops: a session's own is not told 0 event=notify_signal"
+if [ "$(grep '^asked: ' "$T/stops/good.txt")" = "$want_asked" ] && [ "$(grep -c '^pass: stops: .*: ended$' "$T/stops/good.txt")" = 3 ] && ! grep -q '^FAIL\|^left' "$T/stops/good.txt" && grep -q '^status=0$' "$T/stops/good.txt"; then
+	pass "stops: each round ends the sleeps it started, by pid, and asks for one record, none and none"
+else
+	fail "stops: $(tr '\n' '|' < "$T/stops/good.txt" | cut -c 1-500)"
+fi
+stops_run idle STOPS_IDLE=yes
+[ "$(grep -c '^FAIL: stops: .*still running' "$T/stops/idle.txt")" = 2 ] && grep -q '^status=1$' "$T/stops/idle.txt" && pass "stops: a session whose signal ends nothing fails its two rounds" || fail "stops, idle session: $(tr '\n' '|' < "$T/stops/idle.txt" | cut -c 1-500)"
+
 # 4a. The no-boundary step makes its configuration from the installed one, and
 # guardd refuses a configuration that names, with the boundary off, a key that
 # means something only with it. The snippet is run here over a configuration
@@ -918,8 +953,9 @@ floor=$(sed -n 's/^FLOOR=\([0-9]*\)$/\1/p' "$driver")
 # The one case that may be missing is the stop line's count of what was let through,
 # which guardd says only where a count is not 0 at its stop: it differs by run,
 # not by version.
-# Both Macs passed 179 with every step, that case among them.
-[ "${floor:-0}" -eq 178 ] && pass "the floor is the two runs' 179 less the case that depends on the run" || fail "the floor is ${floor:-none}, not 178"
+# Both Macs passed 179 with every step but stops, that case among them, and
+# stops has six.
+[ "${floor:-0}" -eq 184 ] && pass "the floor is the two runs' 179 less the case that depends on the run, and the six of the stops step" || fail "the floor is ${floor:-none}, not 184"
 # The release check says it too, in the line of its own that names the check.
 grep -q -F "at least $floor cases" "$here/release-check.sh" && pass "the release check's own words for the reach check name the floor" || fail "the release check names another floor than $floor for the reach check"
 grep -q '^# "stop: guardd says the let-through counts it had": guardd writes its count line' "$driver" && grep -q 'depends on the run and not on the$' "$driver" && ! grep -q 'differs by version' "$driver" && grep -q 'one run counted 143 requests' "$driver" && pass "the floor's comment names the case that differs, and that it differs by run, not by version" || fail "the floor's comment does not name the case that differs, or says it differs by version"
@@ -972,7 +1008,7 @@ drive ok -- stand-in-vm "$T/out-ok"
 [ "$d_rc" = 0 ] && [ "$d_last" = "Another process's memory and control in stand-in-vm: every check passed, $floor cases, at least $floor wanted." ] && pass "a run with the floor's cases and no failure passes, and says the count" || fail "ok run: exit $d_rc, $d_last"
 # The steps run in order, and the installs are as designed.
 order=$(sed -n 's/^tart|sh|.*\/guest\/reach.sh|\([a-z-]*\).*/\1/p' "$T/calls" | tr '\n' ' ')
-want="setup defaults ps debugger nested tripwire fold readtools status stop enumerators observe readrefused late latechain latechain-developer latesudo noboundary told mark ssh-ps mark expect-result ssh-debugger mark expect-result ssh-child clean "
+want="setup defaults ps debugger nested stops tripwire fold readtools status stop enumerators observe readrefused late latechain latechain-developer latesudo noboundary told mark ssh-ps mark expect-result ssh-debugger mark expect-result ssh-child clean "
 [ "$order" = "$want" ] && pass "the steps run in the order written, the SSH cases between marks" || fail "steps: $order"
 # The late step holds the worker with an open under a folder of its own, and
 # leaves every asker to late_round, which starts it before the hold: the step

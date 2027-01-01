@@ -4506,6 +4506,8 @@ fn each_decision_is_called_where_it_is_made() {
         // The removal of the download mark, and of no other attribute.
         (es, "fn passed_over(", &["es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR", "Some(Event::NotifyDeleteExtAttr(d)) => d.extattr() != policy::settings::DOWNLOAD_MARK,"]),
         (es, "fn handle(", &["if d.extattr() == policy::settings::DOWNLOAD_MARK {\n                on_unmarked(ctx, msg, &d.target(), entry);"]),
+        // A signal that stops a program, and no other.
+        (es, "fn passed_over(", &["es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL", "Some(Event::NotifySignal(s)) => !policy::reach::stops(s.sig()),"]),
         (
             es,
             "fn on_unmarked(",
@@ -7325,7 +7327,7 @@ fn the_status_is_given_the_configured_network_switches() {
     assert!(run.contains("network: crate::net_tell::switches_reported(&config.network),"));
 }
 
-/// R-033's three events are decided by its own module, the late path
+/// R-033's events are decided by its own module, the late path
 /// hands them to it with lineage's currency, and start-up and shutdown
 /// say what the rule is and let through. Each is in code that needs
 /// Endpoint Security, so this reads it.
@@ -7339,6 +7341,7 @@ fn the_main_client_hands_the_other_process_events_to_the_rule() {
         "Event::AuthProcSuspendResume(_)",
         "Event::NotifyTrace(_)",
         "Event::NotifyRemoteThreadCreate(_)",
+        "Event::NotifySignal(_)",
         "=> reach::handle(ctx, client, msg, entry)",
     ] {
         assert!(handle.contains(arm), "handle no longer has {arm}");

@@ -80,7 +80,7 @@ These are left out when they have nothing to say:
 
 ### Events
 
-An `event` that starts with `auth_` was decided before it happened, and one that starts with `notify_` was only reported. They are named for Endpoint Security’s events, such as `auth_exec`, `auth_open`, `auth_rename`, `auth_unlink`, `auth_signal`, `auth_uipc_connect`, `notify_fork` and `notify_openssh_login`, and Linux uses the same names. Guard adds a few of its own:
+An `event` that starts with `auth_` was decided before it happened, and one that starts with `notify_` was only reported. They are named for Endpoint Security’s events, such as `auth_exec`, `auth_open`, `auth_rename`, `auth_unlink`, `auth_signal`, `auth_uipc_connect`, `notify_signal`, `notify_fork` and `notify_openssh_login`, and Linux uses the same names. Guard adds a few of its own:
 
 - `notify_sent`: a session sent more than a limit;
 - `notify_bulk_change`: on Linux, a session changed many files within an hour;

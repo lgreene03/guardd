@@ -11,8 +11,13 @@ use endpoint_sec::sys::es_event_type_t;
 /// connection to the screen's or the clipboard's service, from macOS 14, and
 /// an input device opened. R-018 reads a connection to another application's
 /// helper from the first. The third is R-037's: an extended attribute removed.
-pub const LATER: [es_event_type_t; 3] =
-    [es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT, es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN, es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR];
+/// The fourth is R-033's: a signal sent.
+pub const LATER: [es_event_type_t; 4] = [
+    es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT,
+    es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN,
+    es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR,
+    es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL,
+];
 
 /// What subscribing to the later events came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -100,11 +105,13 @@ mod tests {
         assert_eq!((calls, line(&done, named)), (0, None));
     }
 
-    /// The download mark's removal is a notice, made once it is done, so no
-    /// program on the Mac waits for it.
+    /// The download mark's removal and a signal are notices, made once each is
+    /// done, so no program on the Mac waits for either.
     #[test]
-    fn a_removed_attribute_is_a_later_event_and_a_notice() {
-        assert!(LATER.contains(&es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR));
+    fn a_removed_attribute_and_a_signal_are_later_events_and_notices() {
+        for event in [es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR, es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL] {
+            assert!(LATER.contains(&event), "{event:?}");
+        }
         assert!(LATER.iter().all(|e| format!("{e:?}").contains("NOTIFY_")));
     }
 

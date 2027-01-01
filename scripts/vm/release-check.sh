@@ -119,7 +119,7 @@
 #            asks of Apple's programs one record and the rest records of
 #            their own, never a trip, the settings and counts in guard
 #            status and guard coverage, the developer's own requests and a
-#            session's own children untouched; at least 178 cases
+#            session's own children untouched; at least 184 cases
 #            (reach-check.sh)
 #
 # Opt-in checks, which no run takes unless it names them, in either tier:

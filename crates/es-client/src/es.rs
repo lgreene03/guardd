@@ -765,13 +765,13 @@ fn take(ctx: &Ctx, lane: usize, client: &Client<'_>, msg: Message) {
     }
 }
 
-/// Whether `msg` is a connection to a service, a driver opened or an extended
-/// attribute removed that no rule tells: every one on the Mac comes, so these
-/// are never queued.
+/// Whether `msg` is a connection to a service, a driver opened, an extended
+/// attribute removed or a signal that no rule tells: every one on the Mac
+/// comes, so these are never queued.
 fn passed_over(msg: &Message, helpers: &crate::root_helpers::Installed) -> bool {
     if !matches!(
         msg.event_type(),
-        es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT | es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN | es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR
+        es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT | es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN | es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR | es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL
     ) {
         return false;
     }
@@ -779,6 +779,7 @@ fn passed_over(msg: &Message, helpers: &crate::root_helpers::Installed) -> bool 
         Some(Event::NotifyXpcConnect(c)) => policy::outside::service(c.service_name().as_encoded_bytes(), |n| helpers.holds(n)).is_none(),
         Some(Event::NotifyIoKitOpen(o)) => policy::input::device(o.user_client_class().as_encoded_bytes()).is_none(),
         Some(Event::NotifyDeleteExtAttr(d)) => d.extattr() != policy::settings::DOWNLOAD_MARK,
+        Some(Event::NotifySignal(s)) => !policy::reach::stops(s.sig()),
         _ => true,
     }
 }
@@ -974,7 +975,7 @@ struct Layers {
     saved: Mutex<crate::saved::State>,
     /// Where sessions were told to have removed a downloaded file's mark
     /// (R-037).
-    unmarked: Mutex<crate::settings::Unmarked>,
+    unmarked: Mutex<crate::settings::ToldOnce>,
 }
 
 impl Layers {
@@ -2521,7 +2522,8 @@ fn handle(ctx: &Ctx, client: RawClient, msg: &Message, entry: Instant) {
             | Event::AuthGetTaskRead(_)
             | Event::AuthProcSuspendResume(_)
             | Event::NotifyTrace(_)
-            | Event::NotifyRemoteThreadCreate(_),
+            | Event::NotifyRemoteThreadCreate(_)
+            | Event::NotifySignal(_),
         ) => reach::handle(ctx, client, msg, entry),
         Some(Event::NotifyOpensshLogin(l)) => {
             let seen = (l.success(), Some(l.result_type().0), l.source_address_type().0, l.source_address(), l.username(), l.uid());

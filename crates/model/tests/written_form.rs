@@ -59,7 +59,7 @@ fn written_back(log: &Path) -> usize {
 fn a_record_of_an_attach_or_a_thread_made_in_another_process_is_written_back_byte_for_byte() {
     let text = gunzip(&logs()[0]);
     let line = text.lines().find(|l| l.contains("\"event\":\"auth_open\"")).expect("an open's record");
-    for name in ["notify_trace", "notify_remote_thread_create"] {
+    for name in ["notify_trace", "notify_remote_thread_create", "notify_signal"] {
         let line = line.replacen("\"event\":\"auth_open\"", &format!("\"event\":\"{name}\""), 1);
         let r: Record = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(serde_json::to_string(&r).unwrap(), line, "{name}");

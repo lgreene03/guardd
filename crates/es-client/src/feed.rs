@@ -142,6 +142,8 @@ fn event_name(e: EventKind) -> Option<&'static str> {
         EventKind::NotifySent => policy::net::SENT,
         // R-037's, of the mark on a downloaded file.
         EventKind::NotifyDeleteextattr => "unmark",
+        // R-033's, of a program outside the session stopped by a signal.
+        EventKind::NotifySignal => "stop",
         EventKind::AuthMount => "mount",
         EventKind::AuthRemount => "remount",
         EventKind::AuthUipcBind => "bind",
@@ -180,7 +182,7 @@ fn event_name(e: EventKind) -> Option<&'static str> {
 /// For a refusal that protected Guard itself: what was tried, in words.
 fn self_protection_detail(rec: &Record) -> String {
     match (&rec.target, rec.event) {
-        (Target::Signal { signal, .. }, EventKind::AuthSignal) => format!("signal {}", signal_name(*signal)),
+        (Target::Signal { signal, .. }, EventKind::AuthSignal | EventKind::NotifySignal) => format!("signal {}", signal_name(*signal)),
         (_, EventKind::AuthProcSuspendResume) => "suspend".to_owned(),
         (_, EventKind::AuthGetTask) => "take its task port".to_owned(),
         (_, EventKind::AuthExec) => rec.args.join(" "),
@@ -637,6 +639,8 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         _ if rule == policy::net::RULE => rec.args.first().cloned().map(text),
         // R-102's class and R-103's kind, one word, which `guard`'s words read.
         _ if [policy::devices::RULE, policy::tools::RULE, policy::disguise::RULE].contains(&rule) => rec.args.first().cloned().map(text),
+        // The signal a session stopped a program with.
+        _ if rule == policy::reach::RULE && rec.event == EventKind::NotifySignal => Some(text(self_protection_detail(rec))),
         // R-033's route, one word, which `guard`'s words read.
         _ if rule == policy::reach::RULE => policy::reach::detail_of(&rec.args),
         // That the session has no project, and how fast it changed files.
@@ -2678,6 +2682,14 @@ pub(crate) mod tests {
             let b = block_of(&record(event, route, Answer::Allow, Verdict::Log), None, 5).expect("a notice is a block");
             assert_eq!((b.event.as_str(), b.detail.as_deref(), b.outcome, b.file.as_str()), (name, Some(route), Outcome::Told, target.path.as_str()));
         }
+        // A program stopped is named with the signal it was sent.
+        let mut stop = record(EventKind::NotifySignal, "", Answer::Allow, Verdict::Log);
+        stop.args = Vec::new();
+        stop.target = Target::Signal { process: target.clone(), signal: libc::SIGTERM };
+        let b = block_of(&stop, None, 5).expect("a stop told is a block");
+        assert_eq!((b.event.as_str(), b.detail.as_deref(), b.outcome, b.file.as_str(), b.what.as_str()), ("stop", Some("signal TERM"), Outcome::Told, target.path.as_str(), "another process"));
+        stop.agent = None;
+        assert!(block_of(&stop, None, 5).is_none(), "the developer's own");
         // A tool that asked about many processes at once is told as one: its
         // count is in the detail, and one that is no count is not repeated.
         let mut many = record(EventKind::AuthGetTask, "read_port", Answer::Allow, Verdict::Log);

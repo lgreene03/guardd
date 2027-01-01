@@ -41,6 +41,10 @@
 //! notify only (`es_event_trace_t`, `es_event_remote_thread_create_t`), so
 //! they cannot be refused, only told, each once for a session and a target:
 //! the header says one attach can fire several times.
+//!
+//! A signal that ends or freezes a program outside the session is told too, and
+//! not refused, since a developer asks an agent to stop a program as ordinary
+//! work ([`stopped`]): once in a session for each program, and so many in all.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
@@ -50,8 +54,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use endpoint_sec::sys::es_event_type_t;
-use endpoint_sec::{Event, Message, Process};
-use lineage::Tracker;
+use endpoint_sec::{Event, EventSignal, Message, Process};
+use lineage::{Recent, Tracker};
 use model::{AgentTag, Answer, EventKind, Mode, ProcessToken, Record, Target, Verdict};
 use policy::footholds::{Setting, Switches};
 use policy::reach::Route;
@@ -102,6 +106,8 @@ pub(super) struct State {
     counts: Arc<LetThrough>,
     /// The notices already told.
     told: Mutex<Once>,
+    /// The programs each session was told to have stopped.
+    stopped: Mutex<crate::settings::ToldOnce>,
     /// The told requests already told on a record of their own.
     told_each: Mutex<Once>,
     /// The told requests of a burst, not yet written.
@@ -173,6 +179,7 @@ impl State {
             settings,
             counts,
             told: Mutex::new(Once::new(MAX_TOLD)),
+            stopped: Mutex::default(),
             told_each: Mutex::new(Once::new(MAX_TOLD)),
             bursts: Mutex::new(Bursts::new(BURST, MAX_BURSTS, policy::reach::MANY as usize)),
             batching: AtomicBool::new(false),
@@ -635,6 +642,7 @@ pub(super) fn handle(ctx: &Ctx, client: RawClient, msg: &Message, entry: Instant
         Some(Event::AuthProcSuspendResume(s)) => on_request(ctx, client, msg, entry, (Route::Suspend, EventKind::AuthProcSuspendResume), s.target()),
         Some(Event::NotifyTrace(t)) => on_notice(ctx, msg, entry, (Route::Attach, EventKind::NotifyTrace), &t.target()),
         Some(Event::NotifyRemoteThreadCreate(t)) => on_notice(ctx, msg, entry, (Route::TaskPort, EventKind::NotifyRemoteThreadCreate), &t.target()),
+        Some(Event::NotifySignal(s)) => on_signal(ctx, msg, entry, &s),
         _ => allow_unexpected(ctx, client, msg),
     }
 }
@@ -777,6 +785,52 @@ fn on_notice(ctx: &Ctx, msg: &Message, entry: Instant, (route, event): (Route, E
     tell(ctx, msg, entry, (route, event), (&actor, target), reached);
 }
 
+/// The session a signal `sig` came from and what it is told as, where it stops a
+/// program outside that session; none from outside every session, to the same
+/// root session, whatever became of the parent of what it started, or to a
+/// process lineage has no record of, which may be the session's own.
+fn stopped(tracker: &Tracker, now: Instant, sig: i32, from: Proc, to: Proc) -> Option<(AgentTag, Decision)> {
+    let agent = tracker.attribute(from.token, from.parent)?;
+    let same = match tracker.attribute_recent(to.token, to.parent, now) {
+        Recent::Session(t) => super::root_session(&t) == super::root_session(&agent),
+        Recent::Outside => false,
+        Recent::Unknown | Recent::Doubt => return None,
+    };
+    let d = policy::reach::decide_stop(sig, Some(&agent), same);
+    d.rule.is_some().then_some((agent, d))
+}
+
+/// A signal sent, told where a session stopped a program outside it. One that
+/// launchd sends for `launchctl` is the session's that ran `launchctl`. One
+/// inside the sender's process group is a job ending itself, and one to what
+/// self-protection keeps is refused and recorded there.
+fn on_signal(ctx: &Ctx, msg: &Message, entry: Instant, s: &EventSignal<'_>) {
+    if !ctx.reach.settings.setting.on() {
+        return;
+    }
+    let launchctl = |p: &Process<'_>| policy::tamper::program("", p.signing_id().to_str(), p.is_platform_binary()) == Some(policy::tamper::Program::Launchctl);
+    let (sender, target) = (s.instigator().filter(launchctl).unwrap_or_else(|| msg.process()), s.target());
+    let Some((agent, d)) = stopped(&lock(&ctx.tracker), Instant::now(), s.sig(), proc_of(&sender), proc_of(&target)) else { return };
+    let (process, kept) = (process_info(&target), lock(&ctx.self_protection).0);
+    if sender.group_id() == target.group_id() || (kept && super::tamper::keeps(&process)) {
+        return;
+    }
+    let program = policy::reach::stopped_program(&process.path);
+    if !lock(&ctx.reach.stopped).first(super::root_session(&agent), program, policy::reach::RULE, "programs outside it that it stopped") {
+        return;
+    }
+    let seen = SeenTamper {
+        event: EventKind::NotifySignal,
+        msg_version: msg.version(),
+        actor: process_info(&sender),
+        target: Target::Signal { process, signal: s.sig() },
+        parent_token: proc_of(&sender).parent,
+        responsible_token: sender.responsible_audit_token().map(|t| model_token(&t)),
+    };
+    let outcome = Outcome { agent: Some(agent), would: d.would, sent: Answer::Allow, rule: d.rule, guard: None, latency_us: record::micros(entry.elapsed()) };
+    put(ctx, record::build_tamper(stamp_of(ctx, msg, model::rfc3339_utc(SystemTime::now())), seen, outcome), false);
+}
+
 /// The record of a decision the rule made, written, said and offered to the
 /// block feed, and charged to the probing tripwire where its setting refused.
 fn tell(ctx: &Ctx, msg: &Message, entry: Instant, (route, event): (Route, EventKind), targets: (&Process<'_>, &Process<'_>), reached: Reached) {
@@ -808,7 +862,7 @@ fn put(ctx: &Ctx, mut rec: Record, denied: bool) {
         Target::Signal { process, .. } => process.path.as_str(),
         _ => "",
     };
-    let verb = rec.args.first().map_or("", String::as_str);
+    let verb = rec.args.first().map_or("stop", String::as_str);
     say(ctx, record::decision_line(verb, rec.actor.pid, &rec.actor.path, rec.agent.as_ref(), rec.sent, rec.rule.as_deref(), path));
     if denied {
         trip(ctx, &mut rec, true);
@@ -2299,6 +2353,54 @@ mod tests {
         }
     }
 
+    /// A signal that stops a program is told where the program is outside the
+    /// session: the developer's, or another session's. Not its own, a child's or
+    /// a script's inside it, however the child's parent ended, nor one that has
+    /// ended since; nor the agent's from the script; nor one lineage has no
+    /// record of; nor any signal the developer sends, nor one that stops nothing.
+    #[test]
+    fn a_signal_is_told_where_it_stops_a_program_outside_the_session() {
+        let mut tr = tracker();
+        // A child whose parent has ended, then one that has ended itself.
+        tr.on_fork(token(501, 711, 1), token(501, 710, 1));
+        tr.on_fork(token(501, 712, 1), token(501, 711, 1));
+        tr.on_exit(token(501, 711, 1).key);
+        let (orphan, ended) = (proc(712, 1, Some((1, 1))), proc(711, 1, Some((1, 1))));
+        let now = Instant::now();
+        let told = |sig, from, to| stopped(&tr, now, sig, from, to).map(|(a, d)| (a.session, d.would, d.rule));
+        for sig in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGABRT, libc::SIGKILL, libc::SIGTERM, libc::SIGSTOP] {
+            for to in [shell(), proc(651, 1, Some((650, 1))), other_agent()] {
+                assert_eq!(told(sig, child(), to), Some(("700.2".to_owned(), Verdict::Log, Some("R-033"))), "{sig} {to:?}");
+                assert_eq!(told(sig, script(), to).map(|t| t.2), Some(Some("R-033")), "{sig}: from the script, {to:?}");
+            }
+            for to in [root(), child(), script(), orphan, ended, unrecorded()] {
+                assert_eq!(told(sig, child(), to), None, "{sig}: its own, {to:?}");
+                assert_eq!(told(sig, script(), to), None, "{sig}: the agent's, from the script, {to:?}");
+                assert_eq!(told(sig, shell(), to), None, "{sig}: the developer's");
+                assert_eq!(told(sig, unrecorded(), to), None, "{sig}: an unrecorded sender's");
+            }
+        }
+        for sig in [0, libc::SIGCONT, libc::SIGTSTP, libc::SIGUSR1, libc::SIGWINCH, libc::SIGCHLD, libc::SIGPIPE, libc::SIGALRM] {
+            assert_eq!(told(sig, child(), shell()), None, "{sig} stops nothing");
+        }
+        assert_eq!(policy::reach::STOP_SIGNALS, [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGABRT, libc::SIGKILL, libc::SIGTERM, libc::SIGSTOP]);
+    }
+
+    /// A session is told once of each program it stopped, whatever its process,
+    /// an application with its helpers, and of so many in all.
+    #[test]
+    fn a_session_is_told_once_of_each_program_it_stopped_and_of_so_many() {
+        let mut told = crate::settings::ToldOnce::default();
+        let mut stop = |session: &str, path: &str| told.first(session, policy::reach::stopped_program(path), policy::reach::RULE, "programs");
+        assert!(stop("700.2", "/opt/homebrew/bin/node"));
+        assert!(!stop("700.2", "/opt/homebrew/bin/node"), "another process of the same program");
+        assert!(stop("800.2", "/opt/homebrew/bin/node"), "another session");
+        assert!(stop("700.2", "/Applications/Slack.app/Contents/MacOS/Slack"));
+        assert!(!stop("700.2", "/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper"));
+        let more = (0..400).filter(|n| stop("700.2", &format!("/Users/dev/bin/{n}"))).count();
+        assert_eq!(more + 2, policy::disguise::MAX_TOLD as usize);
+    }
+
     /// One notice for a session, a route and a target, however often
     /// Endpoint Security fires it; another target, route or session, or the
     /// same pid as a new process, is another; what is kept stays within its
@@ -2364,8 +2466,9 @@ mod tests {
     }
 
     /// The code that reads a message needs Endpoint Security, so this reads
-    /// its source: the three events reach `handle`, each its route, and the
-    /// reply is claimed through `reply_auth` after the decision.
+    /// its source: the events reach `handle`, each its route, a signal is passed
+    /// over inside its own process group and where self-protection keeps its
+    /// target, and the reply is claimed through `reply_auth` after the decision.
     #[test]
     fn each_event_is_decided_by_its_own_route() {
         let src = include_str!("reach.rs");
@@ -2380,6 +2483,18 @@ mod tests {
             "Event::AuthProcSuspendResume(s)) => on_request(ctx, client, msg, entry, (Route::Suspend, EventKind::AuthProcSuspendResume)",
         ] {
             assert!(handle.contains(arm), "handle no longer has {arm}");
+        }
+        assert!(handle.contains("Event::NotifySignal(s)) => on_signal(ctx, msg, entry, &s)"), "{handle}");
+        let signal = body("fn on_signal(");
+        for part in [
+            "if !ctx.reach.settings.setting.on() {\n        return;",
+            "s.instigator().filter(launchctl).unwrap_or_else(|| msg.process())",
+            "stopped(&lock(&ctx.tracker), Instant::now(), s.sig(), proc_of(&sender), proc_of(&target)) else { return }",
+            "if sender.group_id() == target.group_id() || (kept && super::tamper::keeps(&process)) {\n        return;",
+            ".first(super::root_session(&agent), program, policy::reach::RULE,",
+            "sent: Answer::Allow, rule: d.rule",
+        ] {
+            assert!(signal.contains(part), "on_signal no longer has {part}");
         }
         let request = body("fn on_request(");
         // The facts are the daemon's own, whole, so that neither can be made

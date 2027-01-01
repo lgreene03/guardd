@@ -237,6 +237,9 @@ pub enum EventKind {
     /// it once it is done: told only, and only for the mark macOS puts on a
     /// downloaded file.
     NotifyDeleteextattr,
+    /// A signal sent to a process, as Endpoint Security reports it once it is
+    /// sent: told only, and only where a session stops a program outside it.
+    NotifySignal,
     /// A background task item added, as the system's background task manager
     /// reports it (`es_event_btm_launch_item_add_t`, macOS 13): told only.
     NotifyBtmLaunchItemAdd,
@@ -280,6 +283,7 @@ impl EventKind {
                 | EventKind::NotifyXpcConnect
                 | EventKind::NotifyIokitOpen
                 | EventKind::NotifyDeleteextattr
+                | EventKind::NotifySignal
                 | EventKind::NotifyBtmLaunchItemAdd
                 | EventKind::NotifyBtmLaunchItemRemove
                 | EventKind::NotifyWinFile
@@ -1520,6 +1524,19 @@ mod tests {
             let wrong = Record { target, ..told.clone() };
             assert_eq!(wrong.validate(), Err(RecordError::RemovedAttributeMismatch));
         }
+        let denied = Record { sent: Answer::Deny, ..told };
+        assert_eq!(denied.validate(), Err(RecordError::NotifyWithDeny));
+    }
+
+    /// A signal reported once it is sent is a notice, which nothing refuses.
+    #[test]
+    fn a_sent_signals_notice_is_never_a_refusal() {
+        let kind = EventKind::NotifySignal;
+        assert!(!kind.is_auth() && !kind.is_login() && !kind.is_move() && !kind.is_launch_item());
+        let mut told = sample(Mode::Enforce, Verdict::Log, Answer::Allow);
+        told.event = kind;
+        told.target = Target::Signal { process: told.actor.clone(), signal: 15 };
+        assert_eq!(told.validate(), Ok(()));
         let denied = Record { sent: Answer::Deny, ..told };
         assert_eq!(denied.validate(), Err(RecordError::NotifyWithDeny));
     }

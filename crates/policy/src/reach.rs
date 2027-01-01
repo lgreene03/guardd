@@ -22,6 +22,35 @@ use crate::{Credential, Decision, Protected, Tier};
 
 pub const RULE: &str = "R-033";
 
+/// The signals that end or freeze a program on macOS, by its numbers, where the
+/// program does not handle them: `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGABRT`,
+/// `SIGKILL`, `SIGTERM` and `SIGSTOP`.
+pub const STOP_SIGNALS: [i32; 7] = [1, 2, 3, 6, 9, 15, 17];
+
+/// Whether `sig` is one of [`STOP_SIGNALS`].
+pub fn stops(sig: i32) -> bool {
+    STOP_SIGNALS.contains(&sig)
+}
+
+/// The decision for a signal `sig` on macOS from `agent`'s session to a process
+/// that is in the same root session (`same_session`) or not: one that stops a
+/// program outside it is let through and told, since a developer asks an agent
+/// to stop a program as ordinary work.
+pub fn decide_stop(sig: i32, agent: Option<&AgentTag>, same_session: bool) -> Decision {
+    match agent {
+        Some(_) if stops(sig) && !same_session => {
+            Decision { would: Verdict::Log, rule: Some(RULE), reason: "a program outside the session stopped by a signal from the session" }
+        }
+        _ => Decision::ALLOW,
+    }
+}
+
+/// What the stop of the program at `path` is counted as: its application, or
+/// the program itself.
+pub fn stopped_program(path: &str) -> &str {
+    path.find(".app/").map_or(path, |at| &path[..at + ".app".len()])
+}
+
 /// What a block of the rule says is kept: another process, whose memory or
 /// control no session may take. Tier 0, so no exception or pause uncovers it.
 pub const PROTECTED: Protected = Protected { rule: RULE, what: "another process", credential: Credential::OtherProcess, tier: Tier::Zero };
@@ -330,6 +359,35 @@ mod tests {
         }
         for (i, a) in KINDS.iter().enumerate() {
             assert!(!KINDS[i + 1..].contains(a), "{a:?} twice");
+        }
+    }
+
+    /// A signal that stops a program outside the session is told and never
+    /// refused, whatever kind the session is; any other signal, one inside the
+    /// session and one from outside every session are not.
+    #[test]
+    fn a_signal_that_stops_a_program_outside_the_session_is_told() {
+        for kind in KINDS {
+            let agent = tag(kind, 700, None);
+            for sig in 0..=64 {
+                let d = decide_stop(sig, Some(&agent), false);
+                let want = if [1, 2, 3, 6, 9, 15, 17].contains(&sig) { (Verdict::Log, Some("R-033")) } else { (Verdict::Allow, None) };
+                assert_eq!((d.would, d.rule), want, "{kind:?} {sig}");
+                assert_eq!(decide_stop(sig, Some(&agent), true), Decision::ALLOW, "its own: {sig}");
+                assert_eq!(decide_stop(sig, None, false), Decision::ALLOW, "the developer's: {sig}");
+            }
+        }
+    }
+
+    /// A program is counted by its application where it is in one, so that an
+    /// application's helpers are told once with it.
+    #[test]
+    fn a_stopped_program_is_counted_by_its_application() {
+        let slack = "/Applications/Slack.app";
+        assert_eq!(stopped_program("/Applications/Slack.app/Contents/MacOS/Slack"), slack);
+        assert_eq!(stopped_program("/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper"), slack);
+        for own in ["/opt/homebrew/bin/node", "/Users/dev/w/my.app", "", "/Users/dev/é.application/x"] {
+            assert_eq!(stopped_program(own), own);
         }
     }
 

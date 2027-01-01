@@ -64,8 +64,8 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Collection | 0 | 4 | 22 | 1 | 0 | 5 |
 | Command and Control | 0 | 0 | 25 | 20 | 0 | 0 |
 | Exfiltration | 0 | 2 | 13 | 2 | 0 | 1 |
-| Impact | 2 | 1 | 21 | 6 | 0 | 0 |
-| Every row, once | 37 | 24 | 239 | 57 | 0 | 172 |
+| Impact | 5 | 2 | 17 | 6 | 0 | 0 |
+| Every row, once | 37 | 25 | 238 | 57 | 0 | 172 |
 
 **Linux**
 

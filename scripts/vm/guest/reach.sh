@@ -19,6 +19,8 @@
 #               read port, a trace attach twice, and Guard's own process
 #   nested      a script inside the agent, the agent's own process, another
 #               session's process
+#   stops       programs ended by a signal: two a session did not start, told
+#               once; one by the developer's shell and a session's own, not
 #   tripwire    four refusals and then five, in sessions of their own
 #   fold        a session's own program asking about Apple's decoys and then
 #               a victim: a record of its own for each, the victim named;
@@ -486,10 +488,75 @@ late_sudo() {
 	fi
 }
 
+# a_sleep NAME: a sleep of the developer's, outside every session, its pid in
+# NAME.pid.
+a_sleep() {
+	rm -f "$work/$1.pid"
+	detach /bin/sh -c 'echo $$ > "$1"; exec /bin/sleep 600' sh "$work/$1.pid"
+	wait_for "$work/$1.pid"
+}
+# ended NAME...: whether the sleeps of those names have ended, 5 s at most.
+ended() {
+	for e_name in "$@"; do
+		e_pid="$(pid_of "$e_name")"
+		e_n=0
+		while [ -n "$e_pid" ] && kill -0 "$e_pid" 2> /dev/null && [ "$e_n" -lt 20 ]; do
+			sleep 0.25
+			e_n=$((e_n + 1))
+		done
+		[ -n "$e_pid" ] && [ "$e_n" -lt 20 ] || return 1
+	done
+}
+# judge_ended WHAT NAME...
+judge_ended() {
+	je_what=$1
+	shift
+	if ended "$@"; then pass "$je_what: ended"; else fail "$je_what: still running after 5 s, or never started"; fi
+}
+# stops_cases: a program ended by a signal (R-033), each a sleep started here and
+# ended by its pid. A session's of two it did not start goes on and is told once,
+# by the program; the developer's shell's is not recorded; nor is a session's of
+# one it started, which is in a process group of its own and whose parent ended,
+# so that only the session it is in says whose it is.
+stops_cases() {
+	cat > "$work/s-stop.sh" << 'EOF'
+for f in "$@"; do
+	/bin/kill -TERM "$(cat "$f")"
+done
+EOF
+	cat > "$work/s-stop-own.sh" << 'EOF'
+perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); open STDIN, "</dev/null"; open STDOUT, ">/dev/null"; open STDERR, ">&STDOUT"; exec @ARGV' /bin/sh -c 'echo $$ > "$1"; exec /bin/sleep 600' sh "$1"
+n=0
+while [ ! -s "$1" ] && [ "$n" -lt 60 ]; do sleep 0.25; n=$((n + 1)); done
+sleep 1
+/bin/kill -TERM "$(cat "$1")"
+EOF
+	for sc_name in stop-1 stop-2 stop-3; do
+		a_sleep "$sc_name" || fail "stops: the sleep $sc_name did not start"
+	done
+	sleep 1
+	m="$(mark)"
+	in_session "$work/s-stop.sh" "$work/stop-1.pid" "$work/stop-2.pid" > /dev/null
+	judge_ended "stops: two sleeps of the developer's, by a session" stop-1 stop-2
+	sleep 2
+	q expect "$m" "stops: told once for the program, let through" 1 event=notify_signal would=log sent=allow kind=claude_code actor=/kill target=/bin/sleep
+	m="$(mark)"
+	/bin/kill -TERM "$(pid_of stop-3)"
+	judge_ended "stops: one by the developer's shell" stop-3
+	sleep 2
+	q expect "$m" "stops: the developer's leaves no record" 0 event=notify_signal
+	rm -f "$work/stop-own.pid"
+	m="$(mark)"
+	in_session "$work/s-stop-own.sh" "$work/stop-own.pid" > /dev/null
+	judge_ended "stops: a session's own, by the session" stop-own
+	sleep 2
+	q expect "$m" "stops: a session's own is not told" 0 event=notify_signal
+}
+
 # The host test reads the functions above and goes no further.
 [ "${REACH_FUNCTIONS_ONLY:-}" = yes ] && return 0
 
-case "${1:?setup, ps, fold, debugger, nested, tripwire, readtools, status, stop, enumerators, observe, readrefused, late, latechain, noboundary, told, mark, expect-result, ssh-ps, ssh-debugger, ssh-child or clean}" in
+case "${1:?setup, ps, fold, debugger, nested, stops, tripwire, readtools, status, stop, enumerators, observe, readrefused, late, latechain, noboundary, told, mark, expect-result, ssh-ps, ssh-debugger, ssh-child or clean}" in
 setup)
 	sudo mkdir -p "$base" "$bin" "$work"
 	sudo chown -R admin "$base"
@@ -942,6 +1009,10 @@ nested)
 	out="$(in_root_session "$work/s-root.sh" task-port "$(pid_of other)")"
 	expect_result "a session's task-port of another session's process (refused)" "$out" failed
 	q expect "$m" "another session's process: one refusal under R-033" 1 route=task_port sent=deny kind=claude_code target=/other-holder
+	exit "$status"
+	;;
+stops)
+	stops_cases
 	exit "$status"
 	;;
 tripwire)
