@@ -174,7 +174,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(prompt::PROMPT, &["/usr/bin/osascript"], &["osascript"]), ["hidden answer".to_owned(), prompt::UNREADABLE.to_owned()]));
     out.push(set(prompt::KEYCHAIN_ITEMS, &["/usr/bin/security"], &["security"]));
     out.push(with(set(prompt::KEYCHAIN_ITEMS, &["/usr/bin/security"], &["security"]), [prompt::ONE_PASSWORD, prompt::LAST_PASSWORD].map(str::to_owned)));
-    out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &["connect"]), net::CLASSES.iter().map(|c| net::reason(*c).to_owned())));
+    out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &["connect"]), net::CLASSES.map(net::reason).into_iter().chain(addressed::KINDS.map(addressed::Kind::reason)).map(str::to_owned)));
     out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &[net::SENT]), net::POTS.map(|pot| net::Amount { pot, bytes: 12_600_000 }.args().join(" "))));
     out.push(with(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["task", "suspend", "exec"]), reach::ROUTES.iter().map(|r| r.name().to_owned())));
     out.push(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["trace", "thread"]));

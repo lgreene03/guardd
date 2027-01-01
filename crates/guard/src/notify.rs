@@ -1409,6 +1409,14 @@ mod tests {
             assert!(matches!(g.decide(&b, now + WINDOW), Action::Post(..)), "{file}");
             assert_eq!(g.decide(&b, now + WINDOW), Action::Counted, "{file}");
         }
+        // So is the first of each kind of service, in every session.
+        for (n, k) in policy::addressed::KINDS.into_iter().enumerate() {
+            let now = now + WINDOW * (n as u32 + 4);
+            for (session, file, post) in [("800.2", "203.0.113.5:25", true), ("800.2", "203.0.113.6:25", false), ("801.2", "203.0.113.5:25", true)] {
+                let b = Block { session: session.into(), file: file.into(), detail: Some(k.reason().into()), ..b.clone() };
+                assert_eq!(matches!(g.decide(&b, now), Action::Post(..)), post, "{k:?} {session} {file}");
+            }
+        }
         // Nor is a raw socket counted among them, which is no destination.
         (b.file, b.detail) = ("packet socket".into(), Some(policy::net::reason(policy::net::Class::RawSocket).into()));
         assert!(matches!(g.decide(&b, now + WINDOW * 2), Action::Post(..)));

@@ -2844,7 +2844,8 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             Act::new("getting raw access to the network", "got raw access to the network", "Nothing was read.").if_allowed("If you did not ask for a tool that watches the network, stop the agent.")
         }
         Layer::Network => {
-            let act = Act::new("connecting to a new address", "connected to a new address", "Nothing was sent.").if_allowed("If you do not know that address, stop the agent.");
+            let at = b.detail.as_deref().and_then(policy::addressed::Kind::of_reason).map_or("a new address", policy::addressed::Kind::at);
+            let act = Act::new(format!("connecting to {at}"), format!("connected to {at}"), "Nothing was sent.").if_allowed("If you do not know that address, stop the agent.");
             let unknown = "If you do not know that address, stop the agent.";
             match allow_hint_on(b, home, platform) {
                 Some(_) => act.if_stopped(format!("{unknown} To allow it once you do, see {} log.", crate::notify::guard_command(platform))),
@@ -4782,6 +4783,24 @@ pub(crate) mod tests {
         assert!(body.starts_with("Guard allowed it.") && body.contains("tcp:93.184.216.34:443"), "{body}");
         let line = log_line(&b, None);
         assert!(line.contains("Allowed “curl” to connect to “tcp:93.184.216.34:443”"), "{line}");
+    }
+
+    /// A destination whose port or name says what kind of service is there
+    /// is said to be that in the title and in `guard log`, and nothing says
+    /// that the service was used.
+    #[test]
+    fn a_known_service_is_named_by_its_kind() {
+        use policy::addressed::{KINDS, Kind};
+        for k in KINDS {
+            let b = Block { detail: Some(k.reason().into()), ..crate::grant::tests::net_block(AgentKind::ClaudeCode, Outcome::Told, "203.0.113.9:25") };
+            let (title, body) = notification(&b, None);
+            assert_eq!(title, format!("Claude Code connected to {}", k.at()));
+            assert!(body.contains("connect to “203.0.113.9:25”"), "{body}");
+            assert!(log_line(&b, None).contains(&format!(", at {}", k.at())), "{}", log_line(&b, None));
+            let b = Block { outcome: Outcome::Denied, ..b };
+            assert_eq!(notification(&b, None).0, format!("Claude Code was stopped connecting to {}", k.at()));
+        }
+        assert_eq!(Kind::Mail.at(), "a mail server's port");
     }
 
     /// A raw socket goes to no address, so nothing said of one names a
