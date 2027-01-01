@@ -593,16 +593,17 @@ pub fn run_hides_a_volume(m: Mounter, args: &[String], whole: bool, cwd: Option<
     (asked.mounts && asked.over.iter().any(|p| out_of_sight(p))) || (m == Mounter::Hdiutil && makes() && encrypts())
 }
 
-/// Whether a volume mounted at `point` would stand in a dot folder, or in one
-/// that nobody looks in and no program is kept in: a library, or the system's
-/// own files.
+/// Whether a volume mounted at `point` would have a dot name or stand straight in
+/// a dot folder, or in one that nobody looks in and no program is kept in: a
+/// library, or the system's own files. A dot folder further up may hold a whole
+/// project, as `.worktrees` does.
 fn out_of_sight(point: &str) -> bool {
     let Some(at) = crate::normalise(point) else { return false };
     let at: Vec<&str> = at.iter().map(String::as_str).collect();
     let at = at.strip_prefix(&["private"]).unwrap_or(&at);
     // Xcode keeps its simulators' volumes in the one, and builds use the other.
     let library = |below: &[&str]| !matches!(below.first(), Some(&("developer" | "caches")));
-    at.iter().any(|c| c.starts_with('.'))
+    at.iter().rev().take(2).any(|c| c.starts_with('.'))
         || match at {
             ["library", below @ ..] | ["users", _, "library", below @ ..] => library(below),
             ["var", below @ ..] => !matches!(below.first(), Some(&("folders" | "tmp"))),
