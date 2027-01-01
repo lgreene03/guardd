@@ -330,7 +330,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in system-places-check: no SRC given"; exit 2; }
-lines pass: "${FAKE_SYSPLACES_PASS:-64}"
+lines pass: "${FAKE_SYSPLACES_PASS:-182}"
 lines FAIL: "${FAKE_SYSPLACES_FAIL:-0}"
 echo "system-places-check: stand-in done"
 EOF
@@ -1299,13 +1299,13 @@ done
 
 # traces, disguise, credplaces, foldermoves, sysplaces, evasion, traceprogs, programs,
 # devices, behave and agentsfound: each check's script run, counted against its floor: every
-# case a VM run passed for traces (50), disguise (40), sysplaces (64), evasion
+# case a VM run passed for traces (50), disguise (40), sysplaces (182), evasion
 # (56), traceprogs (45) and foldermoves (190), and the FLOOR the script sets itself, which its text
 # says is provisional, for credplaces (85), programs (117), devices (60) and
 # behave (50) and agentsfound (110). Each fails with one case fewer, with one failing case
 # among enough passing ones, and with no script in the tree, naming it.
 canned_linux
-for spec in traces:50:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:64:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:117:programs-check devices:60:devices-check behave:50:behave-check agentsfound:110:agents-found-check; do
+for spec in traces:50:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:182:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:117:programs-check devices:60:devices-check behave:50:behave-check agentsfound:110:agents-found-check; do
 	step=${spec%%:*}
 	rest=${spec#*:}
 	least=${rest%%:*}

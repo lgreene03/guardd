@@ -19,6 +19,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - Writing to startup items, shell profiles, shell history and login records, a browser’s installed extensions, the extensions of Visual Studio Code, VSCodium, Cursor, Windsurf and JetBrains’ editors, another agent’s list of MCP servers in your home, a VPN’s settings, and on Linux the boot files in `/boot`.
 - For install and build scripts, writing the files agents read as their instructions, such as `CLAUDE.md`, and reading a private key left in your home.
 - On macOS, changing the Mac’s own settings, such as its firewall, and writing to, moving or deleting its logs.
+- On Linux, writing to the settings of well-known security products, mail servers and their filters, snapshot tools and the login screen’s list of accounts, and to more files that a desktop session starts from. A package that ships such a file is installed from your own terminal.
 - Opening a disk’s device for writing. On macOS, `hdiutil` and `diskutil image` can still make a disk image.
 - On macOS, an install or build script’s changes to an installed application, to the folders programs share libraries from, and to what the Dock holds. An application is covered wherever it is kept, but for the project, a folder the session made, and temporary, build and cache folders.
 - On macOS, `installer`, which installs a package, to install and build scripts and code from outside, since the package’s own scripts run as root outside the session.
@@ -38,6 +39,9 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - On macOS, a library an agent puts in `/Library/Frameworks`, `~/Library/Frameworks`, `/usr/local/lib` or Homebrew’s folders, once for each place in a session, and its change to what the Dock holds, once in a session.
 - On macOS, a package an agent has the system install, and a program a session starts with libraries set to be loaded into it, once in a session for each set of libraries.
 - Files and programs with misleading names, and on macOS a copy of a system program signed again under another name, and a program whose signature claims to be Apple’s.
+- On Linux, a session’s changes to the system’s programs and libraries, to installed applications, and, by a program other than the browser, to a browser profile’s settings, once for each kind in a session; and what a package manager installs or changes, once in a session.
+- On Linux, a session’s changes in `~/Mail` or `~/mail`, which can be a project, once in a session. Reading the mail there is refused to any session that does not work in that folder.
+- On Linux, a session’s removal of a security tool’s settings or of a backup, once for each in a session.
 - On macOS, a session’s removal of the mark that has macOS check a downloaded file before it opens, outside its project, once for each folder or application in a session.
 - On macOS, a session’s signal that ends or pauses a program outside it, such as a server in another terminal, once for each program in a session.
 - On Linux, a command that changes the firewall, the audit’s rules or SELinux’s mode, and on both systems one that changes a kernel setting.

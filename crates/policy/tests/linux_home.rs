@@ -701,13 +701,13 @@ fn every_file_of_a_huge_maildir_is_refused_by_its_name() {
 
 /// The folders the walk of a home enters, and a session may not move: each
 /// store's own folder and the ones on the way to it, but never a folder
-/// inside a Maildir or a Thunderbird profile's mail.
+/// inside a Maildir or a Thunderbird profile's mail, nor `~/Mail`, which can be
+/// a project: renames go on in one.
 #[test]
 fn the_folders_that_hold_mail_are_held_but_not_those_inside_a_maildir() {
     let mail = policy::records::MAIL;
     for rel in [
         "Maildir",
-        "Mail",
         ".mutt",
         ".neomutt",
         ".config/neomutt",
@@ -731,6 +731,9 @@ fn the_folders_that_hold_mail_are_held_but_not_those_inside_a_maildir() {
         assert_folder_held(&format!("/home/dev/{rel}"), mail);
     }
     for rel in [
+        "Mail",
+        "mail",
+        "Mail/app/.git",
         "Maildir/cur",
         "Maildir/new",
         "Maildir/.Sent",
@@ -759,7 +762,7 @@ fn the_folders_that_hold_mail_are_held_but_not_those_inside_a_maildir() {
         let dir = format!("/home/dev/{rel}");
         assert_eq!(credential_folder_on(LINUX, &dir), Some(mail), "{dir}");
     }
-    for rel in [".thunderbird", ".local/share/evolution", ".config/evolution", "Maildir/cur", ".mutt/cache"] {
+    for rel in [".thunderbird", ".local/share/evolution", ".config/evolution", "Maildir/cur", ".mutt/cache", "Mail"] {
         assert_eq!(credential_folder_on(LINUX, &format!("/home/dev/{rel}")), None, "{rel}");
     }
 }

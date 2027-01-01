@@ -73,9 +73,9 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 |---|---|---|---|---|---|---|
 | Initial Access | 0 | 0 | 14 | 6 | 0 | 1 |
 | Execution | 6 | 1 | 16 | 4 | 0 | 27 |
-| Persistence | 12 | 13 | 22 | 0 | 0 | 52 |
+| Persistence | 12 | 15 | 20 | 0 | 0 | 52 |
 | Privilege Escalation | 11 | 10 | 12 | 0 | 0 | 56 |
-| Stealth | 2 | 9 | 63 | 9 | 0 | 60 |
+| Stealth | 2 | 11 | 61 | 9 | 0 | 60 |
 | Defense Impairment | 0 | 6 | 7 | 2 | 0 | 22 |
 | Credential Access | 0 | 5 | 32 | 1 | 0 | 21 |
 | Discovery | 0 | 1 | 37 | 0 | 0 | 4 |
@@ -84,7 +84,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Command and Control | 0 | 4 | 28 | 13 | 0 | 0 |
 | Exfiltration | 0 | 2 | 15 | 0 | 0 | 1 |
 | Impact | 4 | 1 | 20 | 5 | 0 | 0 |
-| Every row, once | 22 | 43 | 252 | 39 | 0 | 173 |
+| Every row, once | 22 | 47 | 248 | 39 | 0 | 173 |
 
 **Windows**
 
@@ -107,7 +107,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Tiers A and B as a share of the applicable | 84.0% | 89.0% | 0.0% |
 | Windows, tables only: rows with a decision table that is built and host-tested, wired to nothing and never run on Windows, in no tier | | | 50 |
 
-By priority the 529 rows are 72 P1, 191 P2 and 266 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
+By priority the 529 rows are 71 P1, 188 P2 and 270 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
 
 ## Where the coverage is thin
 

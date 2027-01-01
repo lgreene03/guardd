@@ -21,6 +21,7 @@ pub mod addressed;
 pub mod agent;
 pub mod broker;
 mod browsers;
+pub use browsers::is_linux_browser;
 pub mod bulk;
 pub mod bundles;
 pub mod canary;

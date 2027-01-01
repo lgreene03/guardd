@@ -3709,7 +3709,13 @@ pub fn run(config: Config) -> i32 {
                 );
                 // A file the session keeps readable below a closed path, its
                 // step's own script: let through, and nothing recorded.
-                let (p, d) = if decide::readable_open(p, name, alias.as_ref().map(|a| a.0), sessions.readable(&t.session)) {
+                let mut own_mail = |at: &str| {
+                    let _ = project_for(&mut projects, &mut procs, t);
+                    is_ground(&projects, notes.as_ref(), t, at)
+                };
+                let (p, d) = if decide::readable_open(p, name, alias.as_ref().map(|a| a.0), sessions.readable(&t.session))
+                    || decide::mail_not_read(p, name, alias.as_ref().map(|a| a.0), &mut own_mail, || decide::holds_something(fd), || opener.reads())
+                {
                     (None, policy::Decision::ALLOW)
                 } else {
                     (p, d)
@@ -3908,7 +3914,7 @@ pub fn run(config: Config) -> i32 {
                                 }
                                 // One that installing a package writes too,
                                 // told once for each kind.
-                                None => match decide::packaged_write(&mut lock(&packaged_told), t, name, || opener.access()) {
+                                None => match decide::packaged_write(&mut lock(&packaged_told), t, name, procs.standing(pid), || decide::kept_from(fd, pid), || opener.access(), |at| is_its_own(&projects, notes.as_ref(), t, at)) {
                                     Some((pd, at)) => {
                                         record = Some((EventKind::AuthOpen, Target::File { path: at, alias_of: None }, pd));
                                         pd
@@ -5962,8 +5968,8 @@ fn traced(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     }
 }
 
-/// R-013 on a note of a file that installing a package changes too, made,
-/// removed or renamed: told once for each session and kind, never undone.
+/// R-013 on a note of a file that installing a package or a browser changes
+/// too, made, removed or renamed: told once for each session and kind, never undone.
 fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     let (Some(dir), Some(name)) = (&note.dir, &note.name) else { return };
     let at = {
@@ -5972,7 +5978,9 @@ fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     };
     let Some(at) = at else { return };
     let path = format!("{}/{}", at.trim_end_matches('/'), String::from_utf8_lossy(name));
-    let told = decide::packaged_note(&mut lock(&n.packaged), &path, || j.procs.writer(note.pid as u32));
+    let pid = note.pid as u32;
+    let stands = j.procs.standing(pid);
+    let told = decide::packaged_note(&mut lock(&n.packaged), note.mask, &path, || j.procs.writer(pid), stands, |tag| is_its_own(j.projects, Some(&*n), tag, &path));
     if let Some((decision, tag)) = told {
         told_removal(n, j, note, tag, path, decision);
     }
@@ -6022,13 +6030,15 @@ fn renamed_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
 }
 
 /// A removal, or another change known once it is made, told: its line in the
-/// journal, its record in the decision log, and its block for `guard log` and the notifier where the process that made
-/// it can still be read, which a short-lived one, `rm`, usually cannot be.
+/// journal, its record in the decision log, and its block for `guard log` and
+/// the notifier. Where the process that made it has ended, as `rm` has, they are
+/// under the session's first process ([`feed::maker`]).
 fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: AgentTag, path: String, decision: policy::Decision) {
+    use crate::procfs::Reader;
     let pid = note.pid as u32;
+    let (pid, exe, users) = feed::maker(j.procs, &opener::ProcFs, pid, Proc.alive(pid).map(|a| a.start), tag.root_token);
     *j.seq += 1;
     let (tok, _) = j.procs.tag(pid);
-    let facts = opener::Facts::read(&opener::ProcFs, pid, pid, true);
     let event = match note.mask {
         m if m & notes::FAN_DELETE != 0 => EventKind::AuthUnlink,
         m if m & notes::FAN_CREATE != 0 => EventKind::AuthCreate,
@@ -6039,7 +6049,7 @@ fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: Age
         pid,
         token: tok,
         parent: j.procs.parent_token(pid),
-        exe: facts.exe.clone(),
+        exe: exe.clone(),
         target: Target::File { path: path.clone(), alias_of: None },
         tag: Some(tag.clone()),
         decision,
@@ -6048,13 +6058,11 @@ fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: Age
     let mut r = decide::record(j.run, *j.seq, j.mode, asked);
     r.tripwire = crate::tripwire::worker::charge(
         j.procs,
-        &crate::tripwire::Charge { tag: &tag, rule: decision.rule.unwrap_or(policy::traces::RULE), program: &facts.exe, target: path.as_bytes(), pid, refused: false, place: None, canary: false, own_block: true, dyld_env: false, root_actor: false, root_live: false, root_cli: false },
+        &crate::tripwire::Charge { tag: &tag, rule: decision.rule.unwrap_or(policy::traces::RULE), program: &exe, target: path.as_bytes(), pid, refused: false, place: None, canary: false, own_block: true, dyld_env: false, root_actor: false, root_live: false, root_cli: false },
     );
-    let (full, plain) = crate::traces::removal_lines(&decision, note.mask, pid, &facts.exe, &path, &tag);
+    let (full, plain) = crate::traces::removal_lines(&decision, note.mask, pid, &exe, &path, &tag);
     j.log.session_line(full, plain);
-    if let (Some(users), true) = (facts.users, facts.uid.is_some())
-        && let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false)
-    {
+    if let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false) {
         lock(&n.shared.feed).offer(b);
     }
     j.log.record(r);
@@ -6460,6 +6468,20 @@ fn cwd_of(root: u32) -> Option<String> {
 fn own_for(projects: &mut Projects, procs: &mut Procs<Proc>, folders: &crate::folders::Folders, all_read: bool, tag: &AgentTag) -> policy::persist::Own {
     let _ = project_for(projects, procs, tag);
     folders.own(projects.own(&tag.session), all_read)
+}
+
+/// [`decide::is_ground`], by the folders the notes have told of.
+fn is_ground(projects: &Projects, notes: Option<&Notes>, tag: &AgentTag, path: &str) -> bool {
+    let known = |own: policy::persist::Own| match notes {
+        Some(n) => n.folders.own(own, n.all_read()),
+        None => policy::persist::Own { top: None, ..own },
+    };
+    decide::is_ground(projects, known, tag, path)
+}
+
+/// [`is_ground`], or an application in `/opt` whose folder the session made.
+fn is_its_own(projects: &Projects, notes: Option<&Notes>, tag: &AgentTag, path: &str) -> bool {
+    is_ground(projects, notes, tag, path) || notes.zip(decide::opt_folder(path)).is_some_and(|(n, app)| n.folders.made_by(tag, app))
 }
 
 /// Note the top folder of the repository an agent's session starts in, by

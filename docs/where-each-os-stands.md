@@ -77,6 +77,6 @@ These come from `scripts/attack-count.py`. [ATT&CK coverage](attack-coverage.md)
 
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
-| Every row, once | 22 | 43 | 252 | 39 | 0 | 173 |
+| Every row, once | 22 | 47 | 248 | 39 | 0 | 173 |
 
-Only 77 of the 300 techniques with something built on macOS, and 65 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.
+Only 77 of the 300 techniques with something built on macOS, and 69 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.

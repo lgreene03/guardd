@@ -211,6 +211,11 @@ fn reading_in(kinds: &[(&str, Reading)], what: &str) -> Reading {
 }
 
 impl Planted {
+    /// Whether this is the settings of a security tool or a firewall.
+    pub fn watches(&self) -> bool {
+        self.what == SECURITY_TOOL || self.what == FIREWALL
+    }
+
     /// What a read of this file does.
     pub fn reading(&self) -> Reading {
         reading_of(self.what)
@@ -275,7 +280,12 @@ file_kinds! {
     FIREWALL = "firewall settings", Runs;
     MAIL_TRANSPORT = "mail transport settings", Runs;
     WEB_CODE = "web server's code", Runs;
+    BACKUP_SETTINGS = "backup or snapshot settings", Runs;
 }
+
+/// Postfix's tables of where mail goes and what is done to it, by their usual
+/// names in `/etc/postfix`.
+const POSTFIX_TABLES: [&str; 10] = ["transport", "access", "virtual", "canonical", "relocated", "generic", "header_checks", "body_checks", "milter_header_checks", "mime_header_checks"];
 
 /// The files depmod makes beside the modules of one kernel (depmod(8)),
 /// named exactly, so that a kernel module whose name begins `modules.` is
@@ -1127,6 +1137,11 @@ fn linux_system_planted(all: &[&str]) -> Option<Planted> {
             Some(late_session(global(FIREWALL)))
         }
         ["etc", "aliases"] | ["etc", "postfix", "main.cf" | "master.cf"] | ["etc", "exim4", "conf.d", _, ..] => Some(late_session(global(MAIL_TRANSPORT))),
+        // Each of Postfix's tables, and what `postmap` makes of it beside it,
+        // which is the one Postfix reads.
+        ["etc", "postfix", name] if POSTFIX_TABLES.contains(&["db", "lmdb", "cdb", "dir", "pag"].iter().find_map(|end| name.strip_suffix(end)?.strip_suffix('.')).unwrap_or(name)) => {
+            Some(late_session(global(MAIL_TRANSPORT)))
+        }
         ["etc", "exim4", name] if name.starts_with("exim4.conf") => Some(late_session(global(MAIL_TRANSPORT))),
         // A web server's code: a file with a code extension below the folders
         // the common servers serve from. A webroot inside a project is
@@ -1309,11 +1324,12 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
     let manifests = |m: &str| LINUX_GECKO.contains(&m);
     let file = |what| Some((true, what));
     let folder = Some((false, MESSAGING_HOST_FOLDER));
-    // A Chromium profile's own settings are no place here, unlike on macOS:
-    // the browser saves them by a rename, which a session's browser would
-    // have held. An extension's code changes only as the browser installs or
-    // updates it, and a session's browser is refused such a profile's stores
-    // already (R-005).
+    let gecko = crate::browsers::LINUX_GECKO_PROFILES.iter().find_map(|p| inner.strip_prefix(*p));
+    // A profile's own settings are no place here, unlike on macOS: the browser
+    // saves them by a rename, which a session's browser would have held, so a
+    // change of them by another program is told (`packaged`). An extension's
+    // code changes only as the browser installs or updates it, and a session's
+    // browser is refused such a profile's stores already (R-005).
     match crate::browsers::linux_extension(rest) {
         Some(true) => return file(BROWSER_EXTENSION),
         Some(false) => return Some((false, BROWSER_FOLDER)),
@@ -1325,8 +1341,12 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
         [c, _, "nativemessaginghosts", _, ..] | [c, _, _, "nativemessaginghosts", _, ..] if cfg(c) => file(MESSAGING_HOST),
         [b, "nativemessaginghosts", _, ..] if sandboxed && LINUX_CHROMIUM.contains(b) => file(MESSAGING_HOST),
         [m, f, _, ..] if manifests(m) && MOZILLA_MANIFESTS.contains(f) => file(MESSAGING_HOST),
-        [".mozilla", "firefox" | "thunderbird", _, f] | [".thunderbird" | ".librewolf" | ".waterfox", _, f] if PROFILE_CHOICES.contains(f) => file(HANDLER_CHOICES),
-        [".mozilla", "firefox" | "thunderbird", f] | [".thunderbird" | ".librewolf" | ".waterfox", f] if PROFILE_DATABASE.contains(f) => file(HANDLER_CHOICES),
+        [".mozilla", "thunderbird", _, f] | [".thunderbird", _, f] if PROFILE_CHOICES.contains(f) => file(HANDLER_CHOICES),
+        [".mozilla", "thunderbird", f] | [".thunderbird", f] if PROFILE_DATABASE.contains(f) => file(HANDLER_CHOICES),
+        _ if gecko.is_some_and(|below| matches!(below, [_, f] if PROFILE_CHOICES.contains(f)) || matches!(below, [f] if PROFILE_DATABASE.contains(f))) => file(HANDLER_CHOICES),
+        // The options the launchers of Arch Linux's packages start Chromium,
+        // its kin and Electron with, which can name an extension to load.
+        [c, f] if cfg(c) && f.ends_with("-flags.conf") => file(TOOL),
         // Chromium's NSS shared database, each of its files: its module
         // database names libraries the browser loads, the rest its trust
         // (Chromium's `docs/linux/cert_management.md`, `~/.pki/nssdb`, and
@@ -1353,8 +1373,9 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
         [b] | [b, "nativemessaginghosts", ..] if sandboxed && LINUX_CHROMIUM.contains(b) => folder,
         [m] if manifests(m) => folder,
         [m, f, ..] if manifests(m) && MOZILLA_MANIFESTS.contains(f) => folder,
-        [".mozilla", "firefox" | "thunderbird"] | [".mozilla", "firefox" | "thunderbird", _] => folder,
-        [".thunderbird"] | [".thunderbird" | ".librewolf" | ".waterfox", _] => folder,
+        [".mozilla", "thunderbird"] | [".mozilla", "thunderbird", _] | [".thunderbird"] | [".thunderbird", _] => folder,
+        _ if gecko.is_some_and(|below| below.len() < 2) => folder,
+        [c, "mozilla"] if cfg(c) => folder,
         _ => None,
     }
 }
@@ -5083,6 +5104,8 @@ mod tests {
             "/usr/share/google-chrome/extensions/abcdefghijklmnopabcdefghijklmnop.json",
             "/etc/opt/chrome/native-messaging-hosts/com.example.host.json",
             "/etc/chromium/native-messaging-hosts/com.example.host.json",
+            "/etc/firefox/policies/policies.json",
+            "/usr/share/chromium/extensions/abcdefghijklmnopabcdefghijklmnop.json",
         ] {
             refused_to_every_session(linux, path);
             assert!(planted_on(Platform::MacOs, path).is_none(), "{path} is no place on the Mac");
@@ -5100,7 +5123,7 @@ mod tests {
             "/opt/google/chrome/chrome",
             "/opt/google/chrome/extensions/sub/x.json",
             "/usr/share/google-chrome/default-app-block",
-            "/etc/firefox/policies/policies.json",
+            "/etc/firefox/defaults/pref/x.js",
         ] {
             assert!(planted_on(linux, path).is_none(), "{path}");
         }
@@ -6283,6 +6306,25 @@ mod tests {
         "/home/dev/project/www/index.php",
         "/usr/local/etc/sudoers",
     ];
+
+    /// What a Linux mail server runs or hands mail to is refused to a session
+    /// that is root and left to the developer: Postfix's settings, each of its
+    /// tables and what `postmap` makes of one, Exim's and the aliases.
+    #[test]
+    fn a_mail_servers_settings_and_tables_are_refused_to_a_session() {
+        let tables = POSTFIX_TABLES.iter().flat_map(|t| ["", ".db", ".lmdb", ".cdb", ".dir", ".pag"].map(|end| format!("/etc/postfix/{t}{end}")));
+        for path in ["/etc/postfix/main.cf", "/etc/postfix/master.cf", "/etc/aliases", "/etc/exim4/conf.d/router/01_x", "/etc/exim4/exim4.conf.template"].map(String::from).into_iter().chain(tables) {
+            assert_eq!(planted_on(Platform::Linux, &path).map(|p| p.what), Some(MAIL_TRANSPORT), "{path}");
+            for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript] {
+                let tag = AgentTag { kind, session: "7.1".into(), root_token: model::ProcessToken::for_test(7, 1), outer: None };
+                let would = |who| decide_on(Platform::Linux, &path, who, &Code::UNKNOWN, Some("/work/app")).would;
+                assert_eq!((would(Some(&tag)), would(None)), (Verdict::Deny, Verdict::Allow), "{path} {kind:?}");
+            }
+        }
+        for path in ["/etc/postfix/transport.bak", "/etc/postfix/transportdb", "/etc/postfix/db", "/etc/postfix/main.cf.db", "/etc/postfix/transport/db"] {
+            assert_eq!(planted_on(Platform::Linux, path), None, "{path}");
+        }
+    }
 
     #[test]
     fn the_administrators_settings_are_places_of_their_kinds() {
