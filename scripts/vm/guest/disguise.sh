@@ -62,8 +62,6 @@ file() {
 	# identifier, and a program of the session's own signed the same way.
 	resigned) echo "$base/bin/refresher" ;;
 	built) echo "$base/bin/built" ;;
-	# Signed, and a byte of it changed afterwards.
-	altered) echo "$base/bin/altered" ;;
 	letters) echo "$base/bin/${es_letter}url-tool" ;;
 	folder) echo "$base/bin/a${rlo}b/tool" ;;
 	bundle) echo "$base/bin/invoice.pdf.app/Contents/MacOS/run" ;;
@@ -91,9 +89,9 @@ act() {
 }
 # word FILE AT: the number of four bytes, the highest first, at AT.
 word() { od -An -t u1 -j "$2" -N 4 "$1" | awk 'NR == 1 { print (($1 * 256 + $2) * 256 + $3) * 256 + $4 }'; }
-# stamp FILE TEXT: writes TEXT, of four letters, into the empty space after the
-# load commands of each program FILE holds.
-stamp() {
+# mark FILE: writes the marker UPX leaves into the empty space after the load
+# commands of each program FILE holds, and signs it again.
+mark() {
 	starts=0
 	if [ "$(word "$1" 0)" = 3405691582 ]; then
 		starts=
@@ -103,10 +101,9 @@ stamp() {
 			k=$((k + 1))
 		done
 	fi
-	for s in $starts; do printf '%s' "$2" | dd of="$1" bs=1 seek=$((s + 3000)) conv=notrunc 2> /dev/null || return 1; done
+	for s in $starts; do printf 'UPX!' | dd of="$1" bs=1 seek=$((s + 3000)) conv=notrunc 2> /dev/null || return 1; done
+	codesign -f -s - "$1" 2> /dev/null
 }
-# mark FILE: FILE with the marker UPX leaves, signed again.
-mark() { stamp "$1" 'UPX!' && codesign -f -s - "$1" 2> /dev/null; }
 any() { log_since "$1" | grep -F -c '"rule":"R-045"' || true; }
 # told MARK TELL PATH: how many records of R-045 name the tell and the path, let
 # through and a session's.
@@ -134,7 +131,7 @@ told_once() {
 }
 
 unmake() {
-	for c in $MADE $RUN $PLAIN altered; do rm -f "$(file "${c%%:*}")"; done
+	for c in $MADE $RUN $PLAIN; do rm -f "$(file "${c%%:*}")"; done
 	[ -d "$base" ] || return 0
 	n=1
 	while [ "$n" -le "$many" ]; do
@@ -154,10 +151,9 @@ setup)
 	: > "$res"
 	cp /bin/sh "$agent"
 	mkdir -p "$base/bin/a${rlo}b" "$base/bin/invoice.pdf.app/Contents/MacOS" || exit 1
-	for c in document system-name hidden-run space-run plain letters folder bundle claims any-case packed built altered; do cp /usr/bin/true "$(file "$c")"; done
+	for c in document system-name hidden-run space-run plain letters folder bundle claims any-case packed built; do cp /usr/bin/true "$(file "$c")"; done
 	for c in copy own-name resigned; do cp /usr/bin/uname "$(file "$c")"; done
-	for c in resigned built altered; do codesign -f -s - "$(file "$c")" 2> /dev/null || exit 1; done
-	stamp "$(file altered)" none || exit 1
+	for c in resigned built; do codesign -f -s - "$(file "$c")" 2> /dev/null || exit 1; done
 	codesign -f -s - --identifier com.apple.curl "$(file claims)" 2> /dev/null || exit 1
 	mark "$(file packed)" || exit 1
 	echo true > "$(file script)"
@@ -174,15 +170,6 @@ cases)
 		sleep 1
 		[ "$(exit_of "$out")" = 0 ] && [ "$(any "$m")" = 0 ] && pass "$c: not told" || fail "$c: exit $(exit_of "$out"), $(any "$m") record(s) of R-045's"
 	done
-	# The kernel ends such a program on Apple silicon, and where it runs it is told.
-	m="$(log_mark)"
-	out="$(in_session "$(act altered)")"
-	sleep 1
-	if [ "$(exit_of "$out")" = 137 ] || [ "$(told "$m" invalid_signature)" = 1 ]; then
-		pass "altered: a program changed after it was signed is ended by macOS, or told (exit $(exit_of "$out"), $(told "$m" invalid_signature) told)"
-	else
-		fail "altered: a program changed after it was signed ran and was not told (exit $(exit_of "$out"))"
-	fi
 	m="$(log_mark)"
 	in_session "$(act copy); $(act copy); $(act copy)" > /dev/null
 	sleep 1

@@ -27,12 +27,11 @@ for c in $made $ran; do
 	class=$(sed -n "s/^            Tell::\([A-Za-z]*\) => \"${c##*:}\",\$/\1/p" "$policy/disguise.rs")
 	[ -n "$class" ] && grep -q "^	${c%%:*}) echo " "$guest" && pass "${c%%:*} wants ${c##*:}, a tell of the product's, and names a file" || fail "${c%%:*}: no tell ${c##*:}, or no file"
 done
-# Every tell macOS has is wanted by a case. A signature that is not valid has a
-# case of its own, since macOS may end the program before it is told of.
+# Every tell macOS has is wanted by a case.
 missing=""
 for class in $(sed '/^#\[cfg(test)\]/,$d' "$policy/disguise/mac.rs" | grep -o 'Tell::[A-Za-z]*' | sort -u) Tell::BidiControl Tell::InvisibleCharacter Tell::TrailingSpace Tell::Packed; do
 	tell=$(sed -n "s/^            $class => \"\([a-z_]*\)\",\$/\1/p" "$policy/disguise.rs")
-	case " $made $ran $(sed -n 's/.*told "$m" \(invalid_signature\).*/:\1/p' "$guest" | head -n 1) " in *":$tell "*) ;; *) missing="$missing $class" ;; esac
+	case " $made $ran " in *":$tell "*) ;; *) missing="$missing $class" ;; esac
 done
 [ -z "$missing" ] && pass "every tell macOS has is run" || fail "no case for:$missing"
 
@@ -63,11 +62,11 @@ print(all(b[a:a + 4] == b"\xcf\xfa\xed\xfe" and b"UPX!" in b[a:a + 4096] for a i
 	sed -e '/^case "/,$d' -e "s|^guest=.*|guest=$T/guest|" "$T/guest/disguise.sh" > "$T/guest/lib.sh"
 	# shellcheck disable=SC1091 # made above.
 	. "$T/guest/lib.sh"
-	for c in $MADE $RUN $PLAIN altered; do
+	for c in $MADE $RUN $PLAIN; do
 		sh -c "$(act "${c%%:*}")" > /dev/null 2>&1
 		rc=$?
 		# A Mac outside the VMs may kill a copy of a system program as it starts.
-		case ${c%%:*}:$rc in copy:137 | own-name:137 | claims:137 | packed:137 | altered:137) rc=0 ;; esac
+		case ${c%%:*}:$rc in copy:137 | own-name:137 | claims:137 | packed:137) rc=0 ;; esac
 		[ "$rc" = 0 ] && [ -e "$(file "${c%%:*}")" ] || echo "${c%%:*}"
 	done
 ) > "$T/undone"

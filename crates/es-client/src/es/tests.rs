@@ -4541,7 +4541,7 @@ fn each_decision_is_called_where_it_is_made() {
             ],
         ),
         (es, "fn passed_over(", &["=> policy::outside::service(c.service_name().as_encoded_bytes(), |n| helpers.holds(n)).is_none(),", "=> policy::input::device(o.user_client_class().as_encoded_bytes()).is_none(),"]),
-        (es, "fn on_exec(", &["signature: signature.tell() }, &target.executable())"]),
+        (es, "fn on_exec(", &["signature: signature.tell(&path) }, &target.executable())"]),
         (es, "fn start_tell(ctx", &["let version = crate::disguise::Version::of(file.stat());"]),
         (es, "pub fn run(", &["root_helpers: crate::root_helpers::start(policy::outside::HELPERS.into(), crate::root_helpers::EVERY),"]),
         (es, "fn on_reached(", &["what.expected_of(&info.path, info.signing_id.as_deref(), actor.is_platform_binary())", ".first(&agent, what, &info.path)", "    tell_service(ctx, msg, event, agent, (info, parent_token), (name, domain), what.told(), entry);"]),

@@ -3465,15 +3465,13 @@ fn on_exec(
         Some(tag) if ctx.layers.disguise.is_some() => {
             let given = script.is_none().then(|| given_script(exec, &path)).flatten();
             let script = script.or(given.as_deref());
-            let flags = target.codesigning_flags();
             let signature = policy::disguise::mac::Signature {
                 id: e.signing_id.unwrap_or_default(),
                 team: &target.team_id().to_string_lossy(),
                 platform,
-                adhoc: flags & sockets::CS_ADHOC != 0,
-                broken: flags & sockets::CS_SIGNED != 0 && flags & sockets::CS_VALID == 0,
+                adhoc: target.codesigning_flags() & sockets::CS_ADHOC != 0,
             };
-            odd_run(ctx, tag, &crate::disguise::Ran { token, path: &path, script, signed: e.signing_id.filter(|_| platform), signature: signature.tell() }, &target.executable())
+            odd_run(ctx, tag, &crate::disguise::Ran { token, path: &path, script, signed: e.signing_id.filter(|_| platform), signature: signature.tell(&path) }, &target.executable())
         }
         _ => None,
     };

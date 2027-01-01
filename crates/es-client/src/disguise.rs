@@ -423,9 +423,8 @@ mod tests {
         assert_eq!(es.matches("odd_name(ctx, ").count(), 2);
         assert_eq!(es.matches("            odd_decoy(ctx, &rec, t, ").count(), 2, "a decoy given such a name leaves the record any file would");
         assert!(!es.contains("decoy.is_some() { None } else { odd_name") && !es.contains("decoy.is_none() && matches!(event, EventKind::AuthCreate"));
-        assert!(es.contains("signed: e.signing_id.filter(|_| platform), signature: signature.tell() }"), "an identifier Apple does not vouch for says nothing of a copy");
-        assert!(es.contains("adhoc: flags & sockets::CS_ADHOC != 0,"));
-        assert!(es.contains("broken: flags & sockets::CS_SIGNED != 0 && flags & sockets::CS_VALID == 0,"));
+        assert!(es.contains("signed: e.signing_id.filter(|_| platform), signature: signature.tell(&path) }"), "an identifier Apple does not vouch for says nothing of a copy");
+        assert!(es.contains("adhoc: target.codesigning_flags() & sockets::CS_ADHOC != 0,"));
         assert_eq!(es.matches("odd_run(ctx, ").count(), 1);
         for part in [
             "crate::disguise::judge(tag, ran, || start_tell(ctx, state, ran.path, file))?",

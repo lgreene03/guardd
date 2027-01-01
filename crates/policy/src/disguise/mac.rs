@@ -230,6 +230,13 @@ fn system_name(name: &str) -> bool {
 /// Apple's own teams, which sign the applications it gives through its store.
 const APPLE_TEAMS: [&str; 4] = ["59GAB85EFG", "74J34U3R6X", "F3LWYJ7GM7", "PTN9T2S29T"];
 
+/// Whether `path` is where Apple's `container` is installed, by its own package
+/// or by Homebrew, which builds it. It is given outside the store, so its
+/// signature is another's or no one's.
+fn containers_place(path: &str) -> bool {
+    matches!(path, "/usr/local/bin/container" | "/usr/local/bin/container-apiserver") || ["/usr/local/libexec/container/", "/opt/homebrew/Cellar/container/"].iter().any(|at| path.starts_with(at))
+}
+
 /// A program's signature, as the kernel gives it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Signature<'a> {
@@ -240,20 +247,17 @@ pub struct Signature<'a> {
     pub platform: bool,
     /// It names no signer, which Apple's always does.
     pub adhoc: bool,
-    /// The program has a signature and the kernel does not count it valid.
-    pub broken: bool,
 }
 
 impl Signature<'_> {
-    /// What the signature is told for. An ordinary ad hoc one is told for
-    /// nothing, and a copy of Apple's own that the platform does not vouch for
-    /// names no team.
-    pub fn tell(&self) -> Option<Tell> {
+    /// What the signature of the program at `path` is told for. An ordinary ad
+    /// hoc one is told for nothing. One with a certificate that names no team
+    /// is not told, since a copy of Apple's own that the platform does not
+    /// vouch for names none either.
+    pub fn tell(&self, path: &str) -> Option<Tell> {
         let another = self.adhoc || !(self.team.is_empty() || APPLE_TEAMS.contains(&self.team));
-        if !self.platform && another && self.id.starts_with("com.apple.") {
-            return Some(Tell::ClaimsApple);
-        }
-        self.broken.then_some(Tell::InvalidSignature)
+        let container = self.id.starts_with("com.apple.container.") && containers_place(path);
+        (!self.platform && another && self.id.starts_with("com.apple.") && !container).then_some(Tell::ClaimsApple)
     }
 }
 
@@ -414,18 +418,15 @@ mod tests {
     }
 
     /// T1036.001: a signature, ad hoc or another maker's, that names one of
-    /// Apple's programs, and one that is not valid.
+    /// Apple's programs.
     #[test]
-    fn a_signature_that_claims_to_be_apples_or_is_not_valid_is_told() {
+    fn a_signature_that_claims_to_be_apples_is_told() {
         let sound = Signature::default();
         let adhoc = |id| Signature { id, adhoc: true, ..sound };
         let team = |id, team| Signature { id, team, ..sound };
         for (s, want) in [
             (adhoc("com.apple.curl"), Some(Tell::ClaimsApple)),
             (team("com.apple.curl", "ABCDE12345"), Some(Tell::ClaimsApple)),
-            (Signature { broken: true, ..adhoc("com.apple.curl") }, Some(Tell::ClaimsApple)),
-            (Signature { broken: true, ..team("com.example.tool", "ABCDE12345") }, Some(Tell::InvalidSignature)),
-            (Signature { broken: true, ..adhoc("tool") }, Some(Tell::InvalidSignature)),
             // What is built here, by hand or by a linker, and what is no one's.
             (adhoc("tool-5555494467b2"), None),
             (adhoc("com.applesauce"), None),
@@ -437,10 +438,21 @@ mod tests {
             (Signature { platform: true, ..adhoc("com.apple.curl") }, None),
             (team("com.apple.ssh", ""), None),
         ] {
-            assert_eq!(s.tell(), want, "{s:?}");
+            assert_eq!(s.tell("/Users/dev/tool"), want, "{s:?}");
+        }
+        for (path, by_homebrew) in [
+            ("/usr/local/bin/container", false),
+            ("/usr/local/bin/container-apiserver", false),
+            ("/usr/local/libexec/container/plugins/container-runtime-linux/bin/container-runtime-linux", false),
+            ("/opt/homebrew/Cellar/container/1.0.0/bin/container", true),
+        ] {
+            let s = |id| if by_homebrew { adhoc(id) } else { team(id, "ABCDE12345") };
+            assert_eq!(s("com.apple.container.cli").tell(path), None, "{path}");
+            assert_eq!(s("com.apple.curl").tell(path), Some(Tell::ClaimsApple), "{path}");
+            assert_eq!(s("com.apple.container.cli").tell("/Users/dev/container"), Some(Tell::ClaimsApple));
         }
         assert_eq!(exec_tell(b"/Users/dev/curl", None, Some(Tell::ClaimsApple)), Some(Tell::ClaimsApple));
-        assert_eq!(exec_tell(b"/Users/dev/a.pdf", None, Some(Tell::InvalidSignature)), Some(Tell::DocumentName), "the first of two");
+        assert_eq!(exec_tell(b"/Users/dev/a.pdf", None, Some(Tell::ClaimsApple)), Some(Tell::DocumentName), "the first of two");
     }
 
     /// A 64-bit program with the load commands `cmds`, each its kind and what
