@@ -46,7 +46,7 @@ The system each rule was shown on in a virtual machine, or `none`, is in [attack
 
 ## Built, and shown on the host alone
 
-- **macOS:** changes to installed applications, to shared libraries and to what the Dock holds (R-013); a package a session has installed (R-018); a system program’s copy signed again under another name, and a signature that is not valid (R-045); a library set to be loaded into a program (R-103); packet devices (R-102); how much a session sends (R-023); one saved password asked for with `security` (R-020); another application’s helper that runs as root, and a container engine’s socket (R-018); the analyser’s detectors, alerts and request to pause a session; mail and text messages (R-100); Time Machine’s tool and snapshots (R-006).
+- **macOS:** the move of a folder that holds an application kept outside `/Applications` and `~/Applications` (R-013); the refusal of a package a script has installed (R-018); another maker’s signature that claims to be Apple’s (R-045); packet devices (R-102); how much a session sends (R-023); one saved password asked for with `security` (R-020); another application’s helper that runs as root, and a container engine’s socket (R-018); the analyser’s detectors, alerts and request to pause a session; mail and text messages (R-100); Time Machine’s tool and snapshots (R-006).
 - **Linux:** an agent started in a home folder (R-014); most of the administrator’s settings among R-013’s places; the machine’s own secrets at their real paths (R-101); the analyser’s request to pause a session.
 
 ## ATT&CK counts
@@ -71,7 +71,7 @@ These come from `scripts/attack-count.py`. [ATT&CK coverage](attack-coverage.md)
 
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
-| Every row, once | 37 | 35 | 228 | 57 | 0 | 172 |
+| Every row, once | 37 | 32 | 231 | 57 | 0 | 172 |
 
 **Linux**
 
@@ -79,4 +79,4 @@ These come from `scripts/attack-count.py`. [ATT&CK coverage](attack-coverage.md)
 |---|---|---|---|---|---|---|
 | Every row, once | 22 | 34 | 261 | 39 | 0 | 173 |
 
-Only 72 of the 300 techniques with something built on macOS, and 56 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.
+Only 69 of the 300 techniques with something built on macOS, and 56 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.
