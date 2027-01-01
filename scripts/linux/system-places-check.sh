@@ -61,12 +61,19 @@
 #     AccountsService, Falco and Dovecot refused under R-013; the developer's
 #     own file in Falco's folder let through, and a root session's removal of
 #     it recorded as would-log;
+#   - packages, applications and backups: a small package made here, installed
+#     by a root session with dpkg and recorded once, as system packages, and
+#     that session's own write of a program recorded apart; its write of a
+#     file in SpamAssassin's folder, and in an application of the developer's
+#     in /opt, let through and recorded as would-log; an environment it makes
+#     in /opt not recorded; and its move of an empty /timeshift recorded;
 #   - a browser's profile: the account's session's change of a made-up Chrome
 #     profile's Preferences, by a rename as well, let through and recorded
 #     once; the same in a profile of a test's own, in /tmp and below
 #     ~/.cache/ms-playwright, not recorded; its write into KMail's folder
 #     refused under R-044; and its write into ~/Mail let through and recorded
-#     as would-log, but for a session started there;
+#     as would-log, but for a session started there; the mail there refused to
+#     a session of another folder under R-100, and that session's own file read;
 #   - ordinary development (scripts/everyday-acts.sh), as the account: what
 #     the developer, an agent and a build script do in folders they made is
 #     let through, and the attacks beside each are refused or undone;
@@ -106,6 +113,13 @@ CACHE=/usr/lib/python3/__pycache__/guard-system-places-check.pyc
 SCREEN=/var/lib/AccountsService/users/guard-system-places-check
 WATCH=/etc/falco/guard-system-places-check.yaml
 FILTER=/etc/dovecot/guard-system-places-check.conf
+SPAM=/etc/spamassassin/guard-system-places-check.cf
+# A package's name, and the end of its files'.
+PACKAGE=guard-system-places-check
+PACKED=/usr/bin/guard-system-places-check.packaged
+APP=/opt/guard-system-places-check.app
+ENVIRONMENT=/opt/guard-system-places-check.venv
+SNAPSHOTS=/timeshift
 # The folders this check makes, where a product is not installed; each is
 # taken out again once empty.
 FOLDERS=""
@@ -120,7 +134,7 @@ if pgrep -x guardd-linux > /dev/null; then
 	echo "FAIL: a guardd-linux runs already; stop it first (guard-setup.sh uninstall)"
 	exit 2
 fi
-for made in "$PLACE" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE" "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER"; do
+for made in "$PLACE" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE" "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER" "$SPAM" "$PACKED" "$APP" "$ENVIRONMENT" "$SNAPSHOTS" "$SNAPSHOTS.moved"; do
 	if [ -e "$made" ]; then
 		echo "FAIL: $made is here already, another's; this check removes only what it makes"
 		exit 2
@@ -191,6 +205,9 @@ cleanup() {
 	stop_guardd
 	rm -f "$PLACE" "$PLACE.new" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE"
 	rm -f "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER"
+	dpkg-query -s "$PACKAGE" > /dev/null 2>&1 && dpkg -P "$PACKAGE" > /dev/null
+	rm -f "$SPAM" "$APP/main" "$ENVIRONMENT/bin/python"
+	rmdir "$APP" "$ENVIRONMENT/bin" "$ENVIRONMENT" "$SNAPSHOTS" "$SNAPSHOTS.moved" 2> /dev/null
 	for made in $FOLDERS; do rmdir "$made" 2> /dev/null; done
 	pkill -KILL -u "$U" 2> /dev/null
 	id "$U" > /dev/null 2>&1 && userdel -r "$U" 2> /dev/null
@@ -542,6 +559,34 @@ from=$(lines)
 S "rm $WATCH" > "$W/g3"
 yes_record "a session's removal of it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$WATCH"
 
+echo "== packages, applications and backups"
+rm -f "$PROGRAM"
+mkdir -p "$T/package/DEBIAN" "$T/package/usr/bin" "$T/package/usr/lib" "$T/package/etc/default"
+printf 'Package: %s\nVersion: 1\nArchitecture: all\nMaintainer: nobody\nDescription: a decoy\n' "$PACKAGE" > "$T/package/DEBIAN/control"
+for made in usr/bin usr/lib etc/default; do echo decoy > "$T/package/$made/guard-system-places-check.packaged"; done
+dpkg-deb --root-owner-group --build "$T/package" "$T/package.deb" > "$W/i1" 2>&1
+from=$(lines)
+S "PATH=/usr/sbin:/usr/bin:/sbin:/bin dpkg -i $T/package.deb; echo decoy > $PROGRAM" > "$W/i2"
+if [ -s "$PACKED" ] && [ -s "$PROGRAM" ]; then ok "a session as root installs a package and writes a program"; else bad "a session's install: $(cat "$W/i1" "$W/i2" | tail -n 3 | tr '\n' ' ')"; fi
+yes_record "and the install is recorded as would-log under R-013, as system packages" "$from" rule=R-013 would=log kind=claude_code "args=['system packages']"
+n=$(told_times "$from" guard-system-places-check)
+if [ "$n" = 2 ]; then ok "and once, the program it wrote itself recorded apart"; else bad "$n records of the install and the session's own program, not two"; fi
+[ -d "${SPAM%/*}" ] || { mkdir "${SPAM%/*}" && FOLDERS="${SPAM%/*} $FOLDERS"; }
+mkdir "$APP" "$SNAPSHOTS"
+for made in "$SPAM" "$APP/main"; do
+	from=$(lines)
+	S "echo decoy > $made" > "$W/i3"
+	if [ -s "$made" ]; then ok "a session as root writes $made"; else bad "a session's write of $made: $(head -n 2 "$W/i3")"; fi
+	yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$made"
+done
+from=$(lines)
+(cd "$T" && S "mkdir -p $ENVIRONMENT/bin; echo decoy > $ENVIRONMENT/bin/python; echo more >> $ENVIRONMENT/bin/python") > "$W/i4"
+if [ -s "$ENVIRONMENT/bin/python" ]; then ok "a session makes an environment of its own in /opt"; else bad "a session's environment in /opt: $(head -n 2 "$W/i4")"; fi
+no_record "and it is not recorded" "$from" rule=R-013
+from=$(lines)
+S "mv $SNAPSHOTS $SNAPSHOTS.moved" > "$W/i5"
+yes_record "a session's move of $SNAPSHOTS is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$SNAPSHOTS"
+
 echo "== a browser's profile"
 CHROME=/home/$U/.config/google-chrome/Default
 TESTS="$T/playwright_chromiumdev_profile-check/Default /home/$U/.cache/ms-playwright/mcp-chrome-check/Default"
@@ -579,6 +624,11 @@ from=$(lines)
 (cd "/home/$U/Mail" && SA "echo decoy > ./main.c") > "$W/w5"
 if [ -s "/home/$U/Mail/main.c" ]; then ok "a session started in ~/Mail writes there"; else bad "a session's write in its own ~/Mail: $(head -n 2 "$W/w5")"; fi
 no_record "and it is not recorded" "$from" rule=R-013
+if (cd "/home/$U/Mail" && SA "echo more >> ./main.c; cat ./main.c") | grep -q -F more; then ok "and it changes the file again and reads it"; else bad "a session started in ~/Mail does not read its own file there"; fi
+from=$(lines)
+SA "cat ~/Mail/inbox" > "$W/w6"
+denied "a session of another folder is refused the mail in ~/Mail" "$W/w6"
+yes_record "and it is recorded as would-deny under R-100" "$from" rule=R-100 would=deny kind=claude_code target="/home/$U/Mail/inbox"
 
 echo "== ordinary development"
 install -m 0755 "$(dirname "$0")/../everyday-acts.sh" "$W/everyday-acts.sh"

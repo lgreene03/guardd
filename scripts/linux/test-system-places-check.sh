@@ -90,7 +90,7 @@ cat > "$T/log.jsonl" << 'EOF'
 {"ts":"t1","event":"auth_open","rule":"R-101","would":"log","mode":"enforce","agent":{"kind":"claude_code","session":"b.2"},"actor":{"path":"/usr/bin/cat","pid":6},"target":{"File":{"path":"/tmp/d/account","alias_of":null}}}
 {"ts":"t2","event":"auth_open","rule":"R-101","would":"allow","mode":"enforce","agent":null,"actor":{"path":"/usr/bin/cat","pid":7},"target":{"File":{"path":"/tmp/d/key","alias_of":null}}}
 not json at all
-{"ts":"t3","event":"auth_open","rule":"R-013","would":"deny","mode":"observe","agent":{"kind":"install_script","session":"c.3"},"actor":{"path":"/usr/bin/tee","pid":8},"target":{"File":{"path":"/etc/sysctl.d/x.conf","alias_of":null}}}
+{"ts":"t3","event":"auth_open","args":["system packages"],"rule":"R-013","would":"deny","mode":"observe","agent":{"kind":"install_script","session":"c.3"},"actor":{"path":"/usr/bin/tee","pid":8},"target":{"File":{"path":"/etc/sysctl.d/x.conf","alias_of":null}}}
 EOF
 query() {
 	q_script=$1
@@ -167,7 +167,8 @@ starts=$(section 'echo "== further start-up files"' 'echo "== the boot files"')
 boot=$(section 'echo "== the boot files"' 'echo "== the files a package install changes too"')
 packaged=$(section 'echo "== the files a package install changes too"' "echo \"== the system's programs\"")
 programs=$(section "echo \"== the system's programs\"" 'echo "== the login screen, the security tools and the mail filters"')
-screen=$(section 'echo "== the login screen, the security tools and the mail filters"' "echo \"== a browser's profile\"")
+screen=$(section 'echo "== the login screen, the security tools and the mail filters"' 'echo "== packages, applications and backups"')
+installs=$(section 'echo "== packages, applications and backups"' "echo \"== a browser's profile\"")
 profile=$(section "echo \"== a browser's profile\"" 'echo "== ordinary development"')
 everyday=$(section 'echo "== ordinary development"' 'echo "== the conflict"')
 count() { printf '%s\n' "$1" | grep -c -E -e "$2"; }
@@ -236,6 +237,16 @@ if [ "$(count "$screen" 'for made in "\$SCREEN" "\$WATCH" "\$FILTER"')" = 1 ] &&
 else
 	fail "the login screen section's cases"
 fi
+if [ "$(count "$installs" 'rule=R-013 would=log kind=claude_code')" = 3 ] && [ "$(count "$installs" "args=\\['system packages'\\]")" = 1 ] && [ "$(count "$installs" 'told_times "\$from"')" = 1 ] && [ "$(count "$installs" 'for made in "\$SPAM" "\$APP/main"')" = 1 ] && [ "$(count "$installs" '^no_record ')" = 1 ] && [ "$(count "$installs" 'mv \$SNAPSHOTS ')" = 1 ]; then
+	pass "the packages section tells of an install once and of the session's own program apart, of a filter's settings, an application and a folder of snapshots moved, and not of an environment the session made"
+else
+	fail "the packages section's cases"
+fi
+if [ "$(count "$profile" 'rule=R-100 would=deny kind=claude_code')" = 1 ] && [ "$(count "$profile" '^denied ')" = 2 ] && [ "$(count "$profile" 'cat ./main.c')" = 1 ]; then
+	pass "the browser section refuses a session of another folder the mail in ~/Mail, and lets that folder's own session read its file"
+else
+	fail "the browser section's mail cases"
+fi
 if [ "$(count "$profile" 'rule=R-013 would=log kind=claude_code')" = 2 ] && [ "$(count "$profile" 'told_times "\$from"')" = 1 ] && [ "$(count "$profile" 'no_record ')" = 2 ] && [ "$(count "$profile" 'for folder in \$TESTS')" = 1 ] && [ "$(count "$profile" 'rule=R-044 would=deny kind=claude_code')" = 1 ]; then
 	pass "the browser section tells of a profile changed once, not of a test's own, refuses a write into KMail's folder, and tells of ~/Mail but for a session's own"
 else
@@ -276,6 +287,8 @@ for text in 'R-101 (refused)' 'R-101 (told)' 'R-101 is off' 'files known by inod
 done
 if grep -q -F 'started in {} ms' "$root/crates/linux-client/src/daemon.rs" && grep -q -F 'guardd-linux: started in' "$script"; then pass "the line the check waits for, the start line, is the daemon's"; else fail "the daemon's start line is not the check's"; fi
 if grep -q -F '"sysctl.d"' "$root/crates/policy/src/persist.rs" && grep -q -F '/etc/sysctl.d/' "$script"; then pass "the place the check writes is one the policy names"; else fail "the place the check writes is not the policy's"; fi
+if grep -q -F 'Kind::Packages => "system packages"' "$root/crates/policy/src/packaged.rs" && grep -q -F '"spamassassin"' "$root/crates/policy/src/packaged.rs" && grep -q -F "args=['system packages']" "$script" && grep -q -F '/etc/spamassassin/' "$script"; then pass "the words of an install's record, and the filter's folder, are the policy's"; else fail "the words of an install's record, or the filter's folder, are not the policy's"; fi
+if [ "$(query "$T/rec.py" 0 "args=['system packages']" rule=R-013)" = 0 ] && [ "$(query "$T/rec.py" 0 "args=['system packages']" rule=R-101)" = 1 ]; then pass "the query finds a record by what its arguments say"; else fail "the query by a record's arguments"; fi
 starts_rs=$root/crates/policy/src/persist/starts.rs
 if grep -q -F '"accountsservice", "users"' "$starts_rs" && grep -q -F '"etc", "falco"' "$starts_rs" && grep -q -F '"etc", "dovecot"' "$starts_rs" && grep -q -F '/var/lib/AccountsService/users/' "$script" && grep -q -F '/etc/falco/' "$script" && grep -q -F '/etc/dovecot/' "$script"; then pass "the folders the check writes in are ones the policy names"; else fail "a folder the check writes in is not the policy's"; fi
 if grep -q -F -e "--test-system-place names a decoy R-101 judges" "$root/crates/linux-client/src/config.rs" && grep -q -F -e "--test-system-place" "$script"; then pass "the conflict the check tries is the daemon's"; else fail "the conflict the check tries is not the daemon's"; fi
