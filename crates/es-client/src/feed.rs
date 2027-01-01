@@ -541,7 +541,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
             let written = match crate::prefs::writes(&rec.args, true) {
                 crate::prefs::Writes::Files(f) | crate::prefs::Writes::Reads(f) => f.into_iter().last(),
                 crate::prefs::Writes::Domain(d) | crate::prefs::Writes::Machine(d) => Some(d.to_owned()),
-                crate::prefs::Writes::Dock => Some(crate::prefs::DOCK_FILE.to_owned()),
+                crate::prefs::Writes::Dock => Some(crate::prefs::DOCK.to_owned()),
                 _ => None,
             };
             (written.unwrap_or_else(|| process.path.clone()), None)
@@ -616,6 +616,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
             Some(policy::outside::PLACE)
         }
         _ if odd => None,
+        (_, "defaults") if file == crate::prefs::DOCK => protected_for(crate::prefs::DOCK_FILE, rule),
         // Read by a link or by number, which its name does not say.
         (policy::system::RULE, "defaults read") => protected_for(&file, rule).or(Some(policy::system::SYSTEM_KEYS)),
         _ => protected_for(alias_of.as_deref().unwrap_or(&file), rule),
@@ -3084,6 +3085,9 @@ pub(crate) mod tests {
         check.args = ["defaults", "write", "/Users/e2/Library/LaunchAgents/job", "Label", "job"].map(String::from).to_vec();
         let b = block_of(&check, None, 5).unwrap();
         assert_eq!((b.event.as_str(), b.file.as_str()), ("defaults", "/Users/e2/Library/LaunchAgents/job.plist"));
+        check.args = ["defaults", "write", "com.apple.dock", "persistent-apps", "-array"].map(String::from).to_vec();
+        let b = block_of(&check, None, 5).unwrap();
+        assert_eq!((b.file.as_str(), b.what.as_str()), ("com.apple.dock", "Dock's list of applications"), "no home is named");
         check.rule = Some("R-101".into());
         check.args = ["defaults", "read", "/var/db/dslocal/nodes/Default/users/root"].map(String::from).to_vec();
         let b = block_of(&check, None, 5).unwrap();

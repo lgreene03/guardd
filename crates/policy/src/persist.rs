@@ -2192,6 +2192,12 @@ pub fn program_folder_on(platform: Platform, path: &str) -> Option<String> {
     Some(format!("/{}", parts.join("/")))
 }
 
+/// Whether `path` is the Dock's property list, which holds how the Dock looks
+/// beside what a click there starts.
+pub fn is_docks_list(path: &str) -> bool {
+    planted_on(RULES, path).is_some_and(|p| p.what == DOCK)
+}
+
 /// Whether `path` is installed code, or a folder of it or above it: a
 /// program's code where a package manager installs it, a downloaded crate's
 /// source, or Python's start-up code. The places are the host's

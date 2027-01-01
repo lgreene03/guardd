@@ -4505,6 +4505,12 @@ fn planting_in(
     if base.would == Verdict::Deny || !policy::persist::places(path, folder) {
         return (base, true);
     }
+    // `defaults` was judged at its start by what it was asked to write of the
+    // Dock's list, and writes the file itself where no preferences daemon
+    // serves the login.
+    if crate::prefs::is_defaults(code) && policy::persist::is_docks_list(path) {
+        return (base, true);
+    }
     let own = lock(&layers.projects).own(&tag.session);
     let d = policy::persist::decide_put(path, folder, Some(tag), code, own.at(policy::Platform::HOST, path, folder));
     let policy::persist::Settled { decision: d, once } = lock(&layers.trees).settle(policy::Platform::HOST, path, folder, tag, own.whole(), d);
@@ -9510,7 +9516,7 @@ fn defaults_refused_late(kept: &[String], whole: bool, in_session: &dyn Fn() -> 
         crate::prefs::Writes::Unread(_) => true,
         crate::prefs::Writes::Domain(d) => crate::deputy::refused_late_whoever(d) || in_session(),
         crate::prefs::Writes::Dock => in_session(),
-        crate::prefs::Writes::Files(files) => files.iter().any(|f| policy::tamper::is_guard(f) || policy::protected(f).is_some() || late_planted(f, in_session) || (policy::bundles::of(f).is_some() && in_session())),
+        crate::prefs::Writes::Files(files) => files.iter().any(|f| policy::tamper::is_guard(f) || policy::protected(f).is_some() || late_planted(f, in_session) || ((policy::bundles::of(f).is_some() || policy::bundles::elsewhere(f).is_some()) && in_session())),
     }
 }
 

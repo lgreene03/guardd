@@ -27,6 +27,11 @@ pub fn runs_defaults(path: &str, signing_id: Option<&str>, platform: bool) -> bo
     path.eq_ignore_ascii_case(DEFAULTS.0) || (platform && signing_id == Some(DEFAULTS.1))
 }
 
+/// Whether a program is Apple's `defaults`, by its signature alone.
+pub fn is_defaults(code: &policy::Code<'_>) -> bool {
+    code.platform && code.signing_id == Some(DEFAULTS.1)
+}
+
 /// Why a write's domain is not judged as a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unread {
@@ -68,9 +73,12 @@ pub enum Writes {
     Dock,
 }
 
-/// The Dock's domain, and the keys of it that hold what a click starts. Its
-/// others choose how it looks.
-const DOCK: (&str, [&str; 2]) = ("com.apple.dock", ["persistent-apps", "persistent-others"]);
+/// The Dock's domain.
+pub const DOCK: &str = "com.apple.dock";
+
+/// The keys of it that hold what a click starts. Its others choose how it
+/// looks.
+const HELD: [&str; 2] = ["persistent-apps", "persistent-others"];
 
 /// Its file, in the home whose user's preferences are written: root's stands
 /// for any, since `defaults` names none.
@@ -144,13 +152,8 @@ pub fn writes(args: &[String], whole: bool) -> Writes {
     if let Some(d) = policy::settings::domain(&domain) {
         return Writes::Machine(d);
     }
-    if model::name::fold(&domain) == DOCK.0 {
-        let holds = match command.as_str() {
-            "import" => true,
-            "write" => args.get(after).is_none_or(|key| DOCK.1.contains(&key.as_str()) || key.starts_with('{') || key.starts_with('<')),
-            _ => false,
-        };
-        return if holds { Writes::Dock } else { Writes::Nothing };
+    if model::name::fold(&domain) == DOCK {
+        return if fills_the_dock(&command, &args[after.min(args.len())..]) { Writes::Dock } else { Writes::Nothing };
     }
     if !is_path(&domain) {
         return Writes::Nothing;
@@ -158,7 +161,24 @@ pub fn writes(args: &[String], whole: bool) -> Writes {
     if !domain.starts_with('/') || by_number(&domain) {
         return Writes::Unread(Unread::Relative);
     }
-    Writes::Files(as_plists(domain))
+    let files = as_plists(domain);
+    if files.iter().any(|f| policy::persist::is_docks_list(f)) && !fills_the_dock(&command, &args[after.min(args.len())..]) {
+        return Writes::Nothing;
+    }
+    Writes::Files(files)
+}
+
+/// Whether a `command` of the Dock's domain, with what `follows` the domain,
+/// writes what the Dock holds: under one of those keys, or a whole property
+/// list, and where the key was not read.
+fn fills_the_dock(command: &str, follows: &[String]) -> bool {
+    let held = |key: &String| HELD.contains(&key.as_str());
+    match command {
+        "import" => true,
+        "write" => follows.first().is_none_or(|key| held(key) || key.starts_with('{') || key.starts_with('<')),
+        "rename" => follows.get(1).is_none_or(held),
+        _ => false,
+    }
 }
 
 /// The files an absolute domain names, with and without `.plist`.
@@ -339,13 +359,18 @@ mod tests {
             &["defaults", "write", "COM.APPLE.DOCK", "persistent-others", "-array"],
             &["defaults", "write", "com.apple.dock", "{\"persistent-apps\" = ();}"],
             &["defaults", "import", "com.apple.dock", "/tmp/dock.plist"],
+            &["defaults", "rename", "com.apple.dock", "spare", "persistent-apps"],
         ] {
             assert_eq!(writes(&args(a), true), Writes::Dock, "{a:?}");
         }
+        let file = "/Users/dev/Library/Preferences/com.apple.dock";
+        assert_eq!(writes(&args(&["defaults", "write", file, "persistent-apps", "-array"]), true), Writes::Files(as_plists(file.to_owned())));
+        assert_eq!(writes(&args(&["defaults", "write", file, "autohide", "-bool", "true"]), true), Writes::Nothing);
         for a in [
             &["defaults", "write", "com.apple.dock", "autohide", "-bool", "true"][..],
             &["defaults", "write", "com.apple.dock", "tilesize", "-int", "36"],
             &["defaults", "delete", "com.apple.dock"],
+            &["defaults", "rename", "com.apple.dock", "persistent-apps", "spare"],
             &["defaults", "read", "com.apple.dock", "persistent-apps"],
             &["defaults", "write", "com.apple.dock.extra", "persistent-apps", "x"],
         ] {

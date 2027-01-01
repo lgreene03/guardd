@@ -4038,6 +4038,22 @@ fn a_folder_of_records_is_not_moved_or_mounted_over() {
     assert!(mount.find("record_changed(&ctx.layers, &decision, &point, true, tag)").unwrap() < mount.find("ctx.judged(").unwrap());
 }
 
+/// T1647: what a program of the session's own writes of the Dock's list is
+/// judged by the file, and what Apple's `defaults` writes by what it was asked.
+#[test]
+fn the_docks_list_written_by_defaults_itself_is_judged_at_its_start() {
+    let l = layers();
+    let defaults = policy::Code { signing_id: Some("com.apple.defaults"), platform: true, ..NONE };
+    let posing = policy::Code { platform: false, ..defaults };
+    let at = "/Users/e2/Library/Preferences/com.apple.dock.plist";
+    for (kind, would) in [(model::AgentKind::ClaudeCode, Verdict::Log), (model::AgentKind::InstallScript, Verdict::Deny)] {
+        let tag = session(kind, &format!("{kind:?}"));
+        let of = |path, code| planting(&l, policy::Decision::ALLOW, path, false, Some(&tag), code).0.would;
+        assert_eq!((of(at, &defaults), of(at, &posing), of(at, &NONE)), (Verdict::Allow, would, would), "{kind:?}");
+        assert_eq!(of("/Users/e2/Library/LaunchAgents/x.plist", &defaults), Verdict::Deny, "{kind:?}");
+    }
+}
+
 /// The files zsh and macOS's own settings for it try to write as one
 /// interactive shell ends are refused, told once, and trip nothing; five
 /// tools' histories do.
@@ -7876,6 +7892,18 @@ fn a_late_defaults_read_of_a_kept_file_is_refused_to_a_session() {
     let run = ["defaults", "read", "/var/db/dslocal/nodes/Default/users/root"].map(String::from);
     assert!(defaults_refused_late(&run, true, &|| true) && !defaults_refused_late(&run, true, &|| false));
     assert!(!defaults_refused_late(&["defaults", "read", "/Users/dev/app/Info"].map(String::from), true, &|| true));
+}
+
+/// Late, a write through `defaults` into an installed application, wherever it
+/// is kept, is refused to all but one shown to be outside every session.
+#[test]
+fn a_late_defaults_write_into_an_application_is_refused_to_a_session() {
+    for app in ["/Applications/Chat.app/Contents/Info", "/Users/dev/Downloads/Chat.app/Contents/Info.plist"] {
+        let run = ["defaults", "write", app, "CFBundleExecutable", "x"].map(String::from);
+        assert!(defaults_refused_late(&run, true, &|| true) && !defaults_refused_late(&run, true, &|| false), "{app}");
+    }
+    let built = ["defaults", "write", "/Users/dev/app/dist/Chat.app/Contents/Info", "CFBundleExecutable", "x"].map(String::from);
+    assert!(!defaults_refused_late(&built, true, &|| true));
 }
 
 /// macOS's own secrets are read as the daemon reads any path: refused to a
