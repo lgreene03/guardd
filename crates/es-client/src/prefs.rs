@@ -12,7 +12,8 @@
 //! terminal's or the login window's, and the browsers', LaunchServices' and
 //! library validation's); and `-app` in any spelling refused, since the domain
 //! it writes is whatever a bundle a session may change names. `export`
-//! writes its file itself, so its own open is judged.
+//! writes its file itself, so its own open is judged, but for the Dock's own
+//! list, which is judged by the arguments as any write of it here is.
 //!
 //! The firewall's domain, given by name, holds the machine's settings and is
 //! refused too, under R-037 (`Writes::Machine`).
@@ -71,6 +72,10 @@ pub enum Writes {
     Machine(&'static str),
     /// What the Dock holds, and so what a click there starts.
     Dock,
+    /// A copy of the domain that these files hold, if a path named it, written
+    /// to the file after them, whose name is the Dock's list's
+    /// ([`onto_the_dock`]).
+    Exports(Vec<String>, String),
 }
 
 /// The Dock's domain.
@@ -129,9 +134,15 @@ pub fn writes(args: &[String], whole: bool) -> Writes {
         return cut();
     };
     if READS.contains(&command.as_str()) {
-        return match domain {
-            Some((d, _)) if !d.starts_with("-app ") && is_path(&d) => Writes::Reads(from_root(d).into_iter().flat_map(as_plists).collect()),
-            _ => Writes::Nothing,
+        let to = domain.as_ref().and_then(|(_, after)| args.get(*after)).filter(|to| command == "export" && named_as_docks(to));
+        let read = match domain {
+            Some((d, _)) if !d.starts_with("-app ") && is_path(&d) => from_root(d).into_iter().flat_map(as_plists).collect(),
+            _ => Vec::new(),
+        };
+        return match to {
+            Some(to) => Writes::Exports(read, to.clone()),
+            None if read.is_empty() => Writes::Nothing,
+            None => Writes::Reads(read),
         };
     }
     if !WRITES.contains(&command.as_str()) {
@@ -168,14 +179,26 @@ pub fn writes(args: &[String], whole: bool) -> Writes {
     Writes::Files(files)
 }
 
+/// Whether the last part of `path` is the name of the Dock's list.
+fn named_as_docks(path: &str) -> bool {
+    path.rsplit('/').next().map(model::name::fold) == DOCK_FILE.rsplit('/').next().map(model::name::fold)
+}
+
+/// Whether the file an export is written `to`, from the folder `cwd`, is the
+/// Dock's own list, and not a copy of it kept elsewhere.
+pub fn onto_the_dock(to: &str, cwd: Option<&str>) -> bool {
+    let from = if to.starts_with('/') { "" } else { cwd.unwrap_or_default() };
+    policy::persist::is_docks_list(&flat(&format!("{from}/{to}")))
+}
+
 /// Whether a `command` of the Dock's domain, with what `follows` the domain,
 /// writes what the Dock holds: under one of those keys, or a whole property
-/// list, and where the key was not read.
+/// list, which stands alone, and where the key was not read.
 fn fills_the_dock(command: &str, follows: &[String]) -> bool {
     let held = |key: &String| HELD.contains(&key.as_str());
     match command {
         "import" => true,
-        "write" => follows.first().is_none_or(|key| held(key) || key.starts_with('{') || key.starts_with('<')),
+        "write" => follows.len() < 2 || held(&follows[0]),
         "rename" => follows.get(1).is_none_or(held),
         _ => false,
     }
@@ -345,10 +368,25 @@ mod tests {
         }
     }
 
-    /// An export is written by `defaults` itself, so its own open is judged.
+    /// An export is written by `defaults` itself, so its own open is judged, but
+    /// for one onto the Dock's own list, whose writes by `defaults` are let by.
     #[test]
-    fn an_export_is_judged_at_its_own_open() {
-        assert_eq!(writes(&args(&["defaults", "export", "com.apple.dock", "/Users/dev/Library/LaunchAgents/job.plist"]), true), Writes::Nothing);
+    fn an_export_is_judged_at_its_own_open_and_one_onto_the_docks_list_at_its_start() {
+        for to in ["/Users/dev/Library/LaunchAgents/job.plist", "-", "dock.plist"] {
+            assert_eq!(writes(&args(&["defaults", "export", "com.apple.dock", to]), true), Writes::Nothing, "{to}");
+        }
+        let list = "/Users/dev/Library/Preferences/com.apple.dock.plist";
+        assert_eq!(writes(&args(&["defaults", "export", "local.list", list]), true), Writes::Exports(vec![], list.to_owned()));
+        assert_eq!(writes(&args(&["defaults", "export", "/tmp/l.plist", list]), true), Writes::Exports(vec!["/tmp/l.plist".to_owned()], list.to_owned()));
+        for (to, cwd, onto) in [
+            (list, "/tmp", true),
+            ("com.apple.dock.plist", "/Users/dev/Library/Preferences", true),
+            ("../Preferences/com.apple.dock.plist", "/Users/dev/Library/Caches", true),
+            ("com.apple.dock.plist", "/Users/dev/dotfiles", false),
+            ("/Users/dev/dotfiles/com.apple.dock.plist", "/Users/dev/Library/Preferences", false),
+        ] {
+            assert_eq!(onto_the_dock(to, Some(cwd)), onto, "{to} {cwd}");
+        }
     }
 
     /// T1647: what the Dock starts when it is clicked, and not how it looks.
@@ -358,6 +396,7 @@ mod tests {
             &["defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", "<dict/>"][..],
             &["defaults", "write", "COM.APPLE.DOCK", "persistent-others", "-array"],
             &["defaults", "write", "com.apple.dock", "{\"persistent-apps\" = ();}"],
+            &["defaults", "write", "com.apple.dock", " /* x */ {\"persistent-apps\" = ();}"],
             &["defaults", "import", "com.apple.dock", "/tmp/dock.plist"],
             &["defaults", "rename", "com.apple.dock", "spare", "persistent-apps"],
         ] {

@@ -3756,7 +3756,7 @@ fn exec_decision(
     // What defaults would have the preferences daemon write, judged as the
     // session's own write; the daemon's own write is judged too (`deputy`).
     if defaults {
-        let written = defaults_decision(ctx, tag, crate::prefs::writes(&args.kept, args.whole));
+        let written = defaults_decision(ctx, tag, crate::prefs::writes(&args.kept, args.whole), ran.cwd);
         if written.rule.is_some() {
             return written;
         }
@@ -3785,8 +3785,9 @@ fn exec_decision(
 /// was read, or is relative or unexpanded, which the preferences system
 /// resolves itself, and a named domain that chooses what runs later, the
 /// browsers', LaunchServices' and library validation's among them. What the
-/// Dock holds is judged as the session's own write of its file, and told once.
-fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Writes) -> policy::Decision {
+/// Dock holds is judged as the session's own write of its file, and told once,
+/// as is an export onto that file from the folder `cwd`.
+fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Writes, cwd: Option<&str>) -> policy::Decision {
     let refused = |reason| policy::Decision {
         would: model::Verdict::Deny,
         rule: Some(policy::persist::RULE),
@@ -3819,6 +3820,13 @@ fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Wri
                     "the preferences for updates, downloads or backups written with defaults from a session"
                 },
             };
+        }
+        crate::prefs::Writes::Exports(files, to) => {
+            let read = defaults_decision(ctx, tag, crate::prefs::Writes::Reads(files), cwd);
+            if read.would == model::Verdict::Deny || !crate::prefs::onto_the_dock(&to, cwd) {
+                return read;
+            }
+            return defaults_decision(ctx, tag, crate::prefs::Writes::Dock, cwd);
         }
         crate::prefs::Writes::Dock => {
             let (d, tell) = planting(&ctx.layers, policy::Decision::ALLOW, crate::prefs::DOCK_FILE, false, Some(tag), &policy::Code::UNKNOWN);
@@ -9455,7 +9463,7 @@ fn late_exec_refused(
         || policy::outside::run(path, signing_id, platform).is_some_and(|r| policy::outside::refused_late(r, kept, whole))
         || policy::mount::mounter(path, signing_id, platform).is_some_and(|m| policy::mount::refused_late(m, kept, whole, cwd))
         || crate::accounts::tool(path, signing_id, platform).is_some_and(|t| crate::accounts::decide(t, kept, whole, root, Some(&late_anyone())).would == Verdict::Deny)
-        || (crate::prefs::runs_defaults(path, signing_id, platform) && defaults_refused_late(kept, whole, in_session))
+        || (crate::prefs::runs_defaults(path, signing_id, platform) && defaults_refused_late(kept, whole, cwd, in_session))
         // A diagnosis naming Guard, by name alone, since the late path does not
         // read guardd's pid.
         || (crate::deputy::runs_sysdiagnose(path, signing_id, platform)
@@ -9505,10 +9513,11 @@ fn account_decision(t: crate::accounts::Tool, args: &record::Args, e: &Exec<'_>,
 /// later, by its domain or its file; refused then whoever runs it, as a held
 /// write there is, but for the domains and files added since, let through to a
 /// requester shown to be outside every session.
-fn defaults_refused_late(kept: &[String], whole: bool, in_session: &dyn Fn() -> bool) -> bool {
+fn defaults_refused_late(kept: &[String], whole: bool, cwd: Option<&str>, in_session: &dyn Fn() -> bool) -> bool {
     match crate::prefs::writes(kept, whole) {
         crate::prefs::Writes::Nothing => false,
         crate::prefs::Writes::Reads(files) => files.iter().any(|f| crate::prefs::read_kept(f).is_some()) && in_session(),
+        crate::prefs::Writes::Exports(files, to) => (crate::prefs::onto_the_dock(&to, cwd) || files.iter().any(|f| crate::prefs::read_kept(f).is_some())) && in_session(),
         crate::prefs::Writes::Machine(_) => false,
         // `-app`: Terminal's and iTerm2's whoever asks, as their named
         // domains are; any other to all but a requester shown outside every

@@ -4465,7 +4465,7 @@ fn each_decision_is_called_where_it_is_made() {
         // could boot Guard's job out. Every other exec rule is required
         // here too.
         (es, "fn exec_decision_on(", &["policy::tamper::decide_exec(", "policy::outside::decide_launchctl(", "policy::decide_exec(", "policy::outside::decide_run("]),
-        (es, "fn defaults_decision(", &["crate::prefs::judge_files(", "crate::prefs::judge_read(&files, &|f| ctx.fs().real_script(f))", "planting(&ctx.layers, policy::Decision::ALLOW, crate::prefs::DOCK_FILE, false, Some(tag), &policy::Code::UNKNOWN);", "return if tell { d } else { policy::Decision::ALLOW };"]),
+        (es, "fn defaults_decision(", &["crate::prefs::judge_files(", "crate::prefs::judge_read(&files, &|f| ctx.fs().real_script(f))", "planting(&ctx.layers, policy::Decision::ALLOW, crate::prefs::DOCK_FILE, false, Some(tag), &policy::Code::UNKNOWN);", "return if tell { d } else { policy::Decision::ALLOW };", "!crate::prefs::onto_the_dock(&to, cwd)"]),
         (es, "fn planting(", &["planting_in(layers, base, path, folder, agent, code, true)"]),
         (es, "fn planting_in(", &["crate::accounts::decide_record_write(", "crate::deputy::decide_pref_write(", "policy::privacy::decide_write(", "crate::settings::decide_write(", "policy::lookalike::over(d, policy::lookalike::decide_with(layers.path_lookalike,"]),
         // A move's source is where a file is put only for an exchange.
@@ -5139,6 +5139,11 @@ fn a_held_defaults_or_account_change_is_refused_by_the_watchdog() {
     for a in [
         &["defaults", "write", "com.google.Chrome", "HomepageLocation", "x"][..],
         &["defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", "x"],
+        // `defaults` writes an export itself, and its writes of the Dock's own
+        // file are judged at its start alone.
+        &["defaults", "export", "local.list", "/Users/e2/Library/Preferences/com.apple.dock.plist"],
+        &["defaults", "export", "local.list", "../Users/e2/Library/Preferences/com.apple.dock.plist"],
+        &["defaults", "export", "-app", "Chat", "/Users/e2/Library/./Preferences/COM.APPLE.DOCK.PLIST"],
         // How an installed application starts.
         &["defaults", "write", "/Applications/Chat.app/Contents/Info", "LSUIElement", "-bool", "true"],
         &["defaults", "write", "-app", "Google Chrome", "HomepageLocation", "x"],
@@ -5154,8 +5159,8 @@ fn a_held_defaults_or_account_change_is_refused_by_the_watchdog() {
         let a = run(&["defaults", "write", "-app", app, "k", "v"]);
         assert!(late_exec_refused(&[], "/usr/bin/defaults", defaults, true, None, &a, Some("/tmp"), false, &|| false), "{app}");
     }
-    for a in [&["defaults", "write", "com.apple.dock", "autohide", "1"][..], &["defaults", "read", "/Users/e2/Library/LaunchAgents/job"], &["defaults", "write", "/tmp/x", "k", "v"]] {
-        assert!(!late_exec_refused(&[], "/usr/bin/defaults", defaults, true, None, &run(a), Some("/tmp"), false, &|| false), "{a:?}");
+    for a in [&["defaults", "write", "com.apple.dock", "autohide", "1"][..], &["defaults", "read", "/Users/e2/Library/LaunchAgents/job"], &["defaults", "write", "/tmp/x", "k", "v"], &["defaults", "export", "com.apple.dock", "com.apple.dock.plist"]] {
+        assert!(!late_exec_refused(&[], "/usr/bin/defaults", defaults, true, None, &run(a), Some("/tmp"), false, &|| a[1] == "export"), "{a:?}");
     }
     assert!(late_exec_refused(&[], "/usr/bin/dscl", (Some("com.apple.dscl"), None), true, None, &run(&["dscl", ".", "-create", "/Users/e2", "UserShell", "/tmp/x"]), None, false, &|| false));
     assert!(late_exec_refused(&[], "/usr/bin/chsh", (Some("com.apple.chsh"), None), true, None, &run(&["chsh", "-s", "/tmp/x"]), None, false, &|| false));
@@ -7893,8 +7898,8 @@ fn a_late_sshd_reads_its_keys_and_nothing_else() {
 #[test]
 fn a_late_defaults_read_of_a_kept_file_is_refused_to_a_session() {
     let run = ["defaults", "read", "/var/db/dslocal/nodes/Default/users/root"].map(String::from);
-    assert!(defaults_refused_late(&run, true, &|| true) && !defaults_refused_late(&run, true, &|| false));
-    assert!(!defaults_refused_late(&["defaults", "read", "/Users/dev/app/Info"].map(String::from), true, &|| true));
+    assert!(defaults_refused_late(&run, true, None, &|| true) && !defaults_refused_late(&run, true, None, &|| false));
+    assert!(!defaults_refused_late(&["defaults", "read", "/Users/dev/app/Info"].map(String::from), true, None, &|| true));
 }
 
 /// Late, a write through `defaults` into an installed application, wherever it
@@ -7903,10 +7908,10 @@ fn a_late_defaults_read_of_a_kept_file_is_refused_to_a_session() {
 fn a_late_defaults_write_into_an_application_is_refused_to_a_session() {
     for app in ["/Applications/Chat.app/Contents/Info", "/Users/dev/Downloads/Chat.app/Contents/Info.plist"] {
         let run = ["defaults", "write", app, "CFBundleExecutable", "x"].map(String::from);
-        assert!(defaults_refused_late(&run, true, &|| true) && !defaults_refused_late(&run, true, &|| false), "{app}");
+        assert!(defaults_refused_late(&run, true, None, &|| true) && !defaults_refused_late(&run, true, None, &|| false), "{app}");
     }
     let built = ["defaults", "write", "/Users/dev/app/dist/Chat.app/Contents/Info", "CFBundleExecutable", "x"].map(String::from);
-    assert!(!defaults_refused_late(&built, true, &|| true));
+    assert!(!defaults_refused_late(&built, true, None, &|| true));
 }
 
 /// macOS's own secrets are read as the daemon reads any path: refused to a
