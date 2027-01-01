@@ -12,7 +12,8 @@
 //! as is what the session that put it there does in it. One kept anywhere else
 //! is judged the same ([`elsewhere`]), but for what is built or fetched: one in
 //! a build folder, a temporary folder or a cache, in the session's own project,
-//! or in a folder the session made, which its caller knows.
+//! or in a folder the session made, which its caller knows. A folder that
+//! holds one is judged as it is moved ([`may_hold`]).
 
 use model::{AgentKind, AgentTag, Verdict};
 
@@ -49,7 +50,19 @@ pub fn of_on(platform: Platform, path: &str) -> Option<&str> {
 
 /// The folders whose applications are a build's, a package manager's or a
 /// cache's, by their names.
-const MADE: [&str; 12] = ["build", "dist", "out", "target", "release", ".build", "deriveddata", "node_modules", "caches", ".cache", "caskroom", ".trash"];
+const MADE: [&str; 15] =
+    ["build", "dist", "out", "target", "release", ".build", "deriveddata", "node_modules", "site-packages", "dist-packages", "caches", ".cache", "caskroom", "cellar", ".trash"];
+
+/// The caches named `cache` alone, known by the folders they are in: Bun's and
+/// Flutter's.
+const CACHES: [[&str; 3]; 2] = [[".bun", "install", "cache"], ["flutter", "bin", "cache"]];
+
+/// Whether an application in a folder called `name` is built or fetched there,
+/// whatever that folder is in.
+pub fn is_made(name: &str) -> bool {
+    let name = model::name::fold(name);
+    MADE.contains(&name.as_str()) || name.starts_with("cmake-build-")
+}
 
 /// Whether an application below the folders `above` is built or fetched there.
 /// Homebrew moves its casks' applications to `/Applications`.
@@ -57,7 +70,18 @@ fn made_there(above: &[String]) -> bool {
     let parts: Vec<&str> = above.iter().map(String::as_str).collect();
     let temporary = matches!(parts.as_slice(), ["tmp", ..] | ["private", "tmp", ..] | ["var", "tmp", ..] | ["private", "var", "tmp" | "folders", ..]);
     let developers = crate::below_home(Platform::MacOs, &parts).is_some_and(|rest| rest.starts_with(&["library", "developer"]));
-    temporary || developers || parts.iter().any(|c| MADE.contains(c) || c.starts_with("cmake-build-"))
+    temporary || developers || parts.iter().any(|c| is_made(c)) || CACHES.iter().any(|cache| parts.windows(3).any(|w| w == cache))
+}
+
+/// Whether the folder at `path` is a place where an application it holds would
+/// be one kept elsewhere ([`elsewhere`]), so that moving it takes along any.
+pub fn may_hold(path: &str) -> bool {
+    may_hold_on(RULES, path)
+}
+
+/// [`may_hold`] on `platform`.
+pub fn may_hold_on(platform: Platform, path: &str) -> bool {
+    platform == Platform::MacOs && crate::normalise(path).is_some_and(|parts| applications(&parts).is_none() && !made_there(&parts))
 }
 
 /// The application that `path` is or lies in, as `path` spells it, where it is
@@ -210,12 +234,46 @@ mod tests {
             "/private/tmp/My.app/Contents/x",
             "/private/var/folders/ab/cd/T/My.app/Contents/x",
             "/opt/homebrew/Caskroom/chat/1.0/Chat.app/Contents/x",
+            "/opt/homebrew/Cellar/python@3.13/3.13.1/IDLE 3.app/Contents/x",
+            "/Users/e2/.bun/install/cache/electron@30.0.0/Electron.app/Contents/x",
+            "/Users/e2/tools/flutter/bin/cache/artifacts/engine/Tester.app/Contents/x",
+            "/Users/e2/envs/ml/lib/python3.13/site-packages/PyQt6/Qt6/QtWebEngineProcess.app/Contents/x",
             // A project or a site named so.
             "/Users/e2/work/example.app/src/main.rs",
             "/Users/e2/Downloads/.app/Contents/x",
             "Chat.app/Contents/x",
         ] {
             assert_eq!(elsewhere_on(Platform::MacOs, path), None, "{path}");
+        }
+    }
+
+    /// A `cache` by its name alone is no cache: anyone may call a folder so.
+    #[test]
+    fn a_folder_called_cache_is_one_only_where_a_tool_keeps_it() {
+        for path in ["/Users/e2/cache/Chat.app/Contents/x", "/Users/e2/install/cache/Chat.app/Contents/x", "/Users/e2/bin/cache/Chat.app/Contents/x"] {
+            assert!(elsewhere_on(Platform::MacOs, path).is_some(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_folder_an_application_kept_elsewhere_may_lie_in_is_known() {
+        for path in ["/Users/e2/Tools", "/Users/Shared/Apps", "/Volumes/Disk/Apps", "/Users/e2/Downloads"] {
+            assert!(may_hold_on(Platform::MacOs, path), "{path}");
+            assert!(!may_hold_on(Platform::Linux, path), "{path}");
+        }
+        for path in [
+            "/Applications/Python 3.13",
+            "/Users/e2/Applications",
+            "/private/tmp/x",
+            "/private/var/folders/ab/cd/T/x",
+            "/Users/e2/other/build",
+            "/Users/e2/other/node_modules/electron",
+            "/Users/e2/Library/Caches/x",
+            "/Users/e2/Library/Developer/x",
+            "/opt/homebrew/Cellar/python@3.13/3.13.1",
+            "Tools",
+        ] {
+            assert!(!may_hold_on(Platform::MacOs, path), "{path}");
         }
     }
 

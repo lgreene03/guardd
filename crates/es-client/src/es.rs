@@ -3837,7 +3837,7 @@ fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Wri
     // The daemon writes the one whose name ends in `.plist`, which may be an
     // application's own.
     let written = files.last().map_or([None; 2], |f| bundles::write(f));
-    let (d, tell) = bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| false);
+    let (d, tell) = bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| Some(false));
     if tell { d } else { policy::Decision::ALLOW }
 }
 
@@ -4124,7 +4124,7 @@ fn on_open(ctx: &Ctx, client: RawClient, msg: &Message, open: &EventOpen<'_>, en
                 true => hosts_dropped(&ctx.layers, planted, &path, agent.as_ref(), &code),
                 false => planted,
             };
-            let planted = bundles::layer(&ctx.layers, planted, agent.as_ref(), bundles::write(&path), &|_| false);
+            let planted = bundles::layer(&ctx.layers, planted, agent.as_ref(), bundles::write(&path), &|_| Some(false));
             let counted = on_top(planted, bulk(&ctx.layers, planted.0, &path, born(&file), agent.as_ref(), &|d| ctx.fs().marker(dev, d)));
             let mut one = |c: &Counting, in_project: &dyn Fn(&str) -> bool| (usize::from(c.counts(&path, born(&file), in_project)), &*path);
             widely(&ctx.layers, counted, agent.as_ref(), &|f, c| ctx.fs().projects(dev, f, c), &mut one)
@@ -5251,13 +5251,11 @@ impl FsCalls<'_> {
     }
 
     /// Whether the folder `dir`, on the volume `dev`, holds an application
-    /// ([`bundles::has_application`]). With no answer, it does.
-    fn holds_application(&self, dev: u64, dir: &str) -> bool {
-        if self.local(dev, dir).is_none() {
-            return true;
-        }
-        let dir = PathBuf::from(dir);
-        self.helper.call(call_until(), move || bundles::has_application(&dir)).unwrap_or(true)
+    /// ([`bundles::has_application`]); None with no answer.
+    fn holds_application(&self, dev: u64, dir: &str) -> Option<bool> {
+        self.local(dev, dir)?;
+        let (dir, elsewhere) = (PathBuf::from(dir), !policy::bundles::holds(dir));
+        self.helper.call(call_until(), move || bundles::has_application(&dir, elsewhere)).flatten()
     }
 
     /// R-014's count of the files a folder on the volume `dev` holds from
@@ -5700,7 +5698,7 @@ fn on_change(
     if !dated && let Some(r) = ctx.targets.at(&path) {
         layered = on_top(layered, target_layer(&ctx.layers, layered.0, r, Some(tag), &code));
     }
-    layered = bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| false);
+    layered = bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| Some(false));
     // A socket's place: a session may not delete a socket a program outside
     // every session made (R-018) while one listens on it, a multiplexer's it
     // did not start (R-016), nor one an SSH agent is found listening on
@@ -8168,6 +8166,8 @@ fn on_move(
         parent_token,
         responsible_token: actor.responsible_audit_token().map(|t| model_token(&t)),
     };
+    // Its path does not say that a folder holds an application.
+    let of_application = is_dir && decision.rule.is_some() && decision == policy::bundles::decide(agent.as_ref());
     let outcome = Outcome {
         agent,
         would: decision.would,
@@ -8182,6 +8182,9 @@ fn on_move(
     mark_bulk(&mut rec, &decision);
     if let Some(r) = renamed_many {
         rec.args = vec![r.detail()];
+    }
+    if of_application {
+        rec.args = vec![policy::bundles::APPLICATION.what.to_owned()];
     }
     if let Some(d) = decoy {
         if let Some(t) = odd {

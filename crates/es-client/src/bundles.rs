@@ -5,7 +5,9 @@
 //! every file of one, which would push older entries out of the decision log.
 //!
 //! An application kept anywhere else is judged the same, unless it is the
-//! session's own: in its project, or in a folder it made.
+//! session's own: in its project, or in a folder it made. A folder that holds
+//! one is looked in as it is moved, since a new name for it could make of the
+//! application what a build or the session itself put there.
 //!
 //! On the late path a change is refused only where lineage shows the requester
 //! to be in a session that is refused it. Many applications update themselves
@@ -101,7 +103,7 @@ impl Reached {
         match bundles::of(c.path).or_else(|| bundles::elsewhere(c.path)) {
             Some(b) if matches!(c.how, How::Makes | How::Brings) && is_whole(b, c.path) => Some(Reached::New(b.to_owned())),
             Some(b) => Some(Reached::Installed(b.to_owned())),
-            None if c.how == How::MovesFolder && bundles::holds(c.path) => Some(Reached::Installed(c.path.to_owned())),
+            None if c.how == How::MovesFolder && (bundles::holds(c.path) || bundles::may_hold(c.path)) => Some(Reached::Installed(c.path.to_owned())),
             None if c.how == How::Brings && above(c.path).is_some() => Some(Reached::New(c.path.trim_end_matches('/').to_owned())),
             None => None,
         }
@@ -113,17 +115,21 @@ fn is_whole(bundle: &str, path: &str) -> bool {
     bundle.len() == path.trim_end_matches('/').len()
 }
 
-/// Whether a change at `path` is to an application kept in no folder of
-/// installed ones that is not the session's own, which `ours` says. Where the
-/// whole may be a folder only named like one, it is judged when it is moved and
-/// `holds` an application's contents.
-fn judged(c: &Change<'_>, ours: &dyn Fn(&str) -> bool, holds: &dyn Fn(&str) -> bool) -> bool {
+/// Whether the change `c`, where it is to what is kept in no folder of installed
+/// applications, is to an application that is not the session's own, which
+/// `ours` says. Where the whole may be a folder only named like one, it is
+/// judged when it is moved and `holds` an application's contents. Another
+/// folder is, when it is moved, if it holds an application; with no answer, if
+/// the session would be `refused` it.
+fn judged(c: &Change<'_>, refused: bool, ours: &dyn Fn(&str) -> bool, holds: &dyn Fn(&str) -> Option<bool>) -> bool {
     if bundles::of(c.path).is_some() {
         return true;
     }
-    let Some(b) = bundles::elsewhere(c.path) else { return true };
+    let Some(b) = bundles::elsewhere(c.path) else {
+        return c.how != How::MovesFolder || !bundles::may_hold(c.path) || (!ours(c.path) && holds(c.path).unwrap_or(refused));
+    };
     let whole = is_whole(b, c.path);
-    !ours(c.path) && (!whole || c.how != How::Changes) && (!whole || c.how != How::MovesFolder || holds(c.path))
+    !ours(c.path) && (!whole || c.how != How::Changes) && (!whole || c.how != How::MovesFolder || holds(c.path).unwrap_or(true))
 }
 
 /// Whether `path` lies in `own`, the project `tag`'s changes are not counted in
@@ -160,8 +166,8 @@ fn remember(told: &mut Told, session: &str, reached: &[Option<Reached>; 2]) {
 
 /// The decision `earlier` on `agent`'s `changes`, with this one on top where
 /// it is stricter, and whether to tell it. `holds` says a folder has an
-/// application in it.
-pub(super) fn layer(layers: &Layers, earlier: (Decision, bool), agent: Option<&AgentTag>, changes: [Option<Change<'_>>; 2], holds: &dyn Fn(&str) -> bool) -> (Decision, bool) {
+/// application in it, or nothing where it could not be looked in.
+pub(super) fn layer(layers: &Layers, earlier: (Decision, bool), agent: Option<&AgentTag>, changes: [Option<Change<'_>>; 2], holds: &dyn Fn(&str) -> Option<bool>) -> (Decision, bool) {
     let Some(tag) = agent.filter(|_| earlier.0.would != Verdict::Deny) else {
         return earlier;
     };
@@ -169,15 +175,17 @@ pub(super) fn layer(layers: &Layers, earlier: (Decision, bool), agent: Option<&A
         let own = lock(&layers.projects).own(policy::bulk::excluded_session(tag));
         is_ours(&own, &lock(&layers.trees), tag, path)
     };
-    let reached = changes.map(|c| c.filter(|c| judged(c, &ours, holds)).and_then(Reached::of));
+    let d = bundles::decide(agent);
+    let refused = d.would == Verdict::Deny;
+    let reached = changes.map(|c| c.filter(|c| judged(c, refused, &ours, holds)).and_then(Reached::of));
     if reached == [None, None] {
         return earlier;
     }
-    let d = bundles::decide(agent);
-    // An agent may move a folder of them, and anyone one with none in it.
+    // An agent may move a folder of installed ones, and anyone one with none in
+    // it.
     let reached = reached.map(|r| {
         r.filter(|r| match r {
-            Reached::Installed(p) if bundles::holds(p) => d.would == Verdict::Deny && holds(p),
+            Reached::Installed(p) if bundles::holds(p) => refused && holds(p).unwrap_or(true),
             _ => true,
         })
     });
@@ -188,7 +196,7 @@ pub(super) fn layer(layers: &Layers, earlier: (Decision, bool), agent: Option<&A
         remember(&mut told, &tag.session, &reached);
         return earlier;
     }
-    let tell = d.would == Verdict::Deny || (earlier.0.rule.is_none() && installed.iter().any(|b| told.first(&tag.session, &format!("application {b}"))));
+    let tell = refused || (earlier.0.rule.is_none() && installed.iter().any(|b| told.first(&tag.session, &format!("application {b}"))));
     if tell { (d, true) } else { earlier }
 }
 
@@ -198,36 +206,51 @@ pub(super) fn layer(layers: &Layers, earlier: (Decision, bool), agent: Option<&A
 const LOOK: usize = 4096;
 
 /// Whether the folder `dir` has an application in it, or in a folder in it, or
-/// is one by its contents. One that cannot be read is taken to.
-pub(super) fn has_application(dir: &Path) -> bool {
+/// is one by its contents; None where one of them cannot be read. One kept
+/// `elsewhere` than the folders of installed ones is known by its contents, and
+/// is none in a folder of builds or a cache.
+pub(super) fn has_application(dir: &Path, elsewhere: bool) -> Option<bool> {
     if dir.file_name().and_then(|n| n.to_str()).is_some_and(bundles::is_bundle) {
-        return dir.join("Contents").is_dir();
+        return Some(dir.join("Contents").is_dir());
     }
-    fn look(dir: &Path, down: usize, left: &mut usize) -> bool {
+    fn look(dir: &Path, elsewhere: bool, down: usize, left: &mut usize) -> Option<bool> {
         let entries = match std::fs::read_dir(dir) {
             Ok(entries) => entries,
-            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+            Err(e) => return (e.kind() == std::io::ErrorKind::NotFound).then_some(false),
         };
+        let mut found = Some(false);
         for e in entries.flatten() {
             if *left == 0 {
-                return false;
+                break;
             }
             *left -= 1;
-            if e.file_type().is_ok_and(|t| t.is_dir()) && (e.file_name().to_str().is_some_and(bundles::is_bundle) || (down > 0 && look(&e.path(), down - 1, left))) {
-                return true;
+            if !e.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let (path, name) = (e.path(), e.file_name());
+            let named = |is: fn(&str) -> bool| name.to_str().is_some_and(is);
+            if named(bundles::is_bundle) && (!elsewhere || path.join("Contents").is_dir()) {
+                return Some(true);
+            }
+            if down > 0 && !(elsewhere && named(bundles::is_made)) {
+                match look(&path, elsewhere, down - 1, left) {
+                    Some(false) => {}
+                    Some(true) => return Some(true),
+                    None => found = None,
+                }
             }
         }
-        false
+        found
     }
-    look(dir, 1, &mut { LOOK })
+    look(dir, elsewhere, 1, &mut { LOOK })
 }
 
 /// Whether the late path must refuse the message for what it changes in an
 /// installed application, by lineage if it can be had by `until`.
 pub(super) fn late(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> bool {
-    // Whose a place is is asked below, once the requester is known, and a folder
-    // only named like an application is let be.
-    let keep = |c: [Option<Change<'_>>; 2]| c.map(|c| c.filter(|c| judged(c, &|_| false, &|_| false)).and_then(|c| Some((Reached::of(c)?, c.path.to_owned()))));
+    // Whose a place is is asked below, once the requester is known, and no folder
+    // kept elsewhere is looked in, so the move of one is let be.
+    let keep = |c: [Option<Change<'_>>; 2]| c.map(|c| c.filter(|c| judged(c, false, &|_| false, &|_| Some(false))).and_then(|c| Some((Reached::of(c)?, c.path.to_owned()))));
     let of = |event, from: &str, to: &str, there: bool, f: &endpoint_sec::File<'_>| keep(ends(&Ends::of(event, from, to, f), there));
     let one = keep;
     let reached = match msg.event() {
@@ -311,7 +334,7 @@ mod tests {
     }
 
     fn judge(l: &Layers, t: Option<&AgentTag>, c: [Option<Change<'_>>; 2]) -> (Verdict, Option<&'static str>, bool) {
-        let (d, tell) = layer(l, (Decision::ALLOW, true), t, c, &|_| true);
+        let (d, tell) = layer(l, (Decision::ALLOW, true), t, c, &|_| Some(true));
         (d.would, d.rule, tell)
     }
 
@@ -356,7 +379,7 @@ mod tests {
         // A folder named like one, with no application's contents, is moved.
         let l = layers();
         let site = ends(&moved(AuthRename, "/Users/e2/sites/example.app", "/Users/e2/sites/old", true), false);
-        assert_eq!(layer(&l, (Decision::ALLOW, true), Some(&tag(AgentKind::ClaudeCode, "2.2")), site, &|_| false), (Decision::ALLOW, true));
+        assert_eq!(layer(&l, (Decision::ALLOW, true), Some(&tag(AgentKind::ClaudeCode, "2.2")), site, &|_| Some(false)), (Decision::ALLOW, true));
         assert_eq!(judge(&l, Some(&tag(AgentKind::ClaudeCode, "2.2")), change(AuthUnlink, "/Users/e2/sites/example.app", true, true)), LEFT);
     }
 
@@ -573,6 +596,80 @@ mod tests {
         assert_eq!(judge(&l, None, ends(&away, false)), LEFT);
     }
 
+    /// T1554: a folder that holds an application kept elsewhere, moved aside,
+    /// given a build folder's name, or moved into the session's own project,
+    /// each of which would make the application nobody's or the session's own.
+    #[test]
+    fn a_folder_that_holds_an_application_kept_elsewhere_is_refused_to_a_script_and_told_for_an_agent() {
+        for (from, to) in [
+            ("/Users/e2/Tools", "/Users/e2/Tools.old"),
+            ("/Users/e2/Tools", "/Users/e2/build"),
+            ("/Users/e2/Tools", "/Users/e2/work/app/Tools"),
+            ("/Users/Shared/Apps", "/private/tmp/Apps"),
+            ("/Volumes/Disk/Apps", "/Volumes/Disk/Caches"),
+        ] {
+            let l = layers();
+            let (script, agent) = (tag(AgentKind::InstallScript, "1.1"), tag(AgentKind::ClaudeCode, "2.2"));
+            for s in ["1.1", "2.2"] {
+                lock(&l.projects).note(s, "/Users/e2/work/app", std::time::SystemTime::now());
+            }
+            let c = ends(&moved(EventKind::AuthRename, from, to, true), false);
+            let asked = std::cell::RefCell::new(Vec::new());
+            let judge_by = |t: Option<&AgentTag>, answer: Option<bool>| {
+                let (d, tell) = layer(&l, (Decision::ALLOW, true), t, c, &|p| {
+                    asked.borrow_mut().push(p.to_owned());
+                    answer
+                });
+                (d.would, d.rule, tell)
+            };
+            assert_eq!(judge_by(Some(&script), Some(true)), DENY, "{from} {to}");
+            assert_eq!(judge_by(Some(&script), None), DENY, "not looked in, in time: {from} {to}");
+            assert_eq!(judge_by(Some(&script), Some(false)), LEFT, "none in it: {from} {to}");
+            assert_eq!(judge_by(Some(&agent), None), LEFT, "{from} {to}");
+            assert_eq!(judge_by(Some(&agent), Some(false)), LEFT, "{from} {to}");
+            assert_eq!(judge_by(Some(&agent), Some(true)), TOLD, "{from} {to}");
+            assert_eq!(judge_by(Some(&agent), Some(true)), LEFT, "told once: {from} {to}");
+            assert_eq!(*asked.borrow(), [from; 7]);
+            assert_eq!(judge_by(None, Some(true)), LEFT, "the developer");
+            assert_eq!(asked.borrow().len(), 7, "looked in for a session alone");
+        }
+    }
+
+    /// Ordinary moves of folders, none of which is looked in: in the session's
+    /// project, a temporary or a build's folder, a package manager's, a cache,
+    /// and one the session made.
+    #[test]
+    fn a_folder_of_the_sessions_own_or_of_a_build_is_moved_and_never_looked_in() {
+        let l = layers();
+        let never = |p: &str| -> Option<bool> { panic!("looked in {p}") };
+        for kind in [AgentKind::InstallScript, AgentKind::ClaudeCode] {
+            let t = tag(kind, "1.1");
+            lock(&l.projects).note("1.1", "/Users/e2/work/app", std::time::SystemTime::now());
+            lock(&l.trees).started(&t, None);
+            lock(&l.trees).made(Some(&t), "/Users/e2/tools/kit", None);
+            for (from, to) in [
+                ("/Users/e2/work/app/lib.tmp", "/Users/e2/work/app/lib"),
+                ("/private/tmp/unpacked", "/Users/e2/Tools"),
+                ("/private/var/folders/ab/cd/T/x", "/Users/e2/Tools"),
+                ("/Users/e2/other/node_modules/.x-1", "/Users/e2/other/node_modules/x"),
+                ("/Users/e2/Library/Caches/ms-playwright/a", "/Users/e2/Library/Caches/ms-playwright/b"),
+                ("/opt/homebrew/Cellar/python@3.13/3.13.1", "/opt/homebrew/Cellar/python@3.13/old"),
+                ("/Users/e2/tools/kit", "/Users/e2/tools/kit-1"),
+            ] {
+                let c = ends(&moved(EventKind::AuthRename, from, to, true), false);
+                assert_eq!(layer(&l, (Decision::ALLOW, true), Some(&t), c, &never), (Decision::ALLOW, true), "{kind:?} {from}");
+            }
+            // A copy, a file and what is no move take nothing away.
+            for c in [
+                ends(&moved(EventKind::AuthClone, "/Users/e2/Tools", "/Users/e2/Tools 2", true), false),
+                ends(&moved(EventKind::AuthRename, "/Users/e2/notes", "/Users/e2/notes.old", false), false),
+                change(EventKind::AuthUnlink, "/Users/e2/Tools", true, true),
+            ] {
+                assert_eq!(layer(&l, (Decision::ALLOW, true), Some(&t), c, &never), (Decision::ALLOW, true), "{kind:?} {c:?}");
+            }
+        }
+    }
+
     /// A project kept in a folder there is no application.
     #[test]
     fn a_folder_there_with_no_application_in_it_is_moved_by_a_script() {
@@ -582,7 +679,7 @@ mod tests {
         let asked = std::cell::RefCell::new(Vec::new());
         let none = |p: &str| {
             asked.borrow_mut().push(p.to_owned());
-            false
+            Some(false)
         };
         assert_eq!(layer(&l, (Decision::ALLOW, true), Some(&t), ends(&away, false), &none), (Decision::ALLOW, true));
         assert_eq!(*asked.borrow(), ["/Applications/Serve/htdocs/site/build.tmp"], "that folder is looked in, once");
@@ -600,11 +697,27 @@ mod tests {
             make(p);
         }
         std::fs::write(dir.join("none/notes.app"), "x").unwrap();
-        let found = |p: &str| has_application(&dir.join(p));
+        let found = |p: &str| has_application(&dir.join(p), false);
         let got = [found("direct"), found("below"), found("deep"), found("none"), found("gone")];
         let whole = [found("whole/Chat.app"), found("site/example.app")];
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!((got, whole), ([true, true, false, false, false], [true, false]));
+        assert_eq!((got, whole), ([true, true, false, false, false].map(Some), [true, false].map(Some)));
+    }
+
+    /// Outside the folders of installed ones a folder's name alone is not
+    /// enough, and a project with a build in it holds no application.
+    #[test]
+    fn an_application_kept_elsewhere_is_looked_for_by_its_contents_and_not_among_builds() {
+        let dir = std::env::temp_dir().join(format!("bundles-elsewhere-{}", std::process::id()));
+        let make = |p: &str| std::fs::create_dir_all(dir.join(p)).unwrap();
+        for p in ["direct/Chat.app/Contents", "below/2024/Suite.APP/Contents", "sites/example.app/src", "project/Build/My.app/Contents", "env/site-packages/X.app/Contents", "deep/a/b/Far.app/Contents"] {
+            make(p);
+        }
+        let got = ["direct", "below", "sites", "project", "env", "deep", "gone"].map(|p| has_application(&dir.join(p), true));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(got, [true, true, false, false, false, false, false].map(Some));
+        // One that is no folder, and so cannot be read as one.
+        assert_eq!(has_application(Path::new("/dev/null"), true), None);
     }
 
     #[test]
@@ -612,10 +725,10 @@ mod tests {
         let l = layers();
         let other = |would| (Decision { would, rule: Some("R-036"), reason: "x" }, true);
         for t in [tag(AgentKind::InstallScript, "1.1"), tag(AgentKind::ClaudeCode, "2.2")] {
-            assert_eq!(layer(&l, other(Verdict::Deny), Some(&t), write(ASAR), &|_| true), other(Verdict::Deny));
+            assert_eq!(layer(&l, other(Verdict::Deny), Some(&t), write(ASAR), &|_| Some(true)), other(Verdict::Deny));
         }
-        assert_eq!(layer(&l, other(Verdict::Log), Some(&tag(AgentKind::ClaudeCode, "2.2")), write(ASAR), &|_| true), other(Verdict::Log));
-        assert_eq!(layer(&l, other(Verdict::Log), Some(&tag(AgentKind::InstallScript, "1.1")), write(ASAR), &|_| true).0.would, Verdict::Deny);
+        assert_eq!(layer(&l, other(Verdict::Log), Some(&tag(AgentKind::ClaudeCode, "2.2")), write(ASAR), &|_| Some(true)), other(Verdict::Log));
+        assert_eq!(layer(&l, other(Verdict::Log), Some(&tag(AgentKind::InstallScript, "1.1")), write(ASAR), &|_| Some(true)).0.would, Verdict::Deny);
     }
 
     /// Late, only a session shown to be refused it is: an agent's update and
@@ -682,10 +795,11 @@ mod tests {
     fn each_path_that_changes_a_file_asks_and_both_late_paths_do() {
         let es = include_str!("es.rs");
         for (head, call) in [
-            ("fn on_open(", "bundles::layer(&ctx.layers, planted, agent.as_ref(), bundles::write(&path), &|_| false)"),
-            ("fn on_change(", "bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| false)"),
-            ("fn defaults_decision(", "bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| false)"),
+            ("fn on_open(", "bundles::layer(&ctx.layers, planted, agent.as_ref(), bundles::write(&path), &|_| Some(false))"),
+            ("fn on_change(", "bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| Some(false))"),
+            ("fn defaults_decision(", "bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| Some(false))"),
             ("fn on_move(", "bundles::layer(&ctx.layers, (decision, tell), agent.as_ref(), bundles::ends(&ends, far.there == policy::persist::There::Something), &|f| ctx.fs().holds_application(dev, f))"),
+            ("fn on_move(", "if of_application {\n        rec.args = vec![policy::bundles::APPLICATION.what.to_owned()];"),
             ("fn fail_closed(", "bundles::late(ctx, msg, Instant::now(), current)"),
             ("fn late_refused(", "bundles::late(ctx, msg, until, current)"),
         ] {

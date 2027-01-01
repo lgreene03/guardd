@@ -382,7 +382,7 @@ fn named_end(rec: &Record) -> Option<End> {
         // its source.
         policy::persist::RULE => {
             let (from, to) = (policy::bundles::of(source), policy::bundles::of(destination));
-            let kept = policy::persist::places(source, true) || from.is_some() || (to.is_none() && policy::bundles::elsewhere(source).is_some());
+            let kept = policy::persist::places(source, true) || from.is_some() || of_application(rec) || (to.is_none() && policy::bundles::elsewhere(source).is_some());
             (to.is_some() || policy::bundles::elsewhere(destination).is_some()) && (rec.event == EventKind::AuthClone || !kept)
         }
         // The end a name is put at: an exchange puts one at either.
@@ -396,6 +396,11 @@ fn named_end(rec: &Record) -> Option<End> {
         _ => false,
     };
     Some(if at_destination { End::Destination } else { End::Source })
+}
+
+/// Whether `rec` is of a folder moved that its maker found an application in.
+fn of_application(rec: &Record) -> bool {
+    rec.rule.as_deref() == Some(policy::persist::RULE) && rec.args == [policy::bundles::APPLICATION.what]
 }
 
 /// The detail of R-044's block for a move that put something over a record.
@@ -595,6 +600,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         _ if rule == policy::elevate::RULE && matches!(rec.target, Target::Process(_)) => Some(policy::elevate::PROTECTED),
         _ if server.is_some() => server.map(policy::outside::Server::protected),
         _ if snapshot => Some(policy::mount::SNAPSHOT),
+        _ if of_application(rec) => Some(policy::bundles::APPLICATION),
         (policy::outside::LAUNCHD_RULE, "crontab" | "at" | "batch") => Some(policy::outside::SCHEDULED),
         (policy::prompt::RULE, "dscl" | "sudo" | "security") => Some(policy::prompt::CHECK),
         (policy::prompt::RULE, _) => Some(policy::prompt::PROMPT),
@@ -1684,6 +1690,21 @@ pub(crate) mod tests {
             };
             let b = block_of(&r, None, 5).unwrap();
             assert_eq!((b.file.as_str(), b.what.as_str(), b.detail.as_deref()), (file, what, detail), "{event:?} {source} {destination}");
+        }
+        // A folder whose path does not say what it holds, by the record's mark.
+        r.event = EventKind::AuthRename;
+        r.args = vec!["installed application".into()];
+        for destination in ["/Users/e2/build", "/Users/e2/Other.app"] {
+            r.target = Target::Move {
+                source: "/Users/e2/Tools".into(),
+                destination: destination.into(),
+                folder: true,
+                source_alias_of: None,
+                destination_alias_of: None,
+                counted_destination: false,
+            };
+            let b = block_of(&r, None, 5).unwrap();
+            assert_eq!((b.file.as_str(), b.what.as_str(), b.detail), ("/Users/e2/Tools", "installed application", Some(format!("rename to {destination}"))));
         }
     }
 
