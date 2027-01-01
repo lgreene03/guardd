@@ -3692,7 +3692,8 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
         false => (record::Args::default(), false),
     };
     let ran = policy::commands::Ran { path, args: &args.kept, script, history_off };
-    let inserts = exec.envs().any(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes())).then_some(Class::LibraryInserted);
+    let inserts = exec.envs().find(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes()));
+    let inserts = inserts.filter(|v| lock(state).puts_in_another(&tag.session, v.as_encoded_bytes())).map(|_| Class::LibraryInserted);
     let cwd = exec.cwd().map(|f| record::lossy(f.path()));
     let pipe = |fd| exec.fds().find(|f| u32::try_from(f.fd()) == Ok(fd))?.pipe_id();
     let (now, starter) = (model_token(&target.audit_token()).key, target.parent_audit_token().map(|t| model_token(&t).key));

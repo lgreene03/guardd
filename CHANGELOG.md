@@ -35,7 +35,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - Changes to editor settings, MCP server lists and git hooks in the project.
 - On macOS, an agent’s changes to an installed application in any of the places covered, once for each application in a session.
 - On macOS, a library an agent puts in `/Library/Frameworks`, `~/Library/Frameworks`, `/usr/local/lib` or Homebrew’s folders, once for each place in a session, and its change to what the Dock holds, once in a session.
-- On macOS, a package an agent has the system install, and a program a session starts with a library set to be loaded into it, once for each program in a session.
+- On macOS, a package an agent has the system install, and a program a session starts with libraries set to be loaded into it, once in a session for each set of libraries.
 - Files and programs with misleading names, and on macOS a copy of a system program signed again under another name, and a program whose signature claims to be Apple’s.
 - On macOS, a session’s removal of the mark that has macOS check a downloaded file before it opens, outside its project, once for each folder or application in a session.
 - On macOS, a session’s signal that ends or pauses a program outside it, such as a server in another terminal, once for each program in a session.

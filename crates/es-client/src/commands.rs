@@ -6,6 +6,7 @@
 //! told by that rule alone. What tells is a record of its own beside the
 //! exec's, with the kind and none of the arguments, which may hold a secret.
 
+use std::hash::{BuildHasher, RandomState};
 use std::time::SystemTime;
 
 use model::{AgentTag, Answer, ProcessKey, Record, Target, Verdict};
@@ -83,6 +84,10 @@ fn on_one_pipe(earlier: &Who, now: &Who) -> bool {
     share_a_session(earlier, now) && earlier.ended.is_none_or(|e| now.forked.is_some_and(|f| f <= e))
 }
 
+/// How many sets of libraries put into programs a session is told of. A test
+/// tool or a sanitiser has one or two, which every program it starts carries.
+const LIBRARY_SETS: usize = 8;
+
 /// What was told, and the ends of pipes whose other end has not been seen.
 #[derive(Default)]
 pub struct State {
@@ -90,6 +95,7 @@ pub struct State {
     saved: Saved,
     scripts: Scripts,
     told: Told,
+    keys: RandomState,
 }
 
 impl State {
@@ -100,9 +106,18 @@ impl State {
         self.scripts.ran(tag, now, by, ran) | signed.is_some_and(|path| self.scripts.ran(tag, now, by, &Ran { path, ..*ran }))
     }
 
+    /// Whether `variable`, which has the loader put libraries into a program,
+    /// names a set of them that `session` was not told of, and the session is
+    /// not past the most it is told of. What it names is known by a number
+    /// alone.
+    pub fn puts_in_another(&mut self, session: &str, variable: &[u8]) -> bool {
+        let class = Class::LibraryInserted.name();
+        let set = format!("{class} {:x}", self.keys.hash_one(variable));
+        !self.told.seen(session, &set) && (0..LIBRARY_SETS).any(|n| self.told.first(session, &format!("{class}, set {n}"))) && self.told.first(session, &set)
+    }
+
     /// The records `seen` makes of the exec that `exec` records: one for each
-    /// kind not yet told in its session, for a library put into a program each
-    /// program of its own, and one for the program that runs
+    /// kind not yet told in its session, and one for the program that runs
     /// what comes through a pipe once both its ends are seen.
     pub fn tells(&mut self, exec: &Record, seen: Seen) -> Vec<Record> {
         let mut out = Vec::new();
@@ -135,13 +150,9 @@ impl State {
 
     fn once(&mut self, exec: &Record, key: &str, class: Class) -> Option<Record> {
         let session = &exec.agent.as_ref()?.session;
-        // One program given a library is not the next, which may have asked for
-        // more protection.
-        let of_program = match &exec.target {
-            Target::Process(p) if class == Class::LibraryInserted => format!("{key} {}", p.path),
-            _ => key.to_owned(),
-        };
-        self.told.first(session, &of_program).then(|| Record { args: vec![class.name().to_owned()], ..told_beside(exec, tools::RULE) })
+        // Found only where it is to be told ([`State::puts_in_another`]).
+        let first = class == Class::LibraryInserted || self.told.first(session, key);
+        first.then(|| Record { args: vec![class.name().to_owned()], ..told_beside(exec, tools::RULE) })
     }
 }
 
@@ -264,19 +275,28 @@ mod tests {
         assert_eq!(seen("/bin/ls", &["ls", "-l"], "/bin/zsh", [Some(1), Some(2)]), None);
     }
 
-    /// T1574.006: each program a library is put into, and each once.
+    /// T1574.006: a set of libraries once in a session, whatever programs carry
+    /// it, with the first of them named, and no more than so many sets.
     #[test]
-    fn a_library_put_into_one_program_hides_none_put_into_another() {
+    fn a_library_put_into_every_program_of_a_run_is_told_once_and_another_again() {
         let mut s = State::default();
-        let mut told = |path| {
+        let mut told = |session: &str, path: &str, set: &str| {
+            let more: Vec<Class> = s.puts_in_another(session, format!("DYLD_INSERT_LIBRARIES={set}").as_bytes()).then_some(Class::LibraryInserted).into_iter().collect();
             let args = ["x".to_owned()];
-            let ran = Ran { path, args: &args, script: None, history_off: false };
-            let seen = look(&ran, None, None, "/bin/zsh", None, vec![Class::LibraryInserted], |_| None).expect(path);
-            kinds(&s.tells(&exec("a", 7, path), seen)).len()
+            let seen = look(&Ran { path, args: &args, script: None, history_off: false }, None, None, "/bin/zsh", None, more, |_| None)?;
+            let Target::Process(p) = s.tells(&exec(session, 7, path), seen).pop()?.target else { panic!() };
+            Some(p.path)
         };
-        assert_eq!(told("/Users/dev/app/target/debug/app"), 1);
-        assert_eq!(told("/Users/dev/app/target/debug/app"), 0);
-        assert_eq!(told("/Applications/Signal.app/Contents/MacOS/Signal"), 1);
+        let asan = "/opt/llvm/libclang_rt.asan_osx_dynamic.dylib";
+        assert_eq!(told("a", "/opt/homebrew/bin/cmake", asan).as_deref(), Some("/opt/homebrew/bin/cmake"));
+        for path in ["/opt/homebrew/bin/cmake", "/Users/dev/app/build/test-1", "/Applications/Signal.app/Contents/MacOS/Signal"] {
+            assert_eq!(told("a", path, asan), None, "{path}");
+        }
+        assert!(told("a", "/Applications/Signal.app/Contents/MacOS/Signal", "/private/tmp/x.dylib").is_some());
+        assert!(told("b", "/opt/homebrew/bin/cmake", asan).is_some(), "another session");
+        let more = (0..20).filter(|n| told("a", "/Users/dev/x", &format!("/private/tmp/{n}.dylib")).is_some()).count();
+        assert_eq!(more, LIBRARY_SETS - 2);
+        assert!(told("b", "/Users/dev/x", "/private/tmp/0.dylib").is_some());
     }
 
     /// A script is run by its interpreter's file, and is told by its own name.
@@ -538,7 +558,8 @@ mod tests {
             "let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);",
             "let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);",
             "crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).chain(inserts).collect(), pipe)",
-            "let inserts = exec.envs().any(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes())).then_some(Class::LibraryInserted);",
+            "let inserts = exec.envs().find(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes()));",
+            "let inserts = inserts.filter(|v| lock(state).puts_in_another(&tag.session, v.as_encoded_bytes())).map(|_| Class::LibraryInserted);",
         ] {
             assert!(look.contains(part), "no {part}");
         }
