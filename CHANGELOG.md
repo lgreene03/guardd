@@ -21,7 +21,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - On macOS, changing the Mac’s own settings, such as its firewall, and writing to, moving or deleting its logs.
 - Opening a disk’s device for writing. On macOS, `hdiutil` and `diskutil image` can still make a disk image.
 - On macOS, an install or build script’s changes to an installed application, to the folders programs share libraries from, and to what the Dock holds. An application is covered wherever it is kept, but for the project, a folder the session made, and temporary, build and cache folders.
-- On macOS, `installer`, which installs a package, to install and build scripts, a CI job’s step and code from outside, since the package’s own scripts run as root outside the session.
+- On macOS, `installer`, which installs a package, to install and build scripts and code from outside, since the package’s own scripts run as root outside the session.
 - `sudo` and the other usual ways to root.
 - Changing or stopping Guard.
 - Changing many files outside the project at once.
