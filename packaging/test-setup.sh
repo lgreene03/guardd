@@ -17,6 +17,23 @@ here="$(mktemp -d "${TMPDIR:-/tmp}/guard-setup-test.XXXXXX")"
 trap 'rm -rf "$here"' EXIT
 lib="$here/lib.sh"
 sed -e 's/^\[ "\$(id -u)" -eq 0 \] || die .*$/:/' -e '/^case "\${1:-}" in$/,$d' "$repo/packaging/guard-setup.sh" > "$lib"
+# plutil as it is on macOS 15, where a key that is not there is said where the
+# value goes: what reads it must go by its exit status.
+mkdir "$here/stubs"
+cat > "$here/stubs/plutil" << 'PLUTIL'
+#!/bin/sh
+out="$(/usr/bin/plutil "$@" && printf x)" && { printf '%s' "${out%x}"; exit 0; }
+echo "Could not extract value, error: No value at that key path or invalid key path"
+exit 1
+PLUTIL
+chmod 755 "$here/stubs/plutil"
+PATH="$here/stubs:$PATH"
+# What plutil says with ARGS, or DEFAULT where it fails.
+plutil_or() {
+	po_default="$1"
+	shift
+	if po_v="$(plutil "$@" 2> /dev/null)"; then printf '%s\n' "$po_v"; else printf '%s\n' "$po_default"; fi
+}
 fails=0
 ok() { echo "ok   $*"; }
 bad() {
@@ -2483,7 +2500,7 @@ daemon_takes() {
 	dt_json="$(plutil -extract analyser json -o - "$1" 2> /dev/null)" || return 0
 	dt_rest="$(printf '%s' "$dt_json" | sed -e 's/"action":"[a-z]*"//' -e 's/"detectors":\[[^]]*\]//' -e 's/"per_day":[0-9]*//' -e 's/,//g')"
 	[ "$dt_rest" = '{}' ] || { echo "a field guardd does not know in $dt_json"; return 1; }
-	dt_action="$(plutil -extract analyser.action raw -expect string -o - "$1" 2> /dev/null || echo off)"
+	dt_action="$(plutil_or off -extract analyser.action raw -expect string -o - "$1")"
 	case "$dt_action" in off | told | paused) ;; *) echo "the action $dt_action"; return 1 ;; esac
 	dt_n=0
 	dt_seen=" "
@@ -2513,7 +2530,7 @@ analyse_takes() {
 		esac
 	done
 	[ "$(plutil -extract version raw -expect integer -o - "$1" 2> /dev/null)" = 1 ] || { echo "no version 1"; return 1; }
-	at_rest="$(plutil -extract detectors json -o - "$1" 2> /dev/null || echo '{}')"
+	at_rest="$(plutil_or '{}' -extract detectors json -o - "$1")"
 	for at_d in $dt_twelve; do
 		for at_s in off shadow told hold; do
 			at_rest="$(printf '%s' "$at_rest" | sed "s/\"$at_d\":\"$at_s\"//")"
@@ -2523,7 +2540,7 @@ analyse_takes() {
 	[ "$at_rest" = '{}' ] || { echo "detectors it does not take: $at_rest"; return 1; }
 }
 # FILE's detector state as the analyser reads it: shadow when unnamed.
-detector_state() { plutil -extract "detectors.$2" raw -expect string -o - "$1" 2> /dev/null || echo shadow; }
+detector_state() { plutil_or shadow -extract "detectors.$2" raw -expect string -o - "$1"; }
 # guard-setup status over the scratch root, its lines only.
 fake_status() {
 	(
@@ -3236,7 +3253,7 @@ fresh_root
 # guardd's configuration and declares it beside the control service's in the
 # launchd job; off, and nothing given, write neither; an upgrade keeps both
 # with the switch kept and removes both when it is turned off.
-ns_key() { plutil -extract network_service raw -o - "$fr/Guard/guardd.json" 2> /dev/null || echo none; }
+ns_key() { plutil_or none -extract network_service raw -o - "$fr/Guard/guardd.json"; }
 ns_mach() { plutil -convert json -o - "$fr/guardd.plist" 2> /dev/null | grep -c '"local.guard.network.a":true'; }
 ns_ctl() { plutil -convert json -o - "$fr/guardd.plist" 2> /dev/null | grep -c '"local.guard.control.a":true'; }
 ns_state() { printf '%s/%s/%s' "$(ns_key)" "$(ns_mach)" "$(ns_ctl)"; }
@@ -3284,7 +3301,7 @@ fi
 # only when given and not kept by an upgrade; and it is refused when it is
 # malformed, all zero, or given with the layer off, before anything changes.
 fh_hash=2e3eb377881dca0f24c407abcc4b933ec3d66ecf
-fh_key() { plutil -extract network_filter_cdhash raw -o - "$fr/Guard/guardd.json" 2> /dev/null || echo none; }
+fh_key() { plutil_or none -extract network_filter_cdhash raw -o - "$fr/Guard/guardd.json"; }
 fresh_root
 s1="$(fake_install --network told)"
 k1="$(fh_key)"
