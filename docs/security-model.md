@@ -352,7 +352,7 @@ Some ways to stop a program are not told. A session can put its own process in t
 
 **What a command does to a file or a service is told by its form.** R-103 tells each kind once in a session, and never refuses. Where ordinary work has done one first, a later one of the same kind is not told:
 
-- a `chmod`, `install` or `setcap` that gives a file a set-user-ID bit or a capability, one that gives it a set-group-ID bit, and a mode that lets every account write to it. `chmod +x`, `755` and `644` are not told, since a build runs them all day, nor the set-group-ID bit on a folder, nor a shared folder with the sticky bit, as `/tmp` has;
+- a `chmod`, `install` or `setcap` that gives a file a set-user-ID bit or a capability, one that gives it a set-group-ID bit, and a mode that lets every account write to it. `chmod +x`, `755` and `644` are not told, since a build runs them all day, nor the set-group-ID bit given to folders alone, up to 16 in one command, nor a mode with the sticky bit, as `/tmp` has, whether on a folder or a file;
 - a change of a file’s access list, of the mark that locks it (`chflags uchg`, `chattr +i`), or, by a session that is root, of its owner, each a kind of its own;
 - a `touch`, `SetFile` or `debugfs` that gives a file a time other than now. A plain `touch` is not told;
 - the machine’s clock set by `date`, `timedatectl` or `systemsetup`;
@@ -363,6 +363,8 @@ Some ways to stop a program are not told. A session can put its own process in t
 - a well-known security program stopped through `systemctl`, `service`, `launchctl`, `pkill` or `killall`. Falco, LuLu, OverSight, Santa and Aegis, whose names are everyday words, count only where the name stands alone.
 
 Ordinary work meets some of these: a container’s set-up that runs `chmod 777` or `chown` as root, a package build that sets every file’s time with `touch -d`, a test of a cache’s age, and a developer’s own LDAP or Kerberos server.
+
+**Two of these read a file’s mode as the command starts.** They are `chmod --reference`, for the mode it copies, and `chmod g+s`, to see whether it is given folders alone. A reference file that is itself a link is not read, nor on Linux one reached through a linked folder. On Linux the read has no time limit, so a name on a network share that does not answer can hold the daemon until it does, and a command inside a container is judged by the host’s file of the same path.
 
 **Program names are weak evidence.** R-103 knows a program by its file name, and on macOS by its signature too, so a renamed copy on Linux is missed, and so is the same act done inside another program. The commands that change Linux’s firewall, its audit rules, SELinux’s mode and kernel settings, and those that delete a file system’s snapshots, are known this way alone. Deleting the files a backup program keeps is not told. An application built on Electron or Chromium is told when a flag names a program for it to start, but not when it is run as Node.js or with its debugger open, which developers do. Setting up a container’s network or a virtual machine as root uses them too, and is told once for each kind in a session. A raw device that something else opened and handed to the session is not judged either.
 
