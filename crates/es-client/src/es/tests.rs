@@ -2285,6 +2285,53 @@ fn each_technique_claimed_is_told_by_where_it_connects() {
     }
 }
 
+/// T1021.005, T1071.002, T1071.003, T1071.005 and T1219.002: where the port
+/// makes a service plain, the record says which kind it is; told once to each
+/// session, whatever another was told. Ports ordinary work uses say no more
+/// than that the address is new.
+#[test]
+fn a_connection_to_a_known_port_says_what_kind_of_service_is_there() {
+    use policy::addressed::Kind;
+    let (tracker, claude, npm) = seeded_tracker();
+    let names = crate::connections::Names::default();
+    let now = Instant::now();
+    assert!(!names.settled(now, now));
+    names.look_up(now, &|_| Vec::new());
+    let (tx, rx) = std::sync::mpsc::sync_channel(64);
+    let shared = net_shared(tx, 64);
+    let feed = Mutex::new(Feed::default());
+    let mut offered = crate::net_tell::Offered::default();
+    let mut say = |token, session: &str, to: &str| {
+        let tag = AgentTag { session: session.into(), ..lock(&tracker).attribute(token, None).expect("in a session") };
+        assert!(connection_told(&Connection { tag, actor: net_actor(token), to: Some(to.parse().unwrap()) }, &names, now, now, &tracker, &shared));
+        let (t, rec) = rx.try_recv().unwrap_or_else(|_| panic!("{to} is told"));
+        let (before, said) = (lock(&feed).total(), rec.args.clone());
+        tell_net(&NetSinks { feed: &feed, write: &|_| (), say: &|_| () }, &t, rec, &mut offered);
+        (said, lock(&feed).total() - before)
+    };
+    for (to, kind) in [
+        ("192.168.1.20:5900", Kind::Screen),
+        ("203.0.113.9:3389", Kind::Screen),
+        ("203.0.113.9:21116", Kind::Screen),
+        ("203.0.113.9:21", Kind::Files),
+        ("192.168.1.20:445", Kind::Files),
+        ("203.0.113.9:587", Kind::Mail),
+        ("[2001:db8::9]:993", Kind::Mail),
+        ("203.0.113.9:1883", Kind::Messages),
+        ("203.0.113.9:5671", Kind::Messages),
+    ] {
+        for token in [claude, npm] {
+            assert_eq!(say(token, &format!("{}.1", token.key.pid), to), (vec![kind.reason().to_owned()], 1), "{to}");
+        }
+        let again = say(claude, &format!("{}.1", claude.key.pid), to).1;
+        assert_eq!((again, say(claude, "other.1", to).1), (0, 1), "{to}: once a session, and in each");
+    }
+    let plain = policy::net::reason(policy::net::Class::Other);
+    for to in ["203.0.113.9:443", "203.0.113.9:22", "192.168.1.20:5432", "203.0.113.9:9001"] {
+        assert_eq!(say(claude, "1.1", to), (vec![plain.to_owned()], 1), "{to}");
+    }
+}
+
 /// A script's connection to a place no list names is recorded as one that
 /// would have been refused and was let through, whatever the switch asks,
 /// and never charged as a refusal, however many places it reaches; its

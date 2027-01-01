@@ -103,7 +103,7 @@
 #            69 cases (records-check.sh)
 #   Connections a session's connections told from its sockets, with no filter
 #            (R-023), each beside the developer's own, and none with the
-#            setting off; at least 37 cases (connections-check.sh)
+#            setting off; at least 40 cases (connections-check.sh)
 #   Settings what a session may change of the machine's own settings (R-037):
 #            the firewall's, packet filter's, assessment's, trust store's and
 #            disk tools' changes refused as root through sudo, the places of

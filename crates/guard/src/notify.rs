@@ -223,6 +223,9 @@ impl Grouper {
             } else if b.rule == policy::devices::RULE && b.detail.as_deref() == Some(policy::devices::mac::PACKET) {
                 // Any packet device will do for a program, and two may open one.
                 &format!("{} {}", policy::devices::mac::PACKET, b.process)
+            } else if let Some(o) = words::opened_elsewhere(b) {
+                // Not counted away by an application opened before it.
+                if o == policy::outside::Opens::Screen { "open another screen" } else { "open a file server" }
             } else if b.rule == policy::outside::OTHER_APP_RULE && b.event == "helper" {
                 // And one helper after another.
                 &format!("helper {}", b.detail.as_deref().unwrap_or_default())
@@ -1330,6 +1333,33 @@ mod tests {
         }
     }
 
+    /// T1021.005 and T1071.002: an `open` of another computer's screen, and one
+    /// of a file server, is each posted once to a session, whatever it had
+    /// another application open before.
+    #[test]
+    fn an_open_of_another_machine_is_posted_after_an_open_of_an_application() {
+        let mut g = Grouper::new(None);
+        let now = Instant::now();
+        let mut b = block();
+        (b.rule, b.event, b.file, b.outcome) = (policy::outside::OTHER_APP_RULE.into(), "open".into(), "/usr/bin/open".into(), Outcome::Told);
+        for (detail, want) in [
+            ("open -a Simulator", Some("Claude Code had another app open something")),
+            ("open -a Google Chrome x.html", None),
+            ("open vnc://192.168.1.20", Some("Claude Code had an app open another computer's screen")),
+            ("open /tmp/Desk.vncloc", None),
+            ("open smb://nas/share", Some("Claude Code had an app open a file server")),
+            ("open ftp://nas/x", None),
+        ] {
+            b.detail = Some(detail.into());
+            let title = match g.decide(&b, now) {
+                Action::Post(title, _) => Some(title),
+                Action::Counted => None,
+                other => panic!("{detail}: {other:?}"),
+            };
+            assert_eq!(title.as_deref(), want, "{detail}");
+        }
+    }
+
     /// A packet device opened is posted once for each program, whichever of
     /// the devices it opens (R-102); another device is by its own name.
     #[test]
@@ -1408,6 +1438,14 @@ mod tests {
             (b.file, b.detail) = (file.into(), Some(policy::net::reason(class).into()));
             assert!(matches!(g.decide(&b, now + WINDOW), Action::Post(..)), "{file}");
             assert_eq!(g.decide(&b, now + WINDOW), Action::Counted, "{file}");
+        }
+        // So is the first of each kind of service, in every session.
+        for (n, k) in policy::addressed::KINDS.into_iter().enumerate() {
+            let now = now + WINDOW * (n as u32 + 4);
+            for (session, file, post) in [("800.2", "203.0.113.5:25", true), ("800.2", "203.0.113.6:25", false), ("801.2", "203.0.113.5:25", true)] {
+                let b = Block { session: session.into(), file: file.into(), detail: Some(k.reason().into()), ..b.clone() };
+                assert_eq!(matches!(g.decide(&b, now), Action::Post(..)), post, "{k:?} {session} {file}");
+            }
         }
         // Nor is a raw socket counted among them, which is no destination.
         (b.file, b.detail) = ("packet socket".into(), Some(policy::net::reason(policy::net::Class::RawSocket).into()));

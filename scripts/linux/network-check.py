@@ -2,7 +2,8 @@
 """network-check.sh's stand-ins and clients, each a mode of this one file,
 with Ubuntu's python3 alone, so nothing is downloaded. Every address is a
 documentation range's (203.0.113.0/24, 2001:db8::/32) inside the VM, and
-every name ends in .test; nothing here reaches a public host.
+every name ends in .test but three of well-known services, which the
+stand-in answers with such an address too; nothing here reaches a public host.
 
 Servers, run by the check as root in the network namespace guardnet:
   serve ADDR PORT...          TCP servers that answer "hello" and close, and
@@ -10,9 +11,10 @@ Servers, run by the check as root in the network namespace guardnet:
   sink ADDR PORT...           a TCP server at each PORT that reads the eight
                               bytes of a length, then so many bytes, and
                               answers "ok" (send's other end)
-  dns LOG TTL ADDR...         an authoritative server for guard.test on
-                              port 53 of each ADDR, by UDP and TCP, each
-                              question it is asked written to LOG
+  dns LOG TTL ADDR...         an authoritative server for guard.test and
+                              the three names on port 53 of each ADDR, by
+                              UDP and TCP, each question it is asked written
+                              to LOG
   listen ADDR PORT PIDFILE    one TCP server and its UDP twin, its pid in
                               PIDFILE once it listens (this machine's
                               listeners, run by the check where it says)
@@ -260,6 +262,10 @@ ZONE = {
     "exfil.guard.test": ("203.0.113.66", "2001:db8::66"),
     "other.guard.test": ("203.0.113.67", "2001:db8::67"),
     "down.guard.test": ("203.0.113.67", "2001:db8::67"),
+    "pastebin.com": ("203.0.113.68", "2001:db8::68"),
+    "shared.guard.test": ("203.0.113.68", "2001:db8::68"),
+    "hooks.slack.com": ("203.0.113.69", "2001:db8::69"),
+    "guard-check.s3.eu-west-1.amazonaws.com": ("203.0.113.70", "2001:db8::70"),
 }
 
 

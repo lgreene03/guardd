@@ -173,6 +173,17 @@ pub fn net_counts_as_refusal(verdict: Verdict, mode: Mode) -> bool {
     }
 }
 
+/// Why R-023 judges `e`, to an address `names` name, the newest first: what
+/// kind of service is there, where its port or the newest name says; `own` is
+/// its session's own server.
+pub fn net_reason(e: &Event, names: &[String], own: bool) -> &'static str {
+    match &e.target {
+        _ if own => policy::net::OWN_AGAIN,
+        Target::Net { class, port, .. } => policy::addressed::reason(*class, *port, names),
+        _ => "",
+    }
+}
+
 /// How often R-023's `e`, to an address `names` name, is told
 /// (`policy::often`): one the rule tells of, or a refusal `--network told`
 /// lets through while the daemon enforces, and none else.
@@ -1324,6 +1335,53 @@ mod tests {
         ] {
             from += body[from..].find(want).unwrap_or_else(|| panic!("no {want} there"));
         }
+    }
+
+    /// T1021.005, T1071.002, T1071.003, T1071.005 and T1219.002: a port that
+    /// makes a service plain is said, a datagram's too; and, T1567.002,
+    /// T1567.003 and T1567.004, the newest name looked up; told to every
+    /// session. A server of this machine, ports ordinary work uses and an
+    /// older name at the same address say no more than that it is new.
+    #[test]
+    fn a_known_port_or_name_says_what_kind_of_service_is_there() {
+        use policy::addressed::Kind as Service;
+        use policy::net::{Class, reason};
+        let e = |verdict, class, port, kind| Event {
+            kind: Kind::Net,
+            rule: 23,
+            target: Target::Net { addr: Some("203.0.113.66".parse().unwrap()), port, class, send: false, received: false, family: 2, kind, protocol: 0, index: 4 },
+            ..event(23, verdict, Target::Unix(Vec::new()))
+        };
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        for (port, kind, n, want) in [
+            (5901, 1, &[][..], Service::Screen),
+            (21118, 1, &[], Service::Screen),
+            (445, 1, &[], Service::Files),
+            (69, 2, &[], Service::Files),
+            (25, 1, &["mail.example.com"], Service::Mail),
+            (8883, 1, &[], Service::Messages),
+            (443, 1, &["pastebin.com"], Service::Pasted),
+            (443, 1, &["hooks.slack.com", "slack.com"], Service::Webhook),
+            (443, 1, &["bucket.s3.eu-west-1.amazonaws.com"], Service::Stored),
+            (443, 1, &["bucket.storage.googleapis.com"], Service::Stored),
+        ] {
+            for verdict in [Verdict::Told, Verdict::WouldRefuse, Verdict::Refused] {
+                let e = e(verdict, Class::Other, port, kind);
+                assert_eq!(net_reason(&e, &names(n), false), want.reason(), "{port} {n:?}");
+                assert_eq!(net_often(&e, &names(n), Some(&tag()), Mode::Enforce), Often::Session, "{port} {n:?}");
+            }
+        }
+        for (port, n) in [(443, &["github.com"][..]), (443, &["github.com", "gist.github.com"]), (443, &[]), (22, &[]), (5432, &["db.example.com"]), (53, &[])] {
+            assert_eq!(net_reason(&e(Verdict::Told, Class::Other, port, 1), &names(n), false), reason(Class::Other), "{port} {n:?}");
+        }
+        for class in [Class::Listener, Class::OwnPending, Class::OwnListen] {
+            for port in [25, 1883, 5432, 5672, 5900] {
+                assert_eq!(net_reason(&e(Verdict::Told, class, port, 1), &[], false), reason(class), "{port}");
+            }
+        }
+        assert_eq!(net_reason(&e(Verdict::Told, Class::OwnPending, 5672, 1), &[], true), policy::net::OWN_AGAIN);
+        let run = include_str!("run.rs");
+        assert!(run.contains("let reason = tell::net_reason(e, &names, own);"));
     }
 
     /// R-023's lines: the verdict, connection or send, the destination with

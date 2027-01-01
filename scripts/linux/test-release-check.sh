@@ -205,7 +205,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in network-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_NETWORK_PASS:-239}"
+lines pass: "${FAKE_NETWORK_PASS:-252}"
 EOF
 } > "$G/scripts/linux/network-check.sh"
 {
@@ -1262,11 +1262,11 @@ grep -E -q "^content +pass +[0-9]+s  65 passed, 0 failed, at least 65 expected$"
 run content-fewer FAKE_CONTENT_PASS=64 -- content
 has_line content FAIL && [ "$rc" = 1 ] && pass "64 of content-check.sh's 65 cases: content fails, exit 1" || fail "content fewer: exit $rc: $(grep '^content' "$out/summary.txt")"
 # network: network-check.sh, the network layer behind its switch, counted
-# against its 239 cases, given a folder to keep what it makes in.
+# against its 252 cases, given a folder to keep what it makes in.
 run network -- network
-grep -E -q "^network +pass +[0-9]+s  239 passed, 0 failed, at least 239 expected$" "$out/summary.txt" && pass "network runs network-check.sh, at least 239 expected" || fail "network: $(cat "$out/summary.txt" 2> /dev/null)"
-run network-fewer FAKE_NETWORK_PASS=238 -- network
-has_line network FAIL && [ "$rc" = 1 ] && pass "238 of network-check.sh's 239 cases: network fails, exit 1" || fail "network fewer: exit $rc: $(grep '^network' "$out/summary.txt")"
+grep -E -q "^network +pass +[0-9]+s  252 passed, 0 failed, at least 252 expected$" "$out/summary.txt" && pass "network runs network-check.sh, at least 252 expected" || fail "network: $(cat "$out/summary.txt" 2> /dev/null)"
+run network-fewer FAKE_NETWORK_PASS=251 -- network
+has_line network FAIL && [ "$rc" = 1 ] && pass "251 of network-check.sh's 252 cases: network fails, exit 1" || fail "network fewer: exit $rc: $(grep '^network' "$out/summary.txt")"
 # tripwire: tripwire-check.sh, the probing tripwire in each setting,
 # counted against its 48 cases, given a folder to keep what it makes in.
 run tripwire -- tripwire

@@ -103,9 +103,10 @@
 #   attacks     the install script's crontab of a decoy
 #               table and its dscl . -authonly are refused, as are its reads
 #               of a decoy .env and ~/.zsh_history and its write into the
-#               project's .github/workflows; the agent's open -na Terminal
-#               and its write of a workflow inside its project are told; the
-#               agent reads the .env and the developer the history. A Ruby
+#               project's .github/workflows; the agent's open -na Terminal,
+#               its open of a vnc: URL, which Screen Sharing connects for, and
+#               its write of a workflow inside its project are told, and its
+#               open of the project's folder is not; the agent reads the .env and the developer the history. A Ruby
 #               gem's own build is refused the .env, and the developer's
 #               own extconf.rb reads it.
 #               The script's sudo -S, security
@@ -1520,6 +1521,7 @@ attacks)
 	echo "Told for the agent"
 	mark="$(log_mark)"
 	agent "open -na Terminal" > /dev/null
+	opened="$(agent "open -g vnc://203.0.113.27; open -g .; echo folder-open-ended \$?" | sed -n 's/^folder-open-ended //p')"
 	as works agent-workflow agent "echo 'name: decoy' > .github/workflows/decoy.yml"
 	since="$(log_since "$mark")"
 	if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -F '"would":"log"' | grep -q -F '"-na"'; then
@@ -1528,6 +1530,26 @@ attacks)
 		say "told-open-na-terminal: NOT told"
 		status=1
 	fi
+	if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -F '"would":"log"' | grep -q -F '"vnc://203.0.113.27"'; then
+		say "told-open-screen-sharing: told"
+	else
+		say "told-open-screen-sharing: NOT told"
+		status=1
+	fi
+	case "$opened" in
+	"" | 126 | 127 | 137)
+		say "open-folder: NOT run (ended ${opened:-unsaid})"
+		status=1
+		;;
+	*)
+		if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -q -F '"-g","."'; then
+			say "open-folder: NOT let be (an open of the project's own folder is told)"
+			status=1
+		else
+			say "open-folder: not told, as wanted"
+		fi
+		;;
+	esac
 	if printf '%s\n' "$since" | grep -F '"rule":"R-013"' | grep -F '"would":"log"' | grep -q -F "$project/.github/workflows/decoy.yml"; then
 		say "told-workflow: told"
 	else

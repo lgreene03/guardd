@@ -27,7 +27,8 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 
 ### Told by default
 
-- Connections to new servers, and large amounts sent.
+- Connections to new servers, and large amounts sent. A well-known port is named for what it is, such as a mail server’s, a screen-sharing or a file-transfer port; on Linux so is a pasted-text site, a chat or webhook service or a file-storage service on a short list, once for each kind in a session.
+- On macOS, a session that opens another computer’s screen or a file server, by an address such as `vnc://` or `smb://` or by a saved location file. Where Guard watches code from outside, it tells you of that code’s too and does not refuse it.
 - A session that renames 20 of your files within an hour to add the same ending, as ransomware does, in its project or in your home folder, once in a session.
 - A session’s first read from and first write to each removable disk or network share outside its project.
 - On Linux, a session that opens a raw or packet socket, as a tool that watches the network does, once in a session.

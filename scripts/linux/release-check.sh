@@ -387,7 +387,7 @@ remote:67
 exposed:59
 content:65
 canaries:20
-network:239
+network:252
 tripwire:48
 signin:39
 netdefault:35

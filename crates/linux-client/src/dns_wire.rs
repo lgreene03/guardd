@@ -13,7 +13,8 @@
 //!   on `list`, answered `OK` once the daemon has admitted them, `FULL`
 //!   where the admitted map had no room for one, or `NO`.
 //! - `NAME name address...`, an answer's addresses for the daemon to name
-//!   told destinations by, never admitted; no answer.
+//!   told destinations by, never admitted; no answer, but the daemon closes
+//!   the connection once it has the name, and the forwarder waits for that.
 //! - `REFUSED port name`, a question refused at `port`; no answer.
 //! - `TOLD port name`, one let through at `port` that would have been
 //!   refused; no answer.

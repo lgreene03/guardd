@@ -8,7 +8,7 @@ use control::protocol::{Block, Outcome};
 use model::{AgentKind, EventKind, Outer, Target};
 use policy::Platform;
 use policy::listen::Risk;
-use policy::outside::Server;
+use policy::outside::{Opens, Server};
 
 use crate::saying::{Act, NOT_ASKED, Worry, advice, alert, article, ending, place, laid_out, who, with_log};
 use crate::time;
@@ -1317,6 +1317,30 @@ fn opened_app(detail: &str) -> Option<String> {
     None
 }
 
+/// A detail longer than this may have been cut, and what was cut could have run
+/// something.
+const WHOLE_DETAIL: usize = 512;
+
+/// What a told `open` of R-018's connects to, where that is all it asked for:
+/// another computer's screen or a file server. One that also names an
+/// application is not, but for the two of macOS's own that connect, where what
+/// follows the name is an option or a URL and so no more of the name.
+pub fn opened_elsewhere(b: &Block) -> Option<Opens> {
+    let told = b.rule == policy::outside::OTHER_APP_RULE && b.event == "open" && b.outcome == Outcome::Told;
+    let detail = b.detail.as_deref().filter(|d| told && d.len() <= WHOLE_DETAIL && !d.contains(" cut]"))?;
+    let own = [" -a Screen Sharing ", " -b com.apple.ScreenSharing ", " -a Finder ", " -b com.apple.finder "];
+    let plain = own.iter().fold(detail.to_owned(), |d, named| match d.split_once(named) {
+        Some((before, after)) if after.starts_with('-') || after.split(' ').next().is_some_and(|w| w.contains(':')) => format!("{before} {after}"),
+        _ => d,
+    });
+    policy::outside::opens(&plain.split_whitespace().collect::<Vec<_>>()).filter(|o| *o != Opens::Runs)
+}
+
+/// What is at the other end of [`opened_elsewhere`].
+fn elsewhere(o: Opens) -> &'static str {
+    if o == Opens::Screen { "another computer's screen" } else { "a file server" }
+}
+
 /// Whether a block of R-013 is about a program on the PATH, or a folder of
 /// them.
 fn on_path(b: &Block) -> bool {
@@ -1634,6 +1658,7 @@ fn layer_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
             Some(verb) => format!("have launchd run a job, with launchctl {verb}"),
             None => "have launchd run a job".to_owned(),
         },
+        (Layer::OtherApp, "open") if let Some(o) = opened_elsewhere(b) => format!("have another application open {}", elsewhere(o)),
         (Layer::OtherApp, "open") => match b.detail.as_deref().and_then(opened_app) {
             Some(app) => format!("have {app} open something, which can run commands outside the session"),
             None => "have another application open something, which can run commands outside the session".to_owned(),
@@ -1729,6 +1754,9 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::OtherApp if b.event == "helper" => "Guard learns of this only once the connection is made, and cannot see what is asked of the helper, so it tells you",
         Layer::OtherApp if b.event == "connect" => {
             "a container can use every folder the engine shares with it, often your whole home and the credentials in it, and Guard does not see what it does there, so it tells you"
+        }
+        Layer::OtherApp if opened_elsewhere(b).is_some() => {
+            "that application makes the connection, so Guard cannot see what is done there, and it lets this through and tells you instead"
         }
         Layer::OtherApp if b.profile().asking_refused => {
             "code from outside may not ask another application to act, which would run commands outside the session"
@@ -2685,6 +2713,7 @@ pub(crate) fn act_of(b: &Block, home: Option<&str>, platform: Platform) -> (Act,
 fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
     let path = shown(&b.file, home);
     match l {
+        Layer::OtherApp if let Some(o) = opened_elsewhere(b) => format!("open {} in another app", elsewhere(o)),
         Layer::OtherApp if b.event == "open" => match b.detail.as_deref().and_then(opened_app) {
             Some(app) => format!("open something in {app}"),
             None => "open something in another app".to_owned(),
@@ -2808,6 +2837,10 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
         },
         Layer::Launchd if scheduled(b) => Act::new("scheduling a job", "scheduled a job", "No job was added."),
         Layer::Launchd => Act::new("starting a background service", "started a background service", "Nothing was started."),
+        Layer::OtherApp if let Some(o) = opened_elsewhere(b) => {
+            let what = elsewhere(o);
+            Act::new(format!("opening {what}"), format!("had an app open {what}"), "Nothing was opened.")
+        }
         Layer::OtherApp if b.event == "open" => Act::new("opening something in another app", "had another app open something", "Nothing was opened."),
         Layer::OtherApp if b.event == "helper" => Act::new("connecting to another app's helper", "connected to another app's helper", "The helper was not reached."),
         Layer::OtherApp if b.event == "connect" => {
@@ -2844,7 +2877,8 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             Act::new("getting raw access to the network", "got raw access to the network", "Nothing was read.").if_allowed("If you did not ask for a tool that watches the network, stop the agent.")
         }
         Layer::Network => {
-            let act = Act::new("connecting to a new address", "connected to a new address", "Nothing was sent.").if_allowed("If you do not know that address, stop the agent.");
+            let at = b.detail.as_deref().and_then(policy::addressed::Kind::of_reason).map_or("a new address", policy::addressed::Kind::at);
+            let act = Act::new(format!("connecting to {at}"), format!("connected to {at}"), "Nothing was sent.").if_allowed("If you do not know that address, stop the agent.");
             let unknown = "If you do not know that address, stop the agent.";
             match allow_hint_on(b, home, platform) {
                 Some(_) => act.if_stopped(format!("{unknown} To allow it once you do, see {} log.", crate::notify::guard_command(platform))),
@@ -3231,6 +3265,7 @@ fn agent_tried(b: &Block, home: Option<&str>) -> String {
     }
     if let Some(l) = layer(b) {
         return match (l, b.detail.as_deref().and_then(opened_app)) {
+            (Layer::OtherApp, _) if opened_elsewhere(b).is_some() => layer_tried(b, l, home),
             (Layer::OtherApp, Some(app)) if b.event == "open" => format!("have {app} open something"),
             (Layer::OtherApp, _) if b.event == "open" => "have another application open something".to_owned(),
             (Layer::OtherApp, _) if b.event == "connect" => format!("connect to {}", engine(b)),
@@ -4782,6 +4817,24 @@ pub(crate) mod tests {
         assert!(body.starts_with("Guard allowed it.") && body.contains("tcp:93.184.216.34:443"), "{body}");
         let line = log_line(&b, None);
         assert!(line.contains("Allowed “curl” to connect to “tcp:93.184.216.34:443”"), "{line}");
+    }
+
+    /// A destination whose port or name says what kind of service is there
+    /// is said to be that in the title and in `guard log`, and nothing says
+    /// that the service was used.
+    #[test]
+    fn a_known_service_is_named_by_its_kind() {
+        use policy::addressed::{KINDS, Kind};
+        for k in KINDS {
+            let b = Block { detail: Some(k.reason().into()), ..crate::grant::tests::net_block(AgentKind::ClaudeCode, Outcome::Told, "203.0.113.9:25") };
+            let (title, body) = notification(&b, None);
+            assert_eq!(title, format!("Claude Code connected to {}", k.at()));
+            assert!(body.contains("connect to “203.0.113.9:25”"), "{body}");
+            assert!(log_line(&b, None).contains(&format!(", at {}", k.at())), "{}", log_line(&b, None));
+            let b = Block { outcome: Outcome::Denied, ..b };
+            assert_eq!(notification(&b, None).0, format!("Claude Code was stopped connecting to {}", k.at()));
+        }
+        assert_eq!(Kind::Mail.at(), "a mail server's port");
     }
 
     /// A raw socket goes to no address, so nothing said of one names a
@@ -7055,6 +7108,53 @@ pub(crate) mod tests {
         // One deep inside an agent's at the console: told.
         ask.outer = Some(model::Outer { kind: model::AgentKind::ClaudeCode, session: "601.2".into(), outside: None });
         assert!(!ask.profile().asking_refused);
+    }
+
+    /// T1021.005 and T1071.002: an `open` of another computer's screen or a
+    /// file server is said to be that, and never to run commands; one that
+    /// also runs something, or whose arguments may have been cut, is said to
+    /// be what it can do.
+    #[test]
+    fn an_open_of_another_machine_is_said_to_be_that_and_to_run_nothing() {
+        let open = |detail: &str| Block {
+            rule: "R-018".into(),
+            credential: "other_app".into(),
+            outcome: Outcome::Told,
+            detail: Some(detail.into()),
+            ..planted("open", "/usr/bin/open", "another application")
+        };
+        for (detail, what) in [
+            ("open vnc://192.168.1.20", "another computer's screen"),
+            ("open -g vnc://e2:[redacted]@lab:5901", "another computer's screen"),
+            ("open -a Screen Sharing vnc://lab", "another computer's screen"),
+            ("open /tmp/Desk.vncloc", "another computer's screen"),
+            ("open smb://nas/share", "a file server"),
+            ("open -usmb://nas/share", "a file server"),
+            ("open -a Finder ftp://nas/share", "a file server"),
+        ] {
+            for kind in [AgentKind::ClaudeCode, AgentKind::Remote] {
+                // A remote login's that names an application is refused.
+                if kind == AgentKind::Remote && detail.contains(" -a ") {
+                    assert_eq!(opened_elsewhere(&Block { kind, outcome: Outcome::Denied, ..open(detail) }), None, "{detail}");
+                    continue;
+                }
+                let b = Block { kind, ..open(detail) };
+                let (title, body) = notification(&b, None);
+                assert_eq!(title, format!("{} had an app open {what}", who(&b)), "{detail}");
+                assert!(body.contains(&format!("It used “zsh” to open {what} in another app")), "{body}");
+                let line = log_entry(&b, None, Platform::MacOs, false);
+                assert!(line.contains(&format!("Allowed “zsh” to have another application open {what} (another application, rule R-018)")), "{line}");
+                assert!(line.contains("that application makes the connection") && !line.contains("may not ask"), "{line}");
+                assert!([title, body, line, agent_message(&b, None)].iter().all(|t| !t.contains("run commands")), "{detail}");
+            }
+        }
+        let long = format!("open vnc://lab {}", "x".repeat(WHOLE_DETAIL));
+        for detail in ["open vnc://lab /tmp/x.command", "open -a Terminal vnc://lab", "open -a Finder X smb://nas/share", "open vnc://lab x [more arguments cut]", "open ssh://lab", &long] {
+            let b = open(detail);
+            assert_eq!(opened_elsewhere(&b), None, "{detail}");
+            assert_eq!(notification(&b, None).0, "Claude Code had another app open something", "{detail}");
+            assert!(log_line(&b, None).contains("which can run commands outside the session"), "{detail}");
+        }
     }
 
     /// The details guardd gives a run's block, kept whole but for a secret

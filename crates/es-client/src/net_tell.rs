@@ -134,7 +134,8 @@ impl Told {
 /// The decision log's record of `t`, made by the program `actor`, whose flow
 /// the filter was answered `answered`: a connect to the destination under
 /// R-023, with the reason its class was judged so as its one argument, as
-/// Linux's records carry it; or, for an amount, that much sent.
+/// Linux's records carry it, and the kind of service its port makes plain; or,
+/// for an amount, that much sent.
 pub fn record(stamp: Stamp<'_>, actor: ProcessInfo, t: &Told, answered: control::network::Verdict) -> Record {
     let (would, sent) = t.decided(answered);
     // A refusal let through is a record of the observing shape, which is the
@@ -147,7 +148,11 @@ pub fn record(stamp: Stamp<'_>, actor: ProcessInfo, t: &Told, answered: control:
     let mut rec = record::build_connect(stamp, seen, outcome);
     match t.amount {
         Some(a) => (rec.event, rec.args) = (model::EventKind::NotifySent, a.args()),
-        None => rec.args = vec![policy::net::reason(t.class).to_owned()],
+        None => {
+            // By its port alone: no name here is one the session looked up.
+            let port = t.destination.as_ref().and_then(|d| d.port).unwrap_or(0);
+            rec.args = vec![policy::addressed::reason::<&str>(t.class, port, &[]).to_owned()];
+        }
     }
     rec
 }
