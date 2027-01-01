@@ -225,7 +225,7 @@ fn system_kind(all: &[&str]) -> Option<Kind> {
         // Python writes what it compiles beside the code it runs.
         ["usr", "lib" | "lib32" | "lib64" | "libx32" | "libexec", rest @ ..] | ["lib" | "lib32" | "lib64" | "libx32", rest @ ..] if !rest.is_empty() && !rest.contains(&"__pycache__") => Kind::Library,
         // The folders the loader looks in before the system's on Debian and
-        // Ubuntu, as recalled, where a package of Python's keeps nothing.
+        // Ubuntu, where a package of Python's keeps nothing (unverified).
         ["usr", "local", "lib" | "lib64", name] | ["usr", "local", "lib", _, name] if name.ends_with(".so") || name.contains(".so.") => Kind::Library,
         ["usr", "share", "perl" | "perl5" | "nodejs", _, ..] => Kind::Library,
         ["etc", "ld.so.conf" | "ld.so.cache"] => Kind::Library,
@@ -257,14 +257,15 @@ fn system_kind(all: &[&str]) -> Option<Kind> {
 
 /// What a removal of `path`, or a move of it away, takes from the machine: the
 /// settings of a security tool or firewall, whose writes are refused and whose
-/// removal is known only once it is made; or a backup or snapshot; or else a
-/// file [`kind_on`] knows.
+/// removal is known only once it is made; or a backup or snapshot; or an
+/// application's whole folder, which another can then be put in place of; or
+/// else a file [`kind_on`] knows.
 pub fn removed_on(platform: Platform, path: &str) -> Option<Kind> {
     if let Some(kind) = kind_on(platform, path) {
         return Some(kind);
     }
     let in_home = path.ends_with("/Mail") || path.ends_with("/mail");
-    if platform != Platform::Linux || !in_home && !["/etc/", "/var/ossec", "/var/wazuh-manager", "/var/backups", "/timeshift", "/.snapshots"].iter().any(|r| path.starts_with(r)) {
+    if platform != Platform::Linux || !in_home && !["/etc/", "/opt/", "/usr/share/", "/var/ossec", "/var/wazuh-manager", "/var/backups", "/timeshift", "/.snapshots"].iter().any(|r| path.starts_with(r)) {
         return None;
     }
     let parts = crate::normalise(path)?;
@@ -273,6 +274,8 @@ pub fn removed_on(platform: Platform, path: &str) -> Option<Kind> {
         ["var", "backups", ..] | ["timeshift", ..] | [".snapshots", ..] => Some(Kind::Backup),
         // Those whose settings are not all directly in them.
         ["etc", "audit" | "selinux" | "fail2ban" | "ufw" | "firewalld"] | ["var", "ossec" | "wazuh-manager"] => Some(Kind::Watcher),
+        ["opt", app] if *app != "hostedtoolcache" => Some(Kind::Application),
+        ["usr", "share", app] if SHARE.contains(app) => Some(Kind::Application),
         _ if in_home => matches!(crate::below_home(platform, &all), Some(["mail"])).then_some(Kind::Mail),
         // A folder moved away takes the files directly in it.
         _ => [path.to_owned(), format!("{path}/x")].iter().any(|p| persist::planted_on(platform, p).is_some_and(|p| p.watches())).then_some(Kind::Watcher),
@@ -519,13 +522,13 @@ mod tests {
         for path in ["/etc/falco", "/etc/audit/rules.d", "/etc/clamav", "/etc/audit", "/etc/selinux", "/etc/fail2ban", "/etc/ufw", "/etc/firewalld", "/var/ossec", "/var/ossec/etc"] {
             assert_eq!(removed_on(Platform::Linux, path), Some(Kind::Watcher), "{path}, moved away whole");
         }
-        for (path, kind) in [("/var/backups", Kind::Backup), ("/timeshift", Kind::Backup), ("/.snapshots", Kind::Backup), ("/home/dev/Mail", Kind::Mail), ("/root/mail", Kind::Mail)] {
+        for (path, kind) in [("/var/backups", Kind::Backup), ("/timeshift", Kind::Backup), ("/.snapshots", Kind::Backup), ("/home/dev/Mail", Kind::Mail), ("/root/mail", Kind::Mail), ("/opt/google", Kind::Application), ("/usr/share/code", Kind::Application)] {
             assert_eq!((removed_on(Platform::Linux, path), kind_on(Platform::Linux, path)), (Some(kind), None), "{path}, moved away whole");
         }
         for path in ["/var/backups/dpkg.status.0", "/timeshift/snapshots/2026-01-01_00-00-01/info.json", "/.snapshots/12/info.xml"] {
             assert_eq!((removed_on(Platform::Linux, path), kind_on(Platform::Linux, path)), (Some(Kind::Backup), None), "{path}");
         }
-        for path in ["/etc", "/var", "/etc/auditx", "/var/ossecx", "/home/dev/app/Mail", "/srv/mail", "/etc/postfix/main.cf", "/etc/hosts", "/home/dev/app/.snapshots/a.snap", "/home/dev/backups/x", "/var/lib/x"] {
+        for path in ["/etc", "/var", "/etc/auditx", "/var/ossecx", "/home/dev/app/Mail", "/srv/mail", "/etc/postfix/main.cf", "/etc/hosts", "/home/dev/app/.snapshots/a.snap", "/home/dev/backups/x", "/var/lib/x", "/opt", "/opt/hostedtoolcache", "/usr/share", "/usr/share/doc"] {
             assert_eq!(removed_on(Platform::Linux, path), None, "{path}");
         }
         assert_eq!(removed_on(Platform::Linux, "/usr/bin/ssh"), Some(Kind::Program));

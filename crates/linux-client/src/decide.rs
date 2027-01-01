@@ -291,6 +291,13 @@ pub fn in_project(own: &policy::persist::Own, path: &str) -> bool {
     own.start.iter().chain(&own.top).filter_map(|p| project(p)).any(within)
 }
 
+/// Whether `path` is in the project of `tag`'s session, or of the agent's that
+/// runs it, which chose where it starts ([`policy::bulk::excluded_session`]).
+/// `known` adds what the folders a session made say of its project.
+pub fn is_ground(projects: &policy::persist::Projects, known: impl Fn(policy::persist::Own) -> policy::persist::Own, tag: &AgentTag, path: &str) -> bool {
+    in_project(&known(projects.own(policy::bulk::excluded_session(tag))), path)
+}
+
 /// The folder directly in `/opt` that `path` is or is in.
 pub fn opt_folder(path: &str) -> Option<&str> {
     let name = path.strip_prefix("/opt/")?.split('/').next().filter(|n| !n.is_empty())?;
@@ -4943,6 +4950,29 @@ mod home_tests {
         assert!(!mail_not_read(Some(policy::records::MAIL), name("/home/dev/Mail/x"), Some(policy::records::MAIL), |_| true, || false, || Reads::No));
     }
 
+    /// A script an agent runs has a session of its own, started in a folder the
+    /// agent chose: the agent's project alone counts, or the agent would read
+    /// the mail in `~/Mail` by a script started there.
+    #[test]
+    fn a_script_an_agent_runs_has_the_agents_ground_and_not_its_own_start() {
+        let (agent, mut script) = (session(), session());
+        script.kind = model::AgentKind::BuildScript;
+        script.session = "30.1".into();
+        let alone = script.clone();
+        script.outer = Some(model::Outer { kind: agent.kind, session: agent.session.clone(), outside: None });
+        let ground = |at: &str, began: &str, tag: &AgentTag, path: &str| {
+            let mut projects = policy::persist::Projects::default();
+            projects.note_on(Platform::Linux, &agent.session, at, std::time::SystemTime::now());
+            projects.note_on(Platform::Linux, &script.session, began, std::time::SystemTime::now());
+            is_ground(&projects, |own| own, tag, path)
+        };
+        for (path, folder) in [("/home/dev/Mail/inbox", "/home/dev/Mail"), ("/opt/app/main", "/opt/app")] {
+            assert!(!ground("/home/dev/app", folder, &script, path), "{path}: the script's start");
+            assert!(ground(folder, "/home/dev/app", &script, path), "{path}: the agent's project");
+            assert!(ground("/home/dev/app", folder, &alone, path), "{path}: one the developer ran");
+        }
+    }
+
     /// What a package manager puts in place is one line for a session, and
     /// another program's change of the same places has its own all the same;
     /// the accounts stay apart whoever makes the change.
@@ -4993,6 +5023,9 @@ mod home_tests {
         assert!(note("/home/dev/mail/src/main.rs"), "a folder of mail, in another's session");
         let write = |path, project: Option<&str>| packaged_write(&mut policy::persist::Told::default(), &session(), name(path), Standing::Other, || false, || Access::Write, |at| in_project(&policy::persist::Own { start: project.map(str::to_owned), top: None }, at)).is_some();
         assert!(!write("/opt/app/src/main.rs", Some("/opt/app")) && write("/opt/app/src/main.rs", Some("/opt/ap")) && write("/opt/app/src/main.rs", None));
+        // Another folder put in the application's place begins with its own moved away.
+        let away = |path: &str, own: bool| packaged_note(&mut policy::persist::Told::default(), crate::notes::FAN_MOVED_FROM, path, || Writer::Session(session()), Standing::Other, |_| own).is_some();
+        assert!(away("/opt/app2", false) && away("/usr/share/code", false) && !away("/opt/app2", true) && !away("/usr/share/doc", false));
         assert!(!write("/opt/app/lib/x.py", Some("/opt/app/src/web")) && write("/opt/app/lib/x.py", Some("/opt")), "one application is one project");
         assert!(!write("/home/dev/mail/src/main.rs", Some("/home/dev/mail")) && write("/home/dev/mail/inbox", Some("/home/dev/app")));
     }

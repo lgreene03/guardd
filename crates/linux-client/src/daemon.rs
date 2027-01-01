@@ -6472,13 +6472,13 @@ fn own_for(projects: &mut Projects, procs: &mut Procs<Proc>, folders: &crate::fo
     folders.own(projects.own(&tag.session), all_read)
 }
 
-/// Whether `path` is in the project of `tag`'s session, or in that of the agent
-/// which ran it.
+/// [`decide::is_ground`], by the folders the notes have told of.
 fn is_ground(projects: &Projects, notes: Option<&Notes>, tag: &AgentTag, path: &str) -> bool {
-    [tag.session.as_str(), policy::bulk::excluded_session(tag)].into_iter().any(|s| {
-        let own = projects.own(s);
-        decide::in_project(&notes.map_or(policy::persist::Own { top: None, ..own.clone() }, |n| n.folders.own(own, n.all_read())), path)
-    })
+    let known = |own: policy::persist::Own| match notes {
+        Some(n) => n.folders.own(own, n.all_read()),
+        None => policy::persist::Own { top: None, ..own },
+    };
+    decide::is_ground(projects, known, tag, path)
 }
 
 /// [`is_ground`], or an application in `/opt` whose folder the session made.

@@ -20,8 +20,7 @@
 //! copy of a log, its name and then `.` or `-` and more, is the same place.
 //! The package managers' logs are no place: a build as root runs `apt-get` and
 //! writes them. The mail clients' folders are the ones each uses unless it is
-//! told of another, each as its maker documents it, as recalled and
-//! unverified here.
+//! told of another, each unverified.
 //!
 //! The kernel gives an open's path resolved, so a path is read byte for byte
 //! and part by part, as [`crate::tamper::is_guard_linux`] reads Guard's own,
