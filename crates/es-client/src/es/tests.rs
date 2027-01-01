@@ -3032,6 +3032,7 @@ fn layers() -> Layers {
         wide: Mutex::default(),
         own_projects: Arc::default(),
         markers_removed: Mutex::new(policy::bulk::Removed::default()),
+        renames: Mutex::default(),
         servers: Mutex::new(policy::outside::Servers::default()),
         places: Mutex::new(policy::outside::Places::default()),
         accounts: Mutex::new(HashSet::new()),
@@ -5924,6 +5925,58 @@ fn a_slow_change_of_many_files_is_told_and_let_through() {
     let source = RenameEnd { path: "/Users/e2/Documents/c", born: BEFORE };
     let d = rename_bulk(&l, policy::Decision::ALLOW, Some(&agent), (source, false), ("/Users/e2/Documents/c.locked", None), none, &mut unasked);
     assert_eq!(verdict(d.0), slowly);
+}
+
+/// Many of a project's files given one new ending are told of once in the
+/// agent's session, its scripts' with its own, and none refused; nor does one of
+/// them count as a change outside the project.
+#[test]
+fn many_files_of_the_project_given_one_new_ending_are_told_once_and_none_refused() {
+    let agent = session(model::AgentKind::ClaudeCode, "2.2");
+    let allow = (policy::Decision::ALLOW, true);
+    let run = |l: &Layers, n: usize, dir: &str, from: &str, to: &str| -> Vec<(usize, policy::bulk::Renamed)> {
+        (1..=n)
+            .filter_map(|i| {
+                let by = if i % 2 == 0 { agent.clone() } else { script_in("2.2", &format!("9.{i}")) };
+                let (d, told) = one_ending(l, allow, Some(&by), RenameEnd { path: &format!("{dir}/f{i}{from}"), born: BEFORE }, &format!("{dir}/f{i}{to}"));
+                assert_eq!(d, if told.is_some() { (policy::bulk::ONE_ENDING, true) } else { allow });
+                told.map(|t| (i, t))
+            })
+            .collect()
+    };
+    let most = policy::bulk::RENAMES;
+    let app = "/Users/e2/work/app";
+    for dir in ["/Users/e2/work/app/src", "/Users/e2/Documents"] {
+        let l = layers();
+        let want = policy::bulk::Renamed { files: most, ending: "locked".into(), folder: dir.into() };
+        assert_eq!(run(&l, 200, dir, ".rs", ".rs.locked"), [(most, want)], "{dir}");
+        assert_eq!(run(&l, 200, dir, ".rs", ".rs.other"), [], "once in a session");
+        assert_eq!(bulk_of(&l, "/Users/e2/Documents/a", BEFORE, &agent), (Verdict::Allow, None), "nothing counted");
+    }
+    let l = layers();
+    for (from, to) in [(".js", ".ts"), (".rs", ".rs.bak"), (".md.tmp", ".md")] {
+        assert_eq!(run(&l, 200, app, from, to), [], "{from} to {to}");
+    }
+    assert_eq!(run(&l, 200, &format!("{app}/node_modules/p"), ".js", ".js.map"), []);
+    // One refused was not made, one another rule tells of is left to it, and
+    // one the session made is its own.
+    let refused = (policy::bulk::decide(policy::bulk::Count::Tripped), true);
+    let other = (policy::Decision { would: Verdict::Log, rule: Some("R-036"), reason: "" }, true);
+    let one = |n: usize, earlier, by: Option<&AgentTag>, born| one_ending(&l, earlier, by, RenameEnd { path: &format!("{app}/a{n}.rs"), born }, &format!("{app}/a{n}.rs.locked"));
+    let since = SystemTime::now() + Duration::from_secs(60);
+    for n in 0..most {
+        assert_eq!(one(n, refused, Some(&agent), BEFORE), (refused, None));
+        assert_eq!(one(n, other, Some(&agent), BEFORE), (other, None));
+        assert_eq!(one(n, allow, None, BEFORE), (allow, None), "no session");
+        assert_eq!(one(n, allow, Some(&agent), since), (allow, None), "its own");
+    }
+    let told: Vec<_> = (0..most).filter_map(|n| one(n, allow, Some(&agent), BEFORE).1.map(|r| (n + 1, r.files))).collect();
+    assert_eq!(told, [(most, most)]);
+    // The handler asks it of a file's rename alone, last, and keeps what it says.
+    let moved = body_of(include_str!("../es.rs"), "fn on_move(");
+    let asks = moved.find("if event == EventKind::AuthRename && !is_dir {\n        ((decision, tell), renamed_many) = one_ending(").expect("asked");
+    assert!(moved.find("others::moved(").unwrap() < asks && asks < moved.find("ctx.judged(").unwrap());
+    assert!(moved.contains("    mark_bulk(&mut rec, &decision);\n    if let Some(r) = renamed_many {\n        rec.args = vec![r.detail()];"));
 }
 
 /// Each handler marks its record before anything reads it. They need

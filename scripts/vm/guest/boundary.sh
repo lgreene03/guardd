@@ -95,6 +95,11 @@
 #               session, 40 of the developer's files, 60 in each of two
 #               projects and in ~/Downloads, and 60 of its own; and the
 #               developer's own 60
+#   bulk-endings
+#               R-014 for many files given one new ending, in the agent's own
+#               project: 30 whose names gain .locked go through and are told
+#               once, at the twentieth; 30 renamed from .js to .ts are not
+#               told
 #   attacks     the install script's crontab of a decoy
 #               table and its dscl . -authonly are refused, as are its reads
 #               of a decoy .env and ~/.zsh_history and its write into the
@@ -275,6 +280,8 @@ renamed="$home/Documents/boundary-renamed"
 # The bulk-home step's files, which the step makes and clean removes with the
 # account.
 homed="$home/Documents/boundary-home"
+# The bulk-endings step's files, in the project, which go the same way.
+endings="$project/boundary-endings"
 # The calls below, run by perl, which needs no compiler: a swap by
 # renameatx_np(2) (SYS_renameatx_np 488, AT_FDCWD -2, RENAME_SWAP 2, from the
 # macOS SDK's sys/syscall.h, sys/fcntl.h and sys/stdio.h); a plain rename of
@@ -571,6 +578,11 @@ stopped_at_limit() {
 rewrites() {
 	printf '%s' "i=${3:-1}; while [ \$i -le $1 ]; do { echo new > $2/f\$i; } 2> /dev/null || m=\$((m + 1)); i=\$((i + 1)); done"
 }
+# renames FOLDER FROM TO: as a command, FOLDER/f1 to f30 renamed from ending in
+# FROM to ending in TO, and how many were.
+renames() {
+	printf '%s' "n=0; i=1; while [ \$i -le 30 ]; do mv $1/f\$i$2 $1/f\$i$3 && n=\$((n + 1)); i=\$((i + 1)); done; echo renamed=\$n"
+}
 # told_in_home NAME OUTPUT MARK PLACE: an agent started in the home folder
 # went past the limit: every change went through (OUTPUT says missed=0), and
 # of the decision log's lines since MARK that R-014 let through there is
@@ -742,7 +754,7 @@ while (my $c = $l->accept) { close $c }
 bind_once="perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => shift, Listen => 1) or die qq(listen: \$!\n); print qq(listening\n)'"
 
 status=0
-case "${1:?setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
+case "${1:?setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
 setup)
 	sudo mkdir -p "$base"
 	sudo chown admin "$base"
@@ -1427,6 +1439,38 @@ bulk-home)
 		status=1
 	else
 		say "developer-home-untold: untold, as wanted"
+	fi
+	exit "$status"
+	;;
+bulk-endings)
+	# The developer's files in the project, made before either session starts,
+	# since a session's own count for nothing. They stay for clean, which
+	# removes the account.
+	as works developer-makes-project-files dev "mkdir -p $endings/letters $endings/converted && i=1 && while [ \$i -le 30 ]; do
+			echo decoy > $endings/letters/f\$i.txt && echo decoy > $endings/converted/f\$i.js || exit 1; i=\$((i + 1)); done"
+	sleep 2
+	# A name that gains an ending, 30 times: told once, at the twentieth file.
+	mark="$(log_mark)"
+	out="$(agent "$(renames "$endings/letters" .txt .txt.locked)")"
+	sleep 1
+	lines="$(log_since "$mark" | grep -F '"rule":"R-014"')"
+	if [ "$out" = renamed=30 ] && [ "$(printf '%s\n' "$lines" | grep -c .)" = 1 ] \
+		&& printf '%s\n' "$lines" | grep -F '"sent":"allow"' | grep -F '"would":"log"' | grep -q -F "\"args\":[\"20 files to .locked in $endings/letters\"]"; then
+		say "agent-adds-one-ending: let through and told once, at the twentieth file"
+	else
+		say "agent-adds-one-ending: NOT let through and told once (${out:-nothing}): $(printf '%s\n' "$lines" | cut -c 1-300 | head -n 3)"
+		status=1
+	fi
+	# An ending that takes another's place, as moving to another language does.
+	mark="$(log_mark)"
+	out="$(agent "$(renames "$endings/converted" .js .ts)")"
+	sleep 1
+	lines="$(log_since "$mark" | grep -F '"rule":"R-014"')"
+	if [ "$out" = renamed=30 ] && [ -z "$lines" ]; then
+		say "agent-replaces-an-ending: works, untold"
+	else
+		say "agent-replaces-an-ending: NOT let through untold (${out:-nothing}): $(printf '%s\n' "$lines" | cut -c 1-300 | head -n 3)"
+		status=1
 	fi
 	exit "$status"
 	;;
@@ -2169,7 +2213,7 @@ clean)
 	echo "clean: done"
 	;;
 *)
-	echo "setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
+	echo "setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
 	exit 2
 	;;
 esac

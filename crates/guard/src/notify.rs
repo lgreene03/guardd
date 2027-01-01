@@ -200,8 +200,13 @@ impl Grouper {
             // make. An amount sent is made but once for each place and step.
             let mut most = 1;
             let what = if b.rule == policy::bulk::RULE {
-                // One told of for a slow change may be stopped later.
-                if b.outcome == Outcome::Told { "R-014 told" } else { b.rule.as_str() }
+                // One told of for a slow change may be stopped later, and one told
+                // of for either may give many files a new ending.
+                match b.outcome {
+                    Outcome::Told if words::renamed_many(b).is_some() => "R-014 renamed",
+                    Outcome::Told => "R-014 told",
+                    _ => b.rule.as_str(),
+                }
             } else if let Some(a) = words::amount_sent(b) {
                 most = AMOUNTS;
                 &format!("R-023 sent {} {}", a.pot.name(), a.step())
@@ -1374,6 +1379,10 @@ mod tests {
         b.file = "/Users/e2/Documents/a".into();
         assert!(matches!(g.decide(&b, now), Action::Post(..)));
         assert_eq!(g.decide(&b, now), Action::Counted);
+        // Nor its giving many files one new ending.
+        b.detail = Some("20 files to .locked in /Users/e2/Documents".into());
+        assert!(matches!(g.decide(&b, now), Action::Post(..)));
+        b.detail = None;
         b.outcome = Outcome::Denied;
         assert!(matches!(g.decide(&b, now), Action::Post(..)));
     }

@@ -155,6 +155,8 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["rename", "exchangedata"]), ["rename to /tmp/a.txt".to_owned(), "exchangedata to /tmp/a.txt".to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["open"]), [bulk::COOLING.to_owned(), bulk::UNCOUNTED.to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "rename", bulk::MANY]), [bulk::WIDE_FAST, bulk::WIDE_SLOW].map(|d| d.reason.to_owned())));
+    let given = bulk::Renamed { files: bulk::RENAMES, ending: "locked".into(), folder: "/home/dev/app/letters".into() };
+    out.push(with(set(bulk::RENAMED, &["/home/dev/app/letters/a.docx"], &["rename"]), [given.detail()]));
     for t in [outside::TERMINAL, outside::SSH_CONNECTION, outside::NEOVIM, outside::EMACS] {
         out.push(set(t, &["/private/tmp/tmux-501/default"], &["connect", "delete", "copy", "rename", "exchangedata", "link"]));
         out.push(with(set(t, &["/opt/homebrew/bin/tmux"], &["signal"]), ["signal TERM".to_owned()]));
@@ -1562,7 +1564,10 @@ fn some_block_says(text: &str, sets: &[Set], whats: &std::collections::BTreeSet<
             for file in &files {
                 // A move to the same name is one that changes its case alone.
                 let ends = files.iter().map(|o| (Some(format!("{} to {o}", b.event)), None)).chain(files.iter().map(|o| (None, Some(o.clone()))));
-                for (detail, alias_of) in std::iter::once((b.detail.clone(), None)).chain(ends) {
+                // Files given one new ending are told of by the folder they are in.
+                let given = b.detail.as_deref().and_then(policy::bulk::Renamed::read);
+                let given = given.iter().flat_map(|g| files.iter().map(|o| (Some(policy::bulk::Renamed { folder: o.clone(), ..g.clone() }.detail()), None)));
+                for (detail, alias_of) in std::iter::once((b.detail.clone(), None)).chain(ends).chain(given) {
                     for outer in [None, b.outer.clone()].into_iter().take(1 + usize::from(b.outer.is_some())) {
                         let b = Block {
                             file: file.clone(),

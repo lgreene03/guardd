@@ -2737,8 +2737,8 @@ mod tests {
     /// A `/proc` whose every process is of the account of its own number.
     struct Accounts;
     impl crate::opener::Files for Accounts {
-        fn link(&self, _: &str) -> Option<std::ffi::OsString> {
-            None
+        fn link(&self, path: &str) -> Option<std::ffi::OsString> {
+            Some(format!("/bin/p{}", path.split('/').nth(2)?).into())
         }
         fn bytes(&self, path: &str) -> Option<Vec<u8>> {
             let pid = path.split('/').nth(2)?;
@@ -3961,14 +3961,23 @@ mod tests {
             let u = crate::feed::users_of(p, &Accounts, 303, told[0].run.start, told[0].tag.root_token);
             (u.auid, u.euid)
         };
-        assert_eq!(users(&p), (303, 303));
+        // And who a telling after the fact says did it, with its program.
+        let maker = |p: &Procs<&Fake>| {
+            let (pid, exe, u) = crate::feed::maker(p, &Accounts, 303, told[0].run.start, told[0].tag.root_token);
+            (pid, exe, (u.auid, u.euid))
+        };
+        assert_eq!((users(&p), maker(&p)), ((303, 303), (303, "/bin/p303".into(), (303, 303))));
         fake.set(303, 1, "/usr/bin/vim");
         assert_eq!((p.told_for(&told[0]), users(&p)), (Some(200), (200, 200)), "another start");
         fake.gone(303);
         assert_eq!((p.told_for(&told[0]), users(&p)), (Some(200), (200, 200)));
+        assert_eq!(maker(&p), (200, "/bin/p200".into(), (200, 200)));
         p.apply_at(ProcEvent::Exit { pid: 200 }, 40);
         fake.gone(200);
         assert_eq!((p.told_for(&told[0]), users(&p)), (None, (200, 200)), "as the session started");
+        fake.set(200, 1, "/usr/bin/vim");
+        assert_eq!(maker(&p), (303, crate::telling::UNKNOWN.into(), (200, 200)), "both ended, the root's pid another's");
+        fake.gone(200);
         fake.8.borrow_mut().insert(1, ((1, 1), None));
         for _ in 0..OWNERS {
             p.note_owner(1, crate::procs::token(1, 9));

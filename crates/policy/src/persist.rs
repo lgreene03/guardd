@@ -2389,6 +2389,17 @@ impl Projects {
         self.counted(self.lookup(session), kind)
     }
 
+    /// The project of the session a change of `tag`'s is counted with
+    /// (`crate::bulk::excluded_session`), if it has one, and when that session
+    /// started; None for one not seen to start.
+    pub fn counted_with(&self, tag: &AgentTag) -> Option<(Option<&str>, std::time::SystemTime)> {
+        match self.counted_as(crate::bulk::excluded_session(tag), tag.outer.as_ref().map_or(tag.kind, |o| o.kind)) {
+            Project::Known { project, started } => Some((Some(project), started)),
+            Project::Evicted { started } | Project::None { started } | Project::Wide { started } => Some((None, started)),
+            Project::Unknown => None,
+        }
+    }
+
     fn counted<'a>(&self, project: Project<'a>, kind: AgentKind) -> Project<'a> {
         match project {
             Project::Wide { started } if kind.profile().wide_refused => Project::None { started },

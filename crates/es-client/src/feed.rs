@@ -600,6 +600,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         (policy::devices::RULE, _) => Some(policy::devices::DEVICE),
         (policy::settings::RULE, _) => Some(policy::settings::SETTINGS),
         (policy::tools::RULE, _) => Some(policy::tools::PROGRAM),
+        (policy::bulk::RULE, "rename") if rec.args.first().is_some_and(|a| policy::bulk::Renamed::read(a).is_some()) => Some(policy::bulk::RENAMED),
         (policy::volume::RULE, _) if policy::volume::synced(&file).is_some() => Some(policy::volume::SYNCED),
         (policy::volume::RULE, _) => Some(policy::volume::VOLUME),
         (_, "security") if keychain => Some(policy::prompt::KEYCHAIN_ITEMS),
@@ -2231,6 +2232,21 @@ pub(crate) mod tests {
                 assert_eq!((b.outcome, b.file.as_str(), b.detail.as_deref()), (Outcome::Told, "/Users/e2/Documents/a", Some(d.reason)));
             }
         }
+    }
+
+    /// R-014 told of many files given one new ending names the one renamed, and
+    /// says how many, the ending and the folder.
+    #[test]
+    fn many_files_given_one_new_ending_are_a_block_that_says_so() {
+        let given = policy::bulk::Renamed { files: 20, ending: "locked".into(), folder: "/Users/e2/work/app".into() };
+        let mut r = moved("R-014", EventKind::AuthRename, ("/Users/e2/work/app/a.rs", "/Users/e2/work/app/a.rs.locked"), false, None, false);
+        (r.would, r.sent) = (Verdict::Log, Answer::Allow);
+        r.args = vec![given.detail()];
+        let b = block_of(&r, None, 5).unwrap();
+        assert_eq!((b.outcome, b.event.as_str(), b.file.as_str(), b.what.as_str()), (Outcome::Told, "rename", "/Users/e2/work/app/a.rs", policy::bulk::RENAMED.what));
+        assert_eq!(b.detail.as_deref().and_then(policy::bulk::Renamed::read), Some(given));
+        r.args.clear();
+        assert_eq!(block_of(&r, None, 5).unwrap().what, policy::bulk::BULK.what);
     }
 
     /// The ids the tests give a move's two ends.

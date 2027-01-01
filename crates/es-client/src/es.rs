@@ -960,6 +960,9 @@ struct Layers {
     own_projects: Arc<Mutex<policy::bulk::Verdicts>>,
     /// The project markers each counted session took away (R-014).
     markers_removed: Mutex<policy::bulk::Removed>,
+    /// The files each session gave one new ending, its project's among them,
+    /// told and never refused (R-014).
+    renames: Mutex<policy::bulk::Renames>,
     servers: Mutex<policy::outside::Servers>,
     places: Mutex<policy::outside::Places>,
     /// The accounts sessions have run as, by effective user, so each is a
@@ -1008,6 +1011,7 @@ impl Layers {
             wide: Mutex::default(),
             own_projects: Arc::default(),
             markers_removed: Mutex::new(policy::bulk::Removed::default()),
+            renames: Mutex::default(),
             servers: Mutex::new(policy::outside::Servers::default()),
             places: Mutex::new(policy::outside::Places::default()),
             accounts: Mutex::new(HashSet::new()),
@@ -4786,6 +4790,21 @@ fn rename_bulk(
     (counted, named)
 }
 
+/// R-014 for a session's rename of the file `source` to `destination`, on top of
+/// `earlier`, where it gives one more file the same new ending
+/// (`policy::bulk::Renames`): let through, and told once in the session, with
+/// what to say of it. What another rule decided is left as it is, and not
+/// counted.
+fn one_ending(layers: &Layers, earlier: (policy::Decision, bool), agent: Option<&AgentTag>, source: RenameEnd<'_>, destination: &str) -> ((policy::Decision, bool), Option<policy::bulk::Renamed>) {
+    let longer = destination.strip_prefix(source.path).is_some_and(|more| more.starts_with('.'));
+    let Some(tag) = agent.filter(|_| longer && earlier.0.rule.is_none()) else {
+        return (earlier, None);
+    };
+    let ending = policy::bulk::ending_given(policy::Platform::MacOs, &lock(&layers.projects), tag, source.path, destination, || Some(source.born));
+    let told = ending.and_then(|e| lock(&layers.renames).renamed(policy::bulk::excluded_session(tag), source.path, e, Instant::now()));
+    (if told.is_some() { (policy::bulk::ONE_ENDING, true) } else { earlier }, told)
+}
+
 /// How many changes a rename is against `c`, and whether the file it replaces
 /// is one of them ([`rename_bulk`]).
 fn renamed(
@@ -8004,6 +8023,10 @@ fn on_move(
         counted_destination |= over && event == EventKind::AuthRename && policy::bulk::wide_reason(&decision).is_some();
     }
     (decision, tell) = others::moved(ctx, (decision, tell), agent.as_ref(), dev, &destination);
+    let mut renamed_many = None;
+    if event == EventKind::AuthRename && !is_dir {
+        ((decision, tell), renamed_many) = one_ending(&ctx.layers, (decision, tell), agent.as_ref(), from, &destination);
+    }
     let (decision, refused) = ctx.judged(decision, agent.as_ref());
     let sent = decision.would.answer(ctx.mode);
     // A project marker renamed away, which putting back then costs nothing.
@@ -8138,6 +8161,9 @@ fn on_move(
     let ends: Vec<(u64, u64)> = std::iter::once((dev, ino)).chain(destination_id).collect();
     name_server(&mut rec, &ctx.layers.servers, &ends);
     mark_bulk(&mut rec, &decision);
+    if let Some(r) = renamed_many {
+        rec.args = vec![r.detail()];
+    }
     if let Some(d) = decoy {
         if let Some(t) = odd {
             odd_decoy(ctx, &rec, t, None, (Some((dev, ino)), destination_id));
