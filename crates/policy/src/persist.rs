@@ -210,6 +210,11 @@ fn reading_in(kinds: &[(&str, Reading)], what: &str) -> Reading {
 }
 
 impl Planted {
+    /// Whether this is the settings of a security tool or a firewall.
+    pub fn watches(&self) -> bool {
+        self.what == SECURITY_TOOL || self.what == FIREWALL
+    }
+
     /// What a read of this file does.
     pub fn reading(&self) -> Reading {
         reading_of(self.what)
@@ -272,6 +277,7 @@ file_kinds! {
     FIREWALL = "firewall settings", Runs;
     MAIL_TRANSPORT = "mail transport settings", Runs;
     WEB_CODE = "web server's code", Runs;
+    BACKUP_SETTINGS = "backup or snapshot settings", Runs;
 }
 
 /// The files depmod makes beside the modules of one kernel (depmod(8)),
@@ -1043,7 +1049,7 @@ fn linux_system_planted(all: &[&str]) -> Option<Planted> {
         ["etc", "ufw", _] | ["etc", "nftables.conf"] | ["etc", "iptables", _] | ["etc", "firewalld", _, ..] | ["etc", "sysconfig", "iptables"] => {
             Some(late_session(global(FIREWALL)))
         }
-        ["etc", "aliases"] | ["etc", "postfix", "main.cf" | "master.cf"] | ["etc", "exim4", "conf.d", _, ..] => Some(late_session(global(MAIL_TRANSPORT))),
+        ["etc", "aliases"] | ["etc", "postfix", "main.cf" | "master.cf" | "transport" | "access" | "virtual" | "header_checks" | "body_checks" | "milter_header_checks" | "mime_header_checks"] | ["etc", "exim4", "conf.d", _, ..] => Some(late_session(global(MAIL_TRANSPORT))),
         ["etc", "exim4", name] if name.starts_with("exim4.conf") => Some(late_session(global(MAIL_TRANSPORT))),
         // A web server's code: a file with a code extension below the folders
         // the common servers serve from. A webroot inside a project is
@@ -1226,11 +1232,12 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
     let manifests = |m: &str| LINUX_GECKO.contains(&m);
     let file = |what| Some((true, what));
     let folder = Some((false, MESSAGING_HOST_FOLDER));
-    // A Chromium profile's own settings are no place here, unlike on macOS:
-    // the browser saves them by a rename, which a session's browser would
-    // have held. An extension's code changes only as the browser installs or
-    // updates it, and a session's browser is refused such a profile's stores
-    // already (R-005).
+    let gecko = crate::browsers::LINUX_GECKO_PROFILES.iter().find_map(|p| inner.strip_prefix(*p));
+    // A profile's own settings are no place here, unlike on macOS: the browser
+    // saves them by a rename, which a session's browser would have held, so a
+    // change of them by another program is told (`packaged`). An extension's
+    // code changes only as the browser installs or updates it, and a session's
+    // browser is refused such a profile's stores already (R-005).
     match crate::browsers::linux_extension(rest) {
         Some(true) => return file(BROWSER_EXTENSION),
         Some(false) => return Some((false, BROWSER_FOLDER)),
@@ -1242,8 +1249,12 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
         [c, _, "nativemessaginghosts", _, ..] | [c, _, _, "nativemessaginghosts", _, ..] if cfg(c) => file(MESSAGING_HOST),
         [b, "nativemessaginghosts", _, ..] if sandboxed && LINUX_CHROMIUM.contains(b) => file(MESSAGING_HOST),
         [m, f, _, ..] if manifests(m) && MOZILLA_MANIFESTS.contains(f) => file(MESSAGING_HOST),
-        [".mozilla", "firefox" | "thunderbird", _, f] | [".thunderbird" | ".librewolf" | ".waterfox", _, f] if PROFILE_CHOICES.contains(f) => file(HANDLER_CHOICES),
-        [".mozilla", "firefox" | "thunderbird", f] | [".thunderbird" | ".librewolf" | ".waterfox", f] if PROFILE_DATABASE.contains(f) => file(HANDLER_CHOICES),
+        [".mozilla", "thunderbird", _, f] | [".thunderbird", _, f] if PROFILE_CHOICES.contains(f) => file(HANDLER_CHOICES),
+        [".mozilla", "thunderbird", f] | [".thunderbird", f] if PROFILE_DATABASE.contains(f) => file(HANDLER_CHOICES),
+        _ if gecko.is_some_and(|below| matches!(below, [_, f] if PROFILE_CHOICES.contains(f)) || matches!(below, [f] if PROFILE_DATABASE.contains(f))) => file(HANDLER_CHOICES),
+        // The options the launchers of Arch Linux's packages start Chromium,
+        // its kin and Electron with, which can name an extension to load.
+        [c, f] if cfg(c) && f.ends_with("-flags.conf") => file(TOOL),
         // Chromium's NSS shared database, each of its files: its module
         // database names libraries the browser loads, the rest its trust
         // (Chromium's `docs/linux/cert_management.md`, `~/.pki/nssdb`, and
@@ -1270,8 +1281,9 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
         [b] | [b, "nativemessaginghosts", ..] if sandboxed && LINUX_CHROMIUM.contains(b) => folder,
         [m] if manifests(m) => folder,
         [m, f, ..] if manifests(m) && MOZILLA_MANIFESTS.contains(f) => folder,
-        [".mozilla", "firefox" | "thunderbird"] | [".mozilla", "firefox" | "thunderbird", _] => folder,
-        [".thunderbird"] | [".thunderbird" | ".librewolf" | ".waterfox", _] => folder,
+        [".mozilla", "thunderbird"] | [".mozilla", "thunderbird", _] | [".thunderbird"] | [".thunderbird", _] => folder,
+        _ if gecko.is_some_and(|below| below.len() < 2) => folder,
+        [c, "mozilla"] if cfg(c) => folder,
         _ => None,
     }
 }
@@ -4871,6 +4883,8 @@ mod tests {
             "/usr/share/google-chrome/extensions/abcdefghijklmnopabcdefghijklmnop.json",
             "/etc/opt/chrome/native-messaging-hosts/com.example.host.json",
             "/etc/chromium/native-messaging-hosts/com.example.host.json",
+            "/etc/firefox/policies/policies.json",
+            "/usr/share/chromium/extensions/abcdefghijklmnopabcdefghijklmnop.json",
         ] {
             refused_to_every_session(linux, path);
             assert!(planted_on(Platform::MacOs, path).is_none(), "{path} is no place on the Mac");
@@ -4888,7 +4902,7 @@ mod tests {
             "/opt/google/chrome/chrome",
             "/opt/google/chrome/extensions/sub/x.json",
             "/usr/share/google-chrome/default-app-block",
-            "/etc/firefox/policies/policies.json",
+            "/etc/firefox/defaults/pref/x.js",
         ] {
             assert!(planted_on(linux, path).is_none(), "{path}");
         }

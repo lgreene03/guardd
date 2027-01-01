@@ -180,11 +180,20 @@ pub fn told_alone(rule: &str, event: EventKind) -> bool {
         || (rule == policy::evade::RULE && matches!(event, EventKind::AuthExec | EventKind::AuthSetextattr))
 }
 
-/// [`told_alone`], and R-013's notice of a change to a file that installing a
-/// package changes as well (`policy::packaged`), which its path tells from its
-/// other notices.
+/// [`told_alone`], and R-013's notice of a change to a file that ordinary work
+/// changes as well (`policy::packaged`), which its path tells from its other
+/// notices.
 pub fn told_of(rule: &str, event: EventKind, target: &Target) -> bool {
-    told_alone(rule, event) || rule == policy::persist::RULE && matches!(target, Target::File { path, .. } if policy::packaged::kind_on(Platform::Linux, path).is_some())
+    told_alone(rule, event) || rule == policy::persist::RULE && matches!(target, Target::File { path, .. } if packaged(event, path).is_some())
+}
+
+/// What `policy::packaged` says of `path`, changed as `event` says: of one
+/// removed or moved, what its loss is too.
+fn packaged(event: EventKind, path: &str) -> Option<policy::packaged::Kind> {
+    match event {
+        EventKind::AuthUnlink | EventKind::AuthRename => policy::packaged::removed_on(Platform::Linux, path),
+        _ => policy::packaged::kind_on(Platform::Linux, path),
+    }
 }
 
 /// The block a decision record describes, if it describes one: a session's
@@ -214,7 +223,7 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         (Answer::Allow, Verdict::Log) if shaped && told_block(Some(agent), Verdict::Deny, rec.would) => Outcome::Told,
         _ => return None,
     };
-    let packaged = |at: &str| policy::packaged::kind_on(Platform::Linux, at).filter(|_| rule == policy::persist::RULE).map(policy::packaged::Kind::protected);
+    let packaged = |at: &str| packaged(rec.event, at).filter(|_| rule == policy::persist::RULE).map(policy::packaged::Kind::protected);
     let (event, file, alias_of, protected) = match (rec.event, &rec.target) {
         (EventKind::AuthOpen, Target::File { path, alias_of }) => {
             let at = alias_of.as_deref().unwrap_or(path);
@@ -250,7 +259,7 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
             (if rec.event == EventKind::AuthUnlink { "delete" } else { "rename" }, path.clone(), alias_of.clone(), Some(policy::traces::TRACES))
         }
         // A file that installing a package changes too, told after the change.
-        (EventKind::AuthUnlink | EventKind::AuthRename | EventKind::AuthCreate, Target::File { path, .. }) if let Some(p) = packaged(path) => {
+        (EventKind::AuthUnlink | EventKind::AuthRename | EventKind::AuthCreate, Target::File { path, .. }) if rec.would == Verdict::Log && let Some(p) = packaged(path) => {
             let event = match rec.event {
                 EventKind::AuthUnlink => "delete",
                 EventKind::AuthCreate => "create",

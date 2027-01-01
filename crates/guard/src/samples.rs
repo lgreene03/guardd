@@ -148,8 +148,19 @@ pub fn sets() -> Vec<Set> {
         (packaged::Kind::Trusted, "/etc/ssl/certs/ca-certificates.crt"),
         (packaged::Kind::Unit, "/usr/lib/systemd/system/x.service"),
         (packaged::Kind::DeviceRule, "/usr/lib/udev/rules.d/99-x.rules"),
+        (packaged::Kind::Program, "/usr/bin/ssh"),
+        (packaged::Kind::AdminProgram, "/usr/sbin/sshd"),
+        (packaged::Kind::Library, "/usr/lib/x86_64-linux-gnu/libc.so.6"),
+        (packaged::Kind::Application, "/opt/google/chrome/chrome"),
+        (packaged::Kind::DesktopEntry, "/usr/share/applications/x.desktop"),
+        (packaged::Kind::LoginScreen, "/etc/login.defs"),
+        (packaged::Kind::Service, "/etc/default/ssh"),
+        (packaged::Kind::BrowserProfile, "/home/dev/.config/google-chrome/Default/Preferences"),
     ] {
         out.push(set(kind.protected(), &[file], &["open", "create", "delete", "rename"]));
+    }
+    for (kind, file) in [(packaged::Kind::Watcher, "/etc/audit/rules.d/audit.rules"), (packaged::Kind::Backup, "/var/backups/x")] {
+        out.push(set(kind.protected(), &[file], &["delete", "rename"]));
     }
     out.push(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "open", "delete", "truncate", "create", "copy", "clone", "link", "change", bulk::MANY]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["rename", "exchangedata"]), ["rename to /tmp/a.txt".to_owned(), "exchangedata to /tmp/a.txt".to_owned()]));
@@ -1600,7 +1611,7 @@ fn kept_at(path: &str) -> Vec<(&'static str, &'static str)> {
             out.extend(files.into_iter().flatten().map(|k| (k.rule, k.what)));
             out.extend([persist::planted_on(p, &path), persist::holds_planted_on(p, &path)].into_iter().flatten().map(|k| (persist::RULE, k.what)));
             out.extend(bundles::of_on(p, &path).map(|_| (persist::RULE, bundles::APPLICATION.what)));
-            out.extend(packaged::kind_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
+            out.extend(packaged::removed_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
         }
     }
     out

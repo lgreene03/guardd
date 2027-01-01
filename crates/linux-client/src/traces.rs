@@ -256,6 +256,18 @@ fn kept_by(mask: u64, name: &[u8], exe: impl FnOnce() -> Option<Helper>, at: imp
     kept && exe().is_some_and(|e| e.owner == 0 && at("/usr/bin/ssh") == Some(e))
 }
 
+/// Whether the process `pid` is a browser the system installed, by its file: one
+/// of root's that no one else may write, found at the path the process has it
+/// by, since a mount namespace can give any file a browser's name.
+pub fn is_browser(pid: u32) -> bool {
+    let exe = format!("/proc/{pid}/exe");
+    std::fs::read_link(&exe).ok().and_then(|at| at.into_os_string().into_string().ok()).is_some_and(|at| browser_at(&at, || helper(&exe), helper))
+}
+
+fn browser_at(path: &str, exe: impl FnOnce() -> Option<Helper>, at: impl Fn(&str) -> Option<Helper>) -> bool {
+    path.rsplit('/').next().is_some_and(policy::is_linux_browser) && exe().is_some_and(|e| e.owner == 0 && e.mode & 0o022 == 0 && at(path) == Some(e))
+}
+
 /// Whether the open of `path`, a login record by its own name, by the process
 /// `pid`, stopped in it, is the system's `utempter` noting a terminal. That
 /// program adds and removes only its caller's own terminal.
@@ -378,6 +390,23 @@ mod tests {
 
     fn state() -> State {
         State::new(Arc::new(Counts::default()))
+    }
+
+    /// Only the system's own browser is one, not a program given its name.
+    #[test]
+    fn a_browser_is_known_by_the_systems_file_alone() {
+        let real = Helper { file: (1, 7), owner: 0, mode: 0o100755 };
+        for path in ["/opt/google/chrome/chrome", "/usr/lib/firefox/firefox", "/snap/chromium/3001/usr/lib/chromium-browser/chrome", "/opt/brave.com/brave/brave", "/usr/lib/chromium/chromium"] {
+            assert!(browser_at(path, || Some(real), |p| (p == path).then_some(real)), "{path}");
+            assert!(!browser_at(path, || Some(Helper { file: (1, 8), ..real }), |_| Some(real)), "{path}: another file at its name");
+            assert!(!browser_at(path, || Some(real), |_| None), "{path}: none there");
+            for e in [Helper { owner: 1000, ..real }, Helper { mode: 0o100775, ..real }] {
+                assert!(!browser_at(path, || Some(e), |_| Some(e)), "{path}: one the account may write");
+            }
+        }
+        for path in ["/usr/bin/python3.12", "/usr/bin/cp", "/opt/google/chrome/chrome (deleted)", ""] {
+            assert!(!browser_at(path, || panic!("{path}: the file was read"), |_| None), "{path}");
+        }
     }
 
     /// A terminal noted by the system's own helper is no tampering; anything

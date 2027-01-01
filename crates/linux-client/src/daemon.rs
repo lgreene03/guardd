@@ -3910,7 +3910,7 @@ pub fn run(config: Config) -> i32 {
                                 }
                                 // One that installing a package writes too,
                                 // told once for each kind.
-                                None => match decide::packaged_write(&mut lock(&packaged_told), t, name, || opener.access()) {
+                                None => match decide::packaged_write(&mut lock(&packaged_told), t, name, || opener.access(), || crate::traces::is_browser(pid), projects.of(&t.session)) {
                                     Some((pd, at)) => {
                                         record = Some((EventKind::AuthOpen, Target::File { path: at, alias_of: None }, pd));
                                         pd
@@ -5964,8 +5964,8 @@ fn traced(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     }
 }
 
-/// R-013 on a note of a file that installing a package changes too, made,
-/// removed or renamed: told once for each session and kind, never undone.
+/// R-013 on a note of a file that installing a package or a browser changes
+/// too, made, removed or renamed: told once for each session and kind, never undone.
 fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     let (Some(dir), Some(name)) = (&note.dir, &note.name) else { return };
     let at = {
@@ -5974,7 +5974,7 @@ fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     };
     let Some(at) = at else { return };
     let path = format!("{}/{}", at.trim_end_matches('/'), String::from_utf8_lossy(name));
-    let told = decide::packaged_note(&mut lock(&n.packaged), &path, || j.procs.writer(note.pid as u32));
+    let told = decide::packaged_note(&mut lock(&n.packaged), note.mask, &path, || j.procs.writer(note.pid as u32), || crate::traces::is_browser(note.pid as u32), j.projects);
     if let Some((decision, tag)) = told {
         told_removal(n, j, note, tag, path, decision);
     }

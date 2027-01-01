@@ -3214,6 +3214,7 @@ mod tests {
             ("firewall settings", &["/etc/ufw/user.rules", "/etc/nftables.conf", "/etc/iptables/rules.v4", "/etc/firewalld/zones/x.xml", "/etc/sysconfig/iptables"]),
             ("mail transport settings", &["/etc/aliases", "/etc/postfix/main.cf", "/etc/postfix/master.cf", "/etc/exim4/exim4.conf.template", "/etc/exim4/conf.d/x"]),
             ("web server's code", &["/var/www/html/index.php", "/srv/http/x.jsp", "/usr/lib/cgi-bin/x.cgi"]),
+            ("backup or snapshot settings", &["/etc/snapper/configs/root", "/etc/timeshift/timeshift.json", "/etc/borgmatic/config.yaml"]),
         ];
         // Kinds whose only place is one the failed record spares, so that
         // root can still become root to repair it.

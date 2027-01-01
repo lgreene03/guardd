@@ -193,6 +193,31 @@ pub(crate) fn linux_extension(rest: &[&str]) -> Option<bool> {
     Some(!below.is_empty())
 }
 
+/// Whether `rest`, a path below a Linux home, is a profile's own settings that
+/// can name an extension kept elsewhere: a Chromium profile's `Preferences` and
+/// `Secure Preferences`, and a Gecko one's list of extensions, the copy of it
+/// read at the start, and `prefs.js`. The profile of Chrome for Testing, which
+/// no person browses with, is none.
+pub(crate) fn linux_profile_settings(rest: &[&str]) -> bool {
+    let (inner, sandboxed) = linux_inner(rest);
+    if let Some(app) = chromium_app(inner, sandboxed)
+        && let Some(root) = linux_chromium_root(app)
+    {
+        return app[0] != "google-chrome-for-testing" && matches!(&app[root..], [_, "preferences" | "secure preferences"]);
+    }
+    LINUX_GECKO_PROFILES.iter().any(|p| matches!(inner.strip_prefix(*p), Some([_, "extensions.json" | "addonstartup.json.lz4" | "prefs.js"])))
+}
+
+/// Whether `name` is the program a Chromium or Gecko browser runs as on Linux,
+/// by its own file's name.
+pub fn is_linux_browser(name: &str) -> bool {
+    [
+        "brave", "chrome", "chromium", "chromium-browser", "firefox", "firefox-bin", "firefox-esr", "helium", "librewolf", "msedge", "opera", "thorium", "vivaldi-bin", "waterfox", "waterfox-bin", "yandex_browser",
+        "zen", "zen-bin",
+    ]
+    .contains(&name)
+}
+
 /// The protection of the folder `rest`, a path below a Linux home, for a
 /// walk or a move: a folder holding stores ([`linux_store_folder`]) is
 /// R-005's, and so is none other; the folders above one in a snap or a

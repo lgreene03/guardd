@@ -689,20 +689,41 @@ pub fn history_write(
 /// R-013's tell of a session's write to a file that installing a package
 /// changes as well (`policy::packaged`): never a refusal, and told once for
 /// each session and kind, by `told`. `access` is asked only once the name has
-/// matched, and one that cannot be told is taken as a write.
-pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, access: impl FnOnce() -> Access) -> Option<(Decision, String)> {
+/// matched, and one that cannot be told is taken as a write; `browser`, whether
+/// the writer is the browser itself, only for a browser profile's settings; and
+/// `project`, the session's, whose own files are none of these, only for an
+/// application.
+pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, access: impl FnOnce() -> Access, browser: impl FnOnce() -> bool, project: Option<&str>) -> Option<(Decision, String)> {
     let path = path?;
     let text = String::from_utf8_lossy(path.strip_suffix(b" (deleted)").unwrap_or(path));
     let kind = policy::packaged::kind_on(Platform::Linux, &text).filter(|_| access().writes())?;
+    if its_own(kind, &text, browser, project) {
+        return None;
+    }
     told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(tag)), text.into_owned()))
 }
 
-/// [`packaged_write`] for a note of a file made, removed or renamed at `path`,
-/// which is how `useradd` and a package manager replace one. `writer` is asked
-/// only for such a file; one lineage does not know is not told.
-pub fn packaged_note(told: &mut policy::persist::Told, path: &str, writer: impl FnOnce() -> crate::procs::Writer) -> Option<(Decision, AgentTag)> {
-    let kind = policy::packaged::kind_on(Platform::Linux, path)?;
+/// Whether a change of `path` is the writer's own to make: a browser's of its
+/// profile, or a session's of an application that is its project.
+fn its_own(kind: policy::packaged::Kind, path: &str, browser: impl FnOnce() -> bool, project: Option<&str>) -> bool {
+    match kind {
+        policy::packaged::Kind::BrowserProfile => browser(),
+        policy::packaged::Kind::Application => project.and_then(|p| path.strip_prefix(p.trim_end_matches('/'))).is_some_and(|rest| rest.starts_with('/')),
+        _ => false,
+    }
+}
+
+/// [`packaged_write`] for a note of `mask` of a file made, removed or renamed
+/// at `path`, which is how `useradd` and a package manager replace one, and how
+/// a browser saves its settings. `writer` is asked only for such a file; one
+/// lineage does not know is not told.
+pub fn packaged_note(told: &mut policy::persist::Told, mask: u64, path: &str, writer: impl FnOnce() -> crate::procs::Writer, browser: impl FnOnce() -> bool, projects: &policy::persist::Projects) -> Option<(Decision, AgentTag)> {
+    let gone = mask & (crate::notes::FAN_DELETE | crate::notes::FAN_MOVED_FROM) != 0;
+    let kind = if gone { policy::packaged::removed_on(Platform::Linux, path) } else { policy::packaged::kind_on(Platform::Linux, path) }?;
     let crate::procs::Writer::Session(tag) = writer() else { return None };
+    if its_own(kind, path, browser, projects.of(&tag.session)) {
+        return None;
+    }
     told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(&tag)), tag))
 }
 
@@ -4761,25 +4782,89 @@ mod home_tests {
     /// neighbour and a process outside every session are not.
     #[test]
     fn a_change_of_the_machines_accounts_is_told_once_for_each_session() {
+        use crate::notes::FAN_MOVED_TO;
         use crate::procs::Writer;
+        use policy::persist::Projects;
+        let no_browser = || -> bool { panic!("the program was read") };
         let told = &mut policy::persist::Told::default();
         let other = AgentTag { session: "300.1".into(), ..session() };
         let never = || -> Access { panic!("the opener was read") };
-        assert_eq!(packaged_write(told, &session(), name("/etc/hosts"), never), None);
-        assert_eq!(packaged_write(told, &session(), name("/etc/passwd"), || Access::Read), None);
-        assert_eq!(packaged_note(told, "/etc/passwd", || Writer::NoSession), None);
-        assert_eq!(packaged_note(told, "/etc/passwd", || Writer::Unknown), None);
-        assert_eq!(packaged_note(told, "/etc/passwd+", || panic!("the writer was read")), None);
-        let (d, at) = packaged_write(told, &session(), name("/etc/passwd"), || Access::Unknown).expect("told");
+        assert_eq!(packaged_write(told, &session(), name("/etc/hosts"), never, no_browser, None), None);
+        assert_eq!(packaged_write(told, &session(), name("/etc/passwd"), || Access::Read, no_browser, None), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::NoSession, no_browser, &Projects::default()), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::Unknown, no_browser, &Projects::default()), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd+", || panic!("the writer was read"), no_browser, &Projects::default()), None);
+        let (d, at) = packaged_write(told, &session(), name("/etc/passwd"), || Access::Unknown, no_browser, None).expect("told");
         assert_eq!((d.would, d.rule, at.as_str()), (model::Verdict::Log, Some("R-013"), "/etc/passwd"));
-        assert_eq!(packaged_write(told, &session(), name("/etc/group"), || Access::Write), None, "the same kind again");
-        assert_eq!(packaged_note(told, "/etc/shadow", || Writer::Session(session())), None);
-        let (d, tag) = packaged_note(told, "/etc/shadow", || Writer::Session(other.clone())).expect("another session");
+        assert_eq!(packaged_write(told, &session(), name("/etc/group"), || Access::Write, no_browser, None), None, "the same kind again");
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(session()), no_browser, &Projects::default()), None);
+        let (d, tag) = packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(other.clone()), no_browser, &Projects::default()).expect("another session");
         assert_eq!((d.would, d.rule, tag), (model::Verdict::Log, Some("R-013"), other));
         // Another kind is a line of its own, however many files it is of.
-        assert!(packaged_note(told, "/usr/lib/security/pam_unix.so", || Writer::Session(session())).is_some());
-        assert!(packaged_note(told, "/usr/lib/security/pam_deny.so", || Writer::Session(session())).is_none());
-        assert!(packaged_write(told, &session(), name("/etc/ssl/certs/ca-certificates.crt"), || Access::Write).is_some());
+        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_unix.so", || Writer::Session(session()), no_browser, &Projects::default()).is_some());
+        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_deny.so", || Writer::Session(session()), no_browser, &Projects::default()).is_none());
+        assert!(packaged_write(told, &session(), name("/etc/ssl/certs/ca-certificates.crt"), || Access::Write, no_browser, None).is_some());
+    }
+
+    /// A profile's settings are the browser's own to save, by a file beside
+    /// them and a rename; any other program's change is told once.
+    #[test]
+    fn a_change_of_a_browser_profile_is_told_of_any_program_but_the_browser() {
+        use crate::notes::FAN_MOVED_TO;
+        use crate::procs::Writer;
+        use policy::persist::Projects;
+        let told = &mut policy::persist::Told::default();
+        let by = |who: &AgentTag| {
+            let who = who.clone();
+            move || Writer::Session(who)
+        };
+        let (chrome, firefox) = ("/home/dev/.config/google-chrome/Default/Secure Preferences", "/home/dev/.mozilla/firefox/a.default/extensions.json");
+        for path in [chrome, firefox] {
+            assert_eq!(packaged_note(told, FAN_MOVED_TO, path, by(&session()), || true, &Projects::default()), None, "{path}: the browser");
+            assert_eq!(packaged_write(told, &session(), name(path), || Access::Write, || true, None), None, "{path}: the browser");
+        }
+        assert_eq!(packaged_write(told, &session(), name(chrome), || Access::Read, || panic!("a read"), None), None);
+        let (d, _) = packaged_write(told, &session(), name(chrome), || Access::Write, || false, None).expect("told");
+        assert_eq!((d.would, d.rule), (model::Verdict::Log, Some("R-013")));
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, firefox, by(&session()), || false, &Projects::default()), None, "once for a session");
+        let other = AgentTag { session: "300.1".into(), ..session() };
+        assert!(packaged_note(told, FAN_MOVED_TO, firefox, by(&other), || false, &Projects::default()).is_some());
+        let test = "/tmp/playwright_chromiumdev_profile-Ab12Cd/Default/Preferences";
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, test, || panic!("the writer was read"), || false, &Projects::default()), None);
+    }
+
+    /// A root session's package install is one line for each folder it fills,
+    /// however many files; and the settings of a security tool, whose writes
+    /// are refused, are told when they are removed.
+    #[test]
+    fn a_change_of_the_systems_programs_is_told_once_for_each_folder() {
+        use crate::notes::{FAN_CREATE, FAN_DELETE, FAN_MOVED_FROM, FAN_MOVED_TO};
+        use crate::procs::Writer;
+        use policy::persist::Projects;
+        let told = &mut policy::persist::Told::default();
+        let mut tell = |mask, path: &str| packaged_note(told, mask, path, || Writer::Session(session()), || false, &Projects::default()).is_some();
+        let installed = ["/usr/bin/a", "/usr/bin/b", "/usr/sbin/a", "/usr/lib/a/x", "/usr/lib/x86_64-linux-gnu/liba.so.1", "/etc/ld.so.cache", "/usr/share/doc/a/copyright", "/usr/share/man/man1/a.1.gz"];
+        assert_eq!(installed.iter().filter(|p| tell(FAN_MOVED_TO, p)).count(), 3);
+        assert!(!tell(FAN_DELETE, "/usr/bin/ssh") && !tell(FAN_CREATE, "/usr/bin/c"));
+        let rules = "/etc/audit/rules.d/audit.rules";
+        assert!(!tell(FAN_MOVED_TO, rules), "a write there is refused, and one put there held");
+        assert!(tell(FAN_MOVED_FROM, rules) && !tell(FAN_DELETE, "/etc/falco/falco.yaml"));
+        assert!(tell(FAN_DELETE, "/timeshift/snapshots/1/info.json"));
+    }
+
+    /// An application in `/opt` is told of, but for one a session works in.
+    #[test]
+    fn a_sessions_own_project_in_opt_is_not_an_application() {
+        use crate::notes::FAN_MOVED_TO;
+        use crate::procs::Writer;
+        use policy::persist::Projects;
+        let told = &mut policy::persist::Told::default();
+        let mut projects = Projects::default();
+        projects.note_on(Platform::Linux, &session().session, "/opt/app", std::time::SystemTime::now());
+        let mut note = |path| packaged_note(told, FAN_MOVED_TO, path, || Writer::Session(session()), || false, &projects).is_some();
+        assert!(!note("/opt/app/src/main.rs") && note("/opt/app2/bin/x"));
+        let write = |path, project| packaged_write(&mut policy::persist::Told::default(), &session(), name(path), || Access::Write, || false, project).is_some();
+        assert!(!write("/opt/app/src/main.rs", Some("/opt/app")) && write("/opt/app/src/main.rs", Some("/opt/ap")) && write("/opt/app/src/main.rs", None));
     }
 
     const HISTORY_NAMES: [&str; 15] = [

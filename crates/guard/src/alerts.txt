@@ -132,8 +132,10 @@ R-013 changing a browser extension | changed a browser extension | Nothing was c
     write
 R-013 changing a browser policy | changed a browser policy | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a browser profile's settings | changed a browser profile's settings | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
 R-013 changing a browser profile's settings | changed a browser profile's settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
-    write
+    open, create, rename, write
 R-013 changing a browser's certificate and module database | changed a browser's certificate and module database | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a browser's native messaging host | changed a browser's native messaging host | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -154,6 +156,10 @@ R-013 changing a list of kernel modules loaded at boot | changed a list of kerne
     write
 R-013 changing a login environment file | changed a login environment file | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a login screen's settings | changed a login screen's settings | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a login screen's settings | changed a login screen's settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing a mail reader's handlers for file types | changed a mail reader's handlers for file types | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a package manager's hooks or settings | changed a package manager's hooks or settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -174,6 +180,18 @@ R-013 changing a startup or settings file | changed a startup or settings file |
     write, create, truncate, rename, exchangedata, link, clone, copy, change, defaults
 R-013 changing a subagent | changed a subagent | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a system administration program | changed a system administration program | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a system administration program | changed a system administration program | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing a system library | changed a system library | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a system library | changed a system library | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing a system program | changed a system program | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a system program | changed a system program | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing a system start-up file | changed a system start-up file | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a systemd unit | changed a systemd unit | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -198,12 +216,24 @@ R-013 changing an agent skill | changed an agent skill | Nothing was changed. | 
     write
 R-013 changing an agent's own npm package | changed an agent's own npm package | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing an application's own files | changed an application's own files | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an application's own files | changed an application's own files | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing an authorisation plug-in or rule | changed an authorisation plug-in or rule | Nothing was changed. | Unusual | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing an autostart entry | changed an autostart entry | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing an installed application | changed an installed application | Nothing was changed. | Unsaid | - | If you did not ask for it to be updated, reinstall that application.
     write, create, delete, truncate, rename, exchangedata, link, clone, copy
+R-013 changing an installed desktop entry | changed an installed desktop entry | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an installed desktop entry | changed an installed desktop entry | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing an installed service's settings | changed an installed service's settings | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an installed service's settings | changed an installed service's settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing an installed systemd unit | changed an installed systemd unit | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
     delete
 R-013 changing an installed systemd unit | changed an installed systemd unit | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -212,6 +242,8 @@ R-013 changing an installed udev file | changed an installed udev file | Nothing
     delete
 R-013 changing an installed udev file | changed an installed udev file | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     open, create, rename
+R-013 changing backup or snapshot settings | changed backup or snapshot settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    write
 R-013 changing downloaded crate source | changed downloaded crate source | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing firewall settings | changed firewall settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -248,6 +280,10 @@ R-013 mounting a drive | mounted a drive | Nothing was mounted. | Unusual | - | 
     mount, remount
 R-013 putting a program on your PATH | put a program on your PATH | The program was not added. | Unsaid | - | If you did not expect it, look at that file.
     write, create, delete, truncate, rename, exchangedata, link, clone, copy, change, defaults
+R-013 removing a backup or snapshot | removed a backup or snapshot | Nothing was removed. | Unusual | - | If you did not expect it, put back what is missing.
+    delete (after, Linux), rename (after, Linux)
+R-013 removing a security tool's or firewall's settings | removed a security tool's or firewall's settings | Nothing was removed. | Unusual | - | If you did not expect it, put back what is missing.
+    delete (after, Linux), rename (after, Linux)
 R-014 changing many files | changed many files | Nothing was changed. Guard could not count this change, so it stopped it. | Unsaid | - | - || changing many files | changed many files |  | Unsaid | - | If you did not expect it, check your files.
     open [uncounted]
 R-014 changing many files | changed many files | Nothing was changed. It passed a limit earlier, so Guard still stops its changes outside its project. | Stop | Then check your files, against a backup if you have one. | - || changing many files | changed many files |  | Unsaid | - | If you did not expect it, check your files.
