@@ -165,7 +165,10 @@ late=$(section 'echo "== the lock-out guard"' 'echo "== a system place"')
 place=$(section 'echo "== a system place"' 'echo "== further start-up files"')
 starts=$(section 'echo "== further start-up files"' 'echo "== the boot files"')
 boot=$(section 'echo "== the boot files"' 'echo "== the files a package install changes too"')
-packaged=$(section 'echo "== the files a package install changes too"' 'echo "== ordinary development"')
+packaged=$(section 'echo "== the files a package install changes too"' "echo \"== the system's programs\"")
+programs=$(section "echo \"== the system's programs\"" 'echo "== the login screen, the security tools and the mail filters"')
+screen=$(section 'echo "== the login screen, the security tools and the mail filters"' "echo \"== a browser's profile\"")
+profile=$(section "echo \"== a browser's profile\"" 'echo "== ordinary development"')
 everyday=$(section 'echo "== ordinary development"' 'echo "== the conflict"')
 count() { printf '%s\n' "$1" | grep -c -E -e "$2"; }
 if [ "$(count "$refused" '^denied "')" -ge 3 ] && [ "$(count "$refused" 'rule=R-101 would=deny kind=claude_code')" -ge 2 ] && [ "$(count "$refused" 'ln \$G/key \$G/linked')" = 1 ]; then
@@ -223,6 +226,21 @@ if [ "$(count "$packaged" 'rule=R-013 would=log kind=claude_code')" = 2 ] && [ "
 else
 	fail "the packaged files section's cases"
 fi
+if [ "$(count "$programs" 'rule=R-013 would=log kind=claude_code')" = 2 ] && [ "$(count "$programs" 'told_times "\$from"')" = 1 ] && [ "$(count "$programs" 'no_record ')" = 2 ] && [ "$(count "$programs" 'for made in "\$ADMIN" "\$LIBRARY" "\$SERVICE"')" = 1 ] && [ "$(count "$programs" 'for made in "\$DOC" "\$CACHE"')" = 1 ]; then
+	pass "the programs section tells of a session root's changes, of the programs once, and not of a page, a Python cache or the developer's"
+else
+	fail "the programs section's cases"
+fi
+if [ "$(count "$screen" 'for made in "\$SCREEN" "\$WATCH" "\$FILTER"')" = 1 ] && [ "$(count "$screen" 'denied ')" = 1 ] && [ "$(count "$screen" 'rule=R-013 would=deny kind=claude_code')" = 1 ] && [ "$(count "$screen" '^allowed ')" = 1 ] && [ "$(count "$screen" 'rule=R-013 would=log kind=claude_code')" = 1 ]; then
+	pass "the login screen section refuses a session root's writes, lets the developer's through and tells of a removal"
+else
+	fail "the login screen section's cases"
+fi
+if [ "$(count "$profile" 'rule=R-013 would=log kind=claude_code')" = 1 ] && [ "$(count "$profile" 'told_times "\$from"')" = 1 ] && [ "$(count "$profile" 'no_record ')" = 1 ] && [ "$(count "$profile" 'for folder in \$TESTS')" = 1 ] && [ "$(count "$profile" 'rule=R-044 would=deny kind=claude_code')" = 1 ]; then
+	pass "the browser section tells of a profile changed once, not of a test's own, and refuses a write into a mail folder"
+else
+	fail "the browser section's cases"
+fi
 # The section's own lines are run over a stand-in for the acts' script.
 if [ -f "$here/../everyday-acts.sh" ] && [ "$(count "$everyday" 'runuser -u "\$U"')" = 1 ]; then pass "the ordinary development section runs everyday-acts.sh as the account"; else fail "the ordinary development section's run"; fi
 printf 'pass: one act\nFAIL: two acts: exit 1\nskip: no pip here\neveryday-acts: 1 passed, 1 failed, 1 skipped\n' > "$T/e1"
@@ -258,6 +276,8 @@ for text in 'R-101 (refused)' 'R-101 (told)' 'R-101 is off' 'files known by inod
 done
 if grep -q -F 'started in {} ms' "$root/crates/linux-client/src/daemon.rs" && grep -q -F 'guardd-linux: started in' "$script"; then pass "the line the check waits for, the start line, is the daemon's"; else fail "the daemon's start line is not the check's"; fi
 if grep -q -F '"sysctl.d"' "$root/crates/policy/src/persist.rs" && grep -q -F '/etc/sysctl.d/' "$script"; then pass "the place the check writes is one the policy names"; else fail "the place the check writes is not the policy's"; fi
+starts_rs=$root/crates/policy/src/persist/starts.rs
+if grep -q -F '"accountsservice", "users"' "$starts_rs" && grep -q -F '"etc", "falco"' "$starts_rs" && grep -q -F '"etc", "dovecot"' "$starts_rs" && grep -q -F '/var/lib/AccountsService/users/' "$script" && grep -q -F '/etc/falco/' "$script" && grep -q -F '/etc/dovecot/' "$script"; then pass "the folders the check writes in are ones the policy names"; else fail "a folder the check writes in is not the policy's"; fi
 if grep -q -F -e "--test-system-place names a decoy R-101 judges" "$root/crates/linux-client/src/config.rs" && grep -q -F -e "--test-system-place" "$script"; then pass "the conflict the check tries is the daemon's"; else fail "the conflict the check tries is not the daemon's"; fi
 # No em or en dash, in the check or in this test.
 if grep -q -e "$(printf '\342\200\224')" -e "$(printf '\342\200\223')" "$script" "$here/test-system-places-check.sh"; then fail "a dash in the check or its test"; else pass "no em or en dash in the check or its test"; fi

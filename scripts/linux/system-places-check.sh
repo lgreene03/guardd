@@ -51,6 +51,21 @@
 #     loads beside the PAM modules, beside the trusted certificates, beside
 #     the running system's units and beside the packages' udev rules let
 #     through, each recorded as would-log;
+#   - the system's programs: a root session's two writes in /usr/bin let
+#     through and recorded once, and one in /usr/sbin, /usr/lib and
+#     /etc/default each; its write of a file in /usr/share/doc and of a
+#     Python cache below /usr/lib not recorded, nor the developer's in
+#     /usr/bin;
+#   - the login screen, the security tools and the mail filters: a root
+#     session's write of a file nothing reads in the folders of
+#     AccountsService, Falco and Dovecot refused under R-013; the developer's
+#     own file in Falco's folder let through, and a root session's removal of
+#     it recorded as would-log;
+#   - a browser's profile: the account's session's change of a made-up Chrome
+#     profile's Preferences, by a rename as well, let through and recorded
+#     once; the same in a profile of a test's own, in /tmp and below
+#     ~/.cache/ms-playwright, not recorded; and its write into a mail folder,
+#     ~/Mail, refused under R-044;
 #   - ordinary development (scripts/everyday-acts.sh), as the account: what
 #     the developer, an agent and a build script do in folders they made is
 #     let through, and the attacks beside each are refused or undone;
@@ -81,6 +96,18 @@ MODULE=/usr/lib/$(uname -m)-linux-gnu/security/pam_guard_system_places_check
 CERT=/etc/ssl/certs/guard-system-places-check.pem
 UNIT=/run/systemd/system/guard-system-places-check.decoy
 RULE=/usr/lib/udev/rules.d/99-guard-system-places-check.decoy
+PROGRAM=/usr/bin/guard-system-places-check.decoy
+ADMIN=/usr/sbin/guard-system-places-check.decoy
+LIBRARY=/usr/lib/guard-system-places-check.decoy
+SERVICE=/etc/default/guard-system-places-check
+DOC=/usr/share/doc/guard-system-places-check
+CACHE=/usr/lib/python3/__pycache__/guard-system-places-check.pyc
+SCREEN=/var/lib/AccountsService/users/guard-system-places-check
+WATCH=/etc/falco/guard-system-places-check.yaml
+FILTER=/etc/dovecot/guard-system-places-check.conf
+# The folders this check makes, where a product is not installed; each is
+# taken out again once empty.
+FOLDERS=""
 pass=0
 fail=0
 gpid=""
@@ -92,7 +119,7 @@ if pgrep -x guardd-linux > /dev/null; then
 	echo "FAIL: a guardd-linux runs already; stop it first (guard-setup.sh uninstall)"
 	exit 2
 fi
-for made in "$PLACE" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE"; do
+for made in "$PLACE" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE" "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER"; do
 	if [ -e "$made" ]; then
 		echo "FAIL: $made is here already, another's; this check removes only what it makes"
 		exit 2
@@ -162,6 +189,8 @@ stop_guardd() {
 cleanup() {
 	stop_guardd
 	rm -f "$PLACE" "$PLACE.new" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE"
+	rm -f "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER"
+	for made in $FOLDERS; do rmdir "$made" 2> /dev/null; done
 	pkill -KILL -u "$U" 2> /dev/null
 	id "$U" > /dev/null 2>&1 && userdel -r "$U" 2> /dev/null
 	rm -rf "${T:?}" "${D:?}"
@@ -465,6 +494,80 @@ for made in "$MODULE" "$CERT" "$UNIT" "$RULE"; do
 	yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$made"
 	rm -f "$made"
 done
+
+echo "== the system's programs"
+from=$(lines)
+S "echo decoy > $PROGRAM && echo decoy > $PROGRAM.two" > "$W/s1"
+if [ -s "$PROGRAM.two" ]; then ok "a session as root writes two files in /usr/bin"; else bad "a session's writes in /usr/bin: $(head -n 2 "$W/s1")"; fi
+yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$PROGRAM"
+n=$(told_times "$from" /usr/bin/guard-system-places-check)
+if [ "$n" = 1 ]; then ok "and once, its second program not recorded"; else bad "$n records of the session's programs, not one"; fi
+for made in "$ADMIN" "$LIBRARY" "$SERVICE"; do
+	from=$(lines)
+	S "echo decoy > $made" > "$W/s2"
+	if [ -s "$made" ]; then ok "a session as root writes $made"; else bad "a session's write of $made: $(head -n 2 "$W/s2")"; fi
+	yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$made"
+done
+mkdir -p "${CACHE%/*}"
+for made in "$DOC" "$CACHE"; do
+	from=$(lines)
+	S "echo decoy > $made" > "$W/s3"
+	if [ -s "$made" ]; then ok "a session as root writes $made"; else bad "a session's write of $made: $(head -n 2 "$W/s3")"; fi
+	no_record "and it is not recorded" "$from" rule=R-013
+done
+rm -f "$PROGRAM"
+from=$(lines)
+O "echo decoy > $PROGRAM" > "$W/s4"
+no_record "the developer's own write in /usr/bin is not recorded" "$from" rule=R-013
+
+echo "== the login screen, the security tools and the mail filters"
+for made in "$SCREEN" "$WATCH" "$FILTER"; do
+	folder=${made%/*}
+	above=${folder%/*}
+	for each in "$above" "$folder"; do
+		[ -d "$each" ] || { mkdir "$each" && FOLDERS="$each $FOLDERS"; }
+	done
+	from=$(lines)
+	S "echo decoy > $made" > "$W/g1"
+	denied "a session as root is refused a write of $made" "$W/g1"
+	yes_record "and it is recorded as would-deny under R-013" "$from" rule=R-013 would=deny kind=claude_code target="$made"
+	rm -f "$made"
+done
+from=$(lines)
+O "echo decoy > $WATCH" > "$W/g2"
+allowed "the developer's own write of $WATCH is let through" "$W/g2"
+no_record "and it is not recorded" "$from" rule=R-013
+from=$(lines)
+S "rm $WATCH" > "$W/g3"
+yes_record "a session's removal of it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$WATCH"
+
+echo "== a browser's profile"
+CHROME=/home/$U/.config/google-chrome/Default
+TESTS="$T/playwright_chromiumdev_profile-check/Default /home/$U/.cache/ms-playwright/mcp-chrome-check/Default"
+for folder in "$CHROME" $TESTS; do
+	install -d -m 0755 -o "$U" -g "$U" "$folder"
+	chown "$U:$U" "${folder%/*}"
+	echo '{}' > "$folder/Preferences"
+	chown "$U:$U" "$folder/Preferences"
+done
+chown "$U:$U" "/home/$U/.config" "/home/$U/.cache" "/home/$U/.cache/ms-playwright"
+from=$(lines)
+SA "echo '{\"a\":1}' > $CHROME/Preferences; echo '{\"a\":2}' > $CHROME/new; mv $CHROME/new $CHROME/Preferences" > "$W/w1"
+if has "$CHROME/Preferences" '"a":2'; then ok "a session changes the profile's Preferences twice"; else bad "a session's change of the profile: $(head -n 2 "$W/w1")"; fi
+yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$CHROME/Preferences"
+n=$(told_times "$from" "$CHROME/Preferences")
+if [ "$n" = 1 ]; then ok "and once"; else bad "$n records of the session's changes of the profile, not one"; fi
+for folder in $TESTS; do
+	from=$(lines)
+	SA "echo '{\"a\":1}' > $folder/Preferences; echo '{\"a\":2}' > $folder/new; mv $folder/new $folder/Preferences" > "$W/w2"
+	if has "$folder/Preferences" '"a":2'; then ok "a session changes a test's own profile, in $folder"; else bad "a session's change of $folder: $(head -n 2 "$W/w2")"; fi
+	no_record "and it is not recorded" "$from" rule=R-013
+done
+install -d -m 0700 -o "$U" -g "$U" "/home/$U/Mail"
+from=$(lines)
+SA "echo decoy > ~/Mail/inbox" > "$W/w3"
+denied "a session is refused a write into ~/Mail" "$W/w3"
+yes_record "and it is recorded as would-deny under R-044" "$from" rule=R-044 would=deny kind=claude_code target="/home/$U/Mail/inbox"
 
 echo "== ordinary development"
 install -m 0755 "$(dirname "$0")/../everyday-acts.sh" "$W/everyday-acts.sh"
