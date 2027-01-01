@@ -462,6 +462,8 @@ R-037 erasing a disk | erased a disk | Nothing was changed. | Stop | - | -
     diskutil, asr, newfs
 R-037 erasing the system's logs | erased the system's logs | Nothing was changed. | Unsaid | - | -
     log
+R-037 removing a download's safety mark | removed a download's safety mark | Nothing was changed. | Same("Installers do this too.") | - | If you did not ask for this, do not open it.
+    unmark
 R-037 resetting background items | reset background items | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
     sfltool
 R-037 resetting privacy choices | reset privacy choices | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.

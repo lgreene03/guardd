@@ -3042,6 +3042,7 @@ fn layers() -> Layers {
         disguise: None,
         reached: Mutex::default(),
         saved: Mutex::default(),
+        unmarked: Mutex::default(),
         traces: policy::footholds::Setting::Refused,
     };
     for s in ["1.1", "2.2", "3.3"] {
@@ -4502,6 +4503,20 @@ fn each_decision_is_called_where_it_is_made() {
         // answered, so that one the watchdog answered is told next time.
         (es, "fn on_connect(", &["if !reply_auth(ctx, client, msg, sent) {\n        return;\n    }\n    let latency_us = record::micros(entry.elapsed());\n    // Only once", ".then(|| engine_told(&ctx.layers, agent.as_ref(), &path, who, crate::net_tell::now_ms()))", "if alerts {\n        lock(&ctx.feed).offer(&rec, Some((dev, ino)));"]),
         (es, "fn tell_service(", &["would: d.would, sent: Answer::Allow, rule: d.rule", "lock(&ctx.feed).offer(&rec, None);\n    write(ctx, rec);"]),
+        // The removal of the download mark, and of no other attribute.
+        (es, "fn passed_over(", &["es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR", "Some(Event::NotifyDeleteExtAttr(d)) => d.extattr() != policy::settings::DOWNLOAD_MARK,"]),
+        (es, "fn handle(", &["if d.extattr() == policy::settings::DOWNLOAD_MARK {\n                on_unmarked(ctx, msg, &d.target(), entry);"]),
+        (
+            es,
+            "fn on_unmarked(",
+            &[
+                "lock(&ctx.tracker).attribute(model_token(&actor.audit_token()), parent_token)",
+                "let (path, folder) = (record::lossy(file.path()), is_folder(file));",
+                "crate::settings::unmarked(&ctx.layers.unmarked, &ctx.layers.projects, &agent, &path, folder)",
+                "would: d.would, sent: Answer::Allow, rule: d.rule",
+                "lock(&ctx.feed).offer(&rec, Some(file_id(file)));\n    write(ctx, rec);",
+            ],
+        ),
         (es, "fn passed_over(", &["=> policy::outside::service(c.service_name().as_encoded_bytes(), |n| helpers.holds(n)).is_none(),", "=> policy::input::device(o.user_client_class().as_encoded_bytes()).is_none(),"]),
         (es, "fn on_exec(", &["claims }, &target.executable())"]),
         (es, "fn packed(ctx", &["let version = crate::disguise::Version::of(file.stat());"]),

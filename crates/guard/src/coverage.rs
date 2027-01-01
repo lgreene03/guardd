@@ -1300,7 +1300,7 @@ pub fn view(i: &Inputs<'_>) -> View {
         ("password checks", policy::prompt::RULE),
         ("what scripts read", policy::reads::RULE),
         ("screen and clipboard", policy::input::RULE),
-        ("packet devices", policy::devices::RULE),
+        ("packet devices and disks", policy::devices::RULE),
         ("other volumes", policy::volume::RULE),
         ("machine settings", policy::settings::RULE),
         ("the privacy database", policy::privacy::RULE),
@@ -1320,6 +1320,7 @@ pub fn view(i: &Inputs<'_>) -> View {
             }
             Some(st) if st.mode != "enforce" => (State::Observe, format!("Observe only ({rule}): logged, not refused")),
             Some(_) if rule == policy::input::RULE => (State::Enforced, format!("Enforced ({rule}): screencapture and pbpaste told to an agent and refused to a script, what a program reaches itself told")),
+            Some(_) if rule == policy::settings::RULE => (State::Enforced, format!("Enforced ({rule}): settings changes are refused, and a download's mark removed is told")),
             Some(_) if rule == policy::devices::RULE => (State::Enforced, format!("Enforced ({rule}): told to an agent and refused to a script")),
             Some(_) => (State::Enforced, format!("Enforced ({rule})")),
             None => (State::Off, "Off".to_owned()),
@@ -2627,6 +2628,8 @@ mod tests {
         assert!(aws.used.contains("States-Case"), "the path keeps its case: {}", aws.used);
         let netrc = row("netrc logins");
         assert!(!netrc.used.contains("netrc Guard binds") && !netrc.used.contains("no netrc"), "{}", netrc.used);
+
+        assert_eq!(row("machine settings").read, "Enforced (R-037): settings changes are refused, and a download's mark removed is told");
 
         // Observing, nothing is blocked, Guard itself included.
         st.mode = "observe".into();

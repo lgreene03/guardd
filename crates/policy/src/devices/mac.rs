@@ -1,8 +1,8 @@
-//! The packet devices of macOS (R-102). By `/dev/bpf0` and its siblings a
-//! program reads and writes whole network frames: what a sniffer reads, a
-//! forged ARP or DHCP answer is written to, and a program that waits for a
-//! knock listens on. A stock Mac opens them to root alone, and Wireshark's
-//! installer to a group. The other way, an `AF_NDRV` socket, is root's alone
+//! The packet devices and the disks of macOS (R-102). By `/dev/bpf0` and its
+//! siblings a program reads and writes whole network frames: what a sniffer
+//! reads, a forged ARP or DHCP answer is written to, and a program that waits
+//! for a knock listens on. A stock Mac opens them to root alone, and
+//! Wireshark's installer to a group. The other way, an `AF_NDRV` socket, is root's alone
 //! and is not seen, since Endpoint Security reports no socket made.
 //! So the rule adds something only where such an installer has opened them to
 //! the account, or where the session is already root.
@@ -14,10 +14,17 @@
 //! What is judged is the open a program asks for. Whether Endpoint Security
 //! asks before or after the system checks the file's own permissions has not
 //! been shown, so one that is told may still have failed.
+//!
+//! A disk's device opened for writing is refused to every session, as on
+//! Linux: what is written there goes under every file's own protection, and can
+//! wipe the disk. `dd`, `diskutil` and their like are refused by their
+//! arguments (R-037); this is for a program that opens the device itself. What
+//! Apple's own programs write to a disk image as they make it is let through.
+//! A read is not judged.
 
 use model::{AgentTag, Verdict};
 
-use super::{RULE, S_IFCHR, S_IFMT};
+use super::{RULE, S_IFBLK, S_IFCHR, S_IFMT};
 use crate::Decision;
 
 /// The packet devices' character major (`CDEV_MAJOR` in XNU's `bsd/net/bpf.c`).
@@ -26,12 +33,36 @@ const BPF_MAJOR: u32 = 23;
 /// The word a block's detail names the class by.
 pub const PACKET: &str = "packet";
 
+/// The words a block's detail names a disk opened for writing by, as on Linux.
+pub const DISK: &str = "raw write";
+
+/// The disks' major, block and character alike. macOS gives it out at boot,
+/// the first that is free; it is 1 on macOS 26 and 27, and no other device's.
+const DISK_MAJOR: u32 = 1;
+
 /// Whether the file at `path`, of this `mode` and `st_rdev`, is a packet
 /// device: by its type and number, so a node made elsewhere with `mknod` is
 /// one too, or by its name in `/dev`, where only the kernel makes files.
 pub fn packet(path: &str, mode: u32, rdev: u32) -> bool {
     let named = path.strip_prefix("/dev/bpf").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     named || (mode & S_IFMT == S_IFCHR && rdev >> 24 == BPF_MAJOR)
+}
+
+/// Whether the file at `path`, of this `mode` and `st_rdev`, is a disk: any
+/// block device, a disk's character device by its number, so a node or a link
+/// made elsewhere is one too, or either by its name in `/dev`.
+pub fn disk(path: &str, mode: u32, rdev: u32) -> bool {
+    let number = path.strip_prefix("/dev/").map(|n| n.strip_prefix('r').unwrap_or(n)).and_then(|n| n.strip_prefix("disk"));
+    let named = number.is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()) && n.bytes().all(|b| b.is_ascii_digit() || b == b's'));
+    named || mode & S_IFMT == S_IFBLK || (mode & S_IFMT == S_IFCHR && rdev >> 24 == DISK_MAJOR)
+}
+
+/// The decision for `agent`'s open of a disk for writing.
+pub fn decide_disk(agent: Option<&AgentTag>) -> Decision {
+    match agent {
+        Some(_) => Decision { would: Verdict::Deny, rule: Some(RULE), reason: "a disk opened for writing from a session, which can wipe it or change what is on it unseen" },
+        None => Decision::ALLOW,
+    }
 }
 
 /// The decision for `agent`'s open of a packet device, whatever the program:
@@ -73,6 +104,42 @@ mod tests {
         ] {
             assert!(!packet(path, mode, rdev), "{path}");
         }
+    }
+
+    #[test]
+    fn a_disk_is_known_by_its_type_its_number_or_its_name() {
+        let (block, character) = (S_IFBLK | 0o640, S_IFCHR | 0o640);
+        for (path, mode, rdev) in [
+            ("/dev/disk4", block, 0x0100_0016),
+            ("/dev/rdisk4", character, 0x0100_0016),
+            ("/dev/disk3s1s1", 0, 0),
+            ("/dev/rdisk12s2", 0, 0),
+            ("/private/tmp/x", block, 0x0100_0016),
+            ("/private/tmp/x", character, 0x0100_0016),
+            ("/dev/md0", block, 0),
+        ] {
+            assert!(disk(path, mode, rdev), "{path}");
+        }
+        for (path, mode, rdev) in [
+            ("/dev/null", character, 0x0300_0002),
+            ("/dev/ttys004", character, 0x1000_0004),
+            ("/dev/disk", 0, 0),
+            ("/dev/diskimage", 0, 0),
+            ("/dev/disk4/x", 0, 0),
+            ("/Users/e2/work/app/disk4", 0o100_644, 0),
+            ("/Users/e2/work/app/x.dmg", 0o100_644, 0x0100_0016),
+        ] {
+            assert!(!disk(path, mode, rdev), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_session_may_not_write_a_disk_and_the_developer_may() {
+        for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::CiStep, AgentKind::Remote, AgentKind::Content, AgentKind::Exposed] {
+            let d = decide_disk(Some(&tag(kind)));
+            assert_eq!((d.would, d.rule), (Verdict::Deny, Some(RULE)), "{kind:?}");
+        }
+        assert_eq!(decide_disk(None), Decision::ALLOW);
     }
 
     #[test]

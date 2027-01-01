@@ -16,12 +16,12 @@
 #     settings (the firewall's preferences, the trust settings, the logs),
 #     refused and nothing made, and the developer's own write of the same,
 #     and its removal of a file in two of them, refused, and the developer's;
-#   - where guardd's start line names the extended-attribute subscription, the
+#   - where guardd's start line names the removal of an extended attribute, the
 #     session's removal of the quarantine mark told once for the session and
 #     folder outside its project and not inside, another attribute's not, the
 #     developer's not;
-#   - where DEVICE_WRITES=yes, the session's write to an image's device
-#     refused and the developer's own let through;
+#   - a program's own write to a disk refused to the session (R-102) and let
+#     through for the developer, and a disk image still built by a session;
 # then the stand-ins are removed, Guard is uninstalled and nothing is left.
 # The check passes only with no failing case and at least the run's floor of
 # passing ones, the floor of the arms that always run and that of each arm whose
@@ -29,9 +29,10 @@
 # of its precondition says why and is counted; and it stops, loudly, before any
 # case, if guardd does not run or its file does not hold R-037.
 #
-# RUN on macOS 26 and 27, where every case passed. Not here, and said in the run: that mutes-check.sh and
-# the earlier checks' counts are unchanged, which the release check's own run
-# of them shows; what a muted daemon writes for a session; and a program that
+# RUN on macOS 26 and 27, where every case passed but the quarantine arm's,
+# which has not run. Not here, and said in the run: that mutes-check.sh and the
+# earlier checks' counts are unchanged, which the release check's own run of
+# them shows; what a muted daemon writes for a session; and a program that
 # changes these settings through the system's own frameworks.
 #
 # Benign by construction, but only in a VM started contained
@@ -40,7 +41,7 @@
 # put back, and erases the VM's logs once. Run from the repository root.
 # Usage: scripts/vm/system-settings-check.sh VM OUT
 #   scripts/vm/system-settings-check.sh tahoe-base results/settings-macos26
-#   DEVICE_WRITES=yes scripts/vm/system-settings-check.sh golden-gate-base results/settings-macos27
+#   scripts/vm/system-settings-check.sh golden-gate-base results/settings-macos27
 set -eu
 
 # PROVISIONAL: the passing cases a whole run has, counted by hand from
@@ -49,19 +50,15 @@ set -eu
 # case's two, and its twenty-one let through, 21, so 89; the places step's five
 # places of two certain passes each (the control's own is a note where the
 # system refuses it), 10, and two removals of two, 4; and this script's two (the daemon runs and holds the
-# rule; the uninstall left nothing), 105. That is the floor of the arms that
-# always run, FLOOR. The quarantine arm runs only where guardd's start line
-# names the removal of an extended attribute, and the devices arm only where
-# DEVICE_WRITES says yes, a build that has step S9; each has a floor of its own
-# (QUARANTINE_FLOOR: five cases; DEVICES_FLOOR: a write's three passes and a
-# read's one), added when its precondition holds, and a run where it holds and
-# the arm passed fewer fails. An arm that is skipped says why in a note and in
-# the summary's count. After the first passing run on each macOS version FLOOR
-# is set to the cases that run passed.
-FLOOR=105
+# rule; the uninstall left nothing), 105; and the devices step's fourteen, 119. That
+# is the floor of the arms that always run, FLOOR. The quarantine arm runs only
+# where guardd's start line names the removal of an extended attribute; its
+# five cases have a floor of their own (QUARANTINE_FLOOR), added when it runs,
+# and a run where it runs and passed fewer fails. macOS 26 and 27 both give
+# the event, so a start line that does not name it fails the run. After the first passing run on each macOS
+# version FLOOR is set to the cases that run passed.
+FLOOR=119
 QUARANTINE_FLOOR=5
-DEVICES_FLOOR=4
-DEVICE_WRITES="${DEVICE_WRITES:-no}"
 
 # shellcheck disable=SC1091 # beside this script.
 . "$(dirname "$0")/check-lib.sh"
@@ -90,7 +87,6 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 {
 	echo "commit $(git -C "$repo" rev-parse HEAD 2> /dev/null || echo unknown)"
 	echo "uncommitted $(git -C "$repo" status --porcelain 2> /dev/null | wc -l | tr -d ' ')"
-	echo "device writes $DEVICE_WRITES"
 } > "$out/tree.txt"
 result() {
 	echo "   $1"
@@ -124,7 +120,7 @@ result "pass: guardd runs and holds R-037, so the build under test is this tree'
 for arm in line tools places quarantine devices; do
 	echo "6. The $arm arm"
 	arm_rc=0
-	g "DEVICE_WRITES=$DEVICE_WRITES sh $guest/system-settings.sh $arm" > "$out/$arm.txt" 2>&1 || arm_rc=$?
+	g "sh $guest/system-settings.sh $arm" > "$out/$arm.txt" 2>&1 || arm_rc=$?
 	if [ "$arm_rc" -ne 0 ]; then
 		status=1
 		echo "FAIL: the $arm arm ended with status $arm_rc before it finished: $(tail -n 1 "$out/$arm.txt" | cut -c 1-200)" >> "$out/driver-lines.txt"
@@ -162,17 +158,12 @@ arm_floor() { # ARM PREFIX ARM-FLOOR PRECONDITION-WORDS: run_floor and skipped, 
 		status=1
 	fi
 }
-if grep -q "^pass: line: guardd's start line names AUTH_DELETEEXTATTR once$" "$out/line.txt"; then
-	arm_floor quarantine "quarantine: " "$QUARANTINE_FLOOR" "guardd's start line names AUTH_DELETEEXTATTR"
+if grep -q "^pass: line: guardd's start line names NOTIFY_DELETEEXTATTR once$" "$out/line.txt"; then
+	arm_floor quarantine "quarantine: " "$QUARANTINE_FLOOR" "guardd's start line names NOTIFY_DELETEEXTATTR"
 else
 	skipped=$((skipped + 1))
 fi
-if [ "$DEVICE_WRITES" = yes ]; then
-	arm_floor devices "dd: " "$DEVICES_FLOOR" "DEVICE_WRITES says yes"
-else
-	skipped=$((skipped + 1))
-fi
-echo "note: $skipped of the 2 conditional arms were skipped; each says why in a note above; the floor of this run is $run_floor ($FLOOR of the arms that always run)" >> "$out/results.txt"
+echo "note: $skipped of the 1 conditional arms were skipped; it says why in a note above; the floor of this run is $run_floor ($FLOOR of the arms that always run)" >> "$out/results.txt"
 grep -v '^note: ' "$out/results.txt" || true
 grep '^note: ' "$out/results.txt" | cut -c 1-400 || true
 check_summary "What a session may change of the machine's own settings" "$run_floor"

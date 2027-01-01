@@ -38,10 +38,10 @@ const ON_A_FILE: [&str; 15] = [
 ];
 
 /// The machine's settings' programs, and the files they keep.
-const SETTINGS: [&str; 40] = [
+const SETTINGS: [&str; 41] = [
     "socketfilterfw", "pfctl", "spctl", "csrutil", "nvram", "diskutil", "dd", "asr", "newfs", "log", "fdisk", "gpt", "pdisk", "fdesetup", "networksetup", "profiles",
     "systemsetup", "bputil", "firmwarepasswd", "bless", "kmutil", "kextload", "kextunload", "kextutil", "systemextensionsctl", "softwareupdate", "tccutil", "sfltool",
-    "DevToolsSecurity", "automationmodetool", "audit", "scutil", "scselect", "ipconfig", "route", "sharing", "security", "defaults", "write", "delete",
+    "DevToolsSecurity", "automationmodetool", "audit", "scutil", "scselect", "ipconfig", "route", "sharing", "security", "defaults", "unmark", "write", "delete",
 ];
 
 /// One thing a rule protects, with the files, events and details of its blocks.
@@ -195,6 +195,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(tools::PROGRAM, &["/opt/homebrew/bin/hashcat"], &["exec"]), tools::CLASSES.iter().map(|c| c.name().to_owned()).chain(["something new".to_owned()])));
     out.push(with(set(devices::DEVICE, &["device 8:0", "device 13:64", "device 1:1"], &["open"]), ["raw write".to_owned(), "raw read".to_owned(), "input".to_owned()]));
     out.push(with(set(devices::DEVICE, &["/dev/bpf0"], &["open"]), [devices::mac::PACKET.to_owned()]));
+    out.push(with(set(devices::DEVICE, &["/dev/rdisk4"], &["open"]), [devices::mac::DISK.to_owned()]));
     out.push(set(ENVIRON, &["/proc/900/environ", "/proc/900/task/901/auxv"], &["open"]));
     out.push(with(set(DISGUISE, &["/tmp/invoice.pdf\u{202e}app"], &["create", "rename", "exec", "write", "open"]), disguise::TELLS.iter().map(|t| t.name().to_owned())));
     out.push(set(canary::DECOY, &["/Users/e2/.aws/credentials.bak"], &["open", "used"]));

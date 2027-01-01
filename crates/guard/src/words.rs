@@ -404,6 +404,7 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
         Some(Layer::Planting) if policy::packaged::of_what(&b.what).is_some() => "installing a package can change this file as well, so Guard tells you and does not stop it",
         Some(Layer::Planting) if in_its_project(b) => "an agent may change these inside its own project, so Guard tells you and does not stop it",
         None if b.rule == policy::reads::RULE => "an agent may be asked what was run before, so Guard tells you the first time in a session and does not stop it",
+        Some(Layer::Settings) if b.event == "unmark" => "installers and package managers do this as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Bulk) if changed_widely(b).is_some() => "it was started in a home folder, so Guard has no project to tell its work from your files by",
         Some(Layer::Bulk) if !bulk_told_at_any_pace(b) => "it was slower than what Guard stops",
         Some(Layer::Volume) if b.kind.class() == model::OriginClass::Package => {
@@ -793,7 +794,8 @@ fn device_what(b: &Block) -> &'static str {
 
 /// What a block of R-102 tried, as a phrase that follows "tried to".
 fn device_tried(b: &Block) -> String {
-    let node = clean(&b.file, 40);
+    // macOS names the file, and Linux the device's numbers.
+    let node = if b.file.starts_with('/') { place(&b.file, None) } else { clean(&b.file, 40) };
     let what = device_what(b);
     match b.detail.as_deref() {
         Some("raw write") => format!("open {what} for writing ({node})"),
@@ -801,7 +803,7 @@ fn device_tried(b: &Block) -> String {
         // Guard may be asked before macOS checks who may open it.
         Some(policy::devices::mac::PACKET) => {
             let unsure = if b.outcome == Outcome::Told { ", though macOS may not have allowed it" } else { "" };
-            format!("open {what} ({}){unsure}", place(&b.file, None))
+            format!("open {what} ({node}){unsure}")
         }
         _ => format!("open {what} ({node})"),
     }
@@ -810,7 +812,7 @@ fn device_tried(b: &Block) -> String {
 /// Why R-102 tells or refuses, in one sentence for the developer.
 fn device_why(b: &Block) -> &'static str {
     match b.detail.as_deref() {
-        Some("raw write") => "no session may write a disk or the machine's memory, which can wipe a disk or change what the machine runs",
+        Some("raw write") => "writing to a disk or to the machine's memory can wipe the disk or change what the machine runs",
         Some("raw read") => "a disk device or the machine's memory can hold what is on the disk or in memory, so Guard tells you when a session reads one",
         Some(policy::devices::mac::PACKET) => "a packet device can read and forge the network's raw traffic, which can hold what other programs and machines send",
         _ => "an input, video, sound or framebuffer device, or a node that injects input, can take what you type, see or hear, so Guard tells you when a session opens one",
@@ -1240,6 +1242,11 @@ fn settings_change(b: &Block, home: Option<&str>) -> (String, &'static str, &'st
         "defaults" if policy::settings::domain(&b.file).is_some_and(|d| d != "com.apple.alf") => {
             named("change the preferences for updates, downloads or backups, with defaults", "Changing the Mac's Protections", NONE)
         }
+        "unmark" => (
+            format!("remove the mark that has macOS check {} before it opens", shown(&b.file, home)),
+            "Removing a Download's Safety Mark",
+            "the mark has macOS check a downloaded file before it opens",
+        ),
         "defaults" => named("change the firewall's preferences, with defaults", "Changing the Firewall", "no session may change the machine's firewall"),
         _ => {
             let path = shown(&b.file, home);
@@ -2841,7 +2848,9 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             let (doing, did) = ending(settings_change(b, home).1);
             let erases = matches!(b.event.as_str(), "diskutil" | "dd" | "asr" | "newfs" | "fdisk" | "gpt" | "pdisk");
             let act = Act::new(doing, did, "Nothing was changed.");
-            if erases {
+            if b.event == "unmark" {
+                act.worry(Worry::Same("Installers do this too.")).if_allowed("If you did not ask for this, do not open it.")
+            } else if erases {
                 act.worry(Worry::Stop)
             } else if b.event != "log" && !matches!(policy::settings::place(&b.file, true), Some(policy::settings::Place::Logs)) {
                 act.if_allowed("If you did not ask for this, check that setting.")
@@ -7632,7 +7641,7 @@ pub(crate) mod tests {
         let (title, body) = notification(&write, None);
         assert_eq!(title, "A package was stopped writing to a disk device");
         assert!(body.starts_with("Nothing was written. Its install script tried to open a disk device for writing, using “zsh”."), "{body}");
-        assert!(card_reason(&write).starts_with("no session may write a disk or the machine's memory"), "{}", card_reason(&write));
+        assert!(card_reason(&write).starts_with("writing to a disk or to the machine's memory can wipe the disk"), "{}", card_reason(&write));
         assert!(log_line(&write, None).contains("Stopped “zsh” trying to open a disk device for writing (device 8:0) (a device a session opened, rule R-102)."));
         let said = agent_message(&write, None);
         assert!(said.ends_with(control::hooks::STOP), "{said}");
@@ -7640,6 +7649,9 @@ pub(crate) mod tests {
         assert!(notification(&sg, None).1.contains("tried to open a SCSI generic device for writing, using"));
         let nvme = opened("device 239:0", Some("raw write"), AgentKind::ClaudeCode, Outcome::Denied);
         assert!(notification(&nvme, None).1.contains("tried to open a disk device for writing, using"), "an NVMe node, whose major the words do not know, is a disk device");
+        let mac = opened("/dev/rdisk4", Some(policy::devices::mac::DISK), AgentKind::ClaudeCode, Outcome::Denied);
+        assert_eq!(notification(&mac, None).0, "Claude Code was stopped writing to a disk device");
+        assert!(log_line(&mac, None).contains("Stopped “zsh” trying to open a disk device for writing (“/dev/rdisk4”)"), "{}", log_line(&mac, None));
         let memory = opened("device 1:1", Some("raw write"), AgentKind::ClaudeCode, Outcome::Denied);
         assert!(notification(&memory, None).1.contains("tried to open kernel memory for writing, using"));
         let read = opened("device 8:16", Some("raw read"), AgentKind::ClaudeCode, Outcome::Told);
@@ -7811,6 +7823,34 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         assert_eq!(notification(&script, None).0, "A package was stopped erasing a disk");
     }
 
+    /// R-037: a removed download mark says what the mark is for and what to
+    /// do, is never called harmless, and says it is ordinary of an agent alone.
+    #[test]
+    fn a_removed_download_mark_is_told_in_plain_words() {
+        let told = |kind| ruled("R-037", "settings", "machine settings", "unmark", "/Users/e2/Downloads/x.dmg", kind, Outcome::Told);
+        let agents = told(AgentKind::ClaudeCode);
+        let home = Some("/Users/e2");
+        let (title, body) = notification(&agents, home);
+        assert_eq!(title, "Claude Code removed a download's safety mark");
+        assert_eq!(
+            body,
+            "Guard allowed it. It used “zsh” to remove the mark that has macOS check “~/Downloads/x.dmg” before it opens. Installers do this too. \
+             If you did not ask for this, do not open it. guard log shows what it did."
+        );
+        let line = log_line(&agents, home);
+        assert!(line.contains("remove the mark that has macOS check “~/Downloads/x.dmg” before it opens (machine settings, rule R-037)"), "{line}");
+        let entry = log_entry(&agents, home, Platform::MacOs, false);
+        assert!(entry.contains("installers and package managers do this as ordinary work, so Guard tells you and does not stop it"), "{entry}");
+        assert!(!reported_after(&agents, Platform::MacOs));
+        let (title, body) = notification(&told(AgentKind::InstallScript), home);
+        assert_eq!(title, "A package removed a download's safety mark");
+        assert!(body.contains("Check the package before you use it.") && !body.contains("Installers do this too"), "{body}");
+        for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript, AgentKind::Remote] {
+            let said = agent_message(&told(kind), home);
+            assert!(said.contains("remove the mark that has macOS check"), "{said}");
+        }
+    }
+
     /// No block of R-035, R-036 or R-037 falls back to the wording of a
     /// protected file moved or read, which says "move", "the key" and "protected
     /// files" of what was something else.
@@ -7820,7 +7860,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             ("R-035", "input", "screen, clipboard or input device", &["screencapture", "pbpaste", "screen service", "clipboard service", "input device"][..]),
             ("R-036", "volume", "removable or shared volume", &["open", "write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]),
             ("R-036", "volume", "synced folder", &["write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]),
-            ("R-037", "settings", "machine settings", &["socketfilterfw", "pfctl", "spctl", "csrutil", "nvram", "diskutil", "dd", "asr", "newfs", "log", "fdisk", "gpt", "pdisk", "fdesetup", "networksetup", "profiles", "security", "defaults", "write", "create", "rename", "delete"]),
+            ("R-037", "settings", "machine settings", &["socketfilterfw", "pfctl", "spctl", "csrutil", "nvram", "diskutil", "dd", "asr", "newfs", "log", "fdisk", "gpt", "pdisk", "fdesetup", "networksetup", "profiles", "security", "defaults", "unmark", "write", "create", "rename", "delete"]),
         ] {
             for event in events {
                 for outcome in [Outcome::Denied, Outcome::WouldDeny, Outcome::Told] {

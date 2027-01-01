@@ -10,6 +10,12 @@
 //! builds could ask the system's own frameworks for the same changes, which
 //! no exec shows, and what a daemon Guard keeps muted writes on a session's
 //! behalf is not seen either; both are stated limits.
+//!
+//! The removal of a downloaded file's mark is told, by the event Endpoint
+//! Security gives once it is done, once for each session and folder
+//! ([`Unmarked`]).
+
+use std::sync::{Mutex, PoisonError};
 
 use model::AgentTag;
 use policy::outside::Run;
@@ -22,6 +28,44 @@ use crate::record::Args;
 /// osascript's script text are judged whole, so no padding hides one.
 pub fn wide(tool: Option<Tool>, run: Option<Run>) -> bool {
     tool.is_some() || run == Some(Run::Ask(policy::outside::Asker::Osascript))
+}
+
+/// Where each session was told of a downloaded file's mark removed: each place
+/// once, and so many in all.
+#[derive(Default)]
+pub struct Unmarked {
+    once: policy::persist::Told,
+    count: policy::disguise::Told,
+}
+
+/// What the removal of the mark of the file at `path`, a `folder` or not, is
+/// told as, or none for one in the session's project, at a place it was told of
+/// or past the most a session is told. A session within another is judged by
+/// the outer one's project and counted as the outer one.
+pub fn unmarked(state: &Mutex<Unmarked>, projects: &Mutex<policy::persist::Projects>, agent: &AgentTag, path: &str, folder: bool) -> Option<policy::Decision> {
+    let session = policy::bulk::excluded_session(agent);
+    let d = match projects.lock().unwrap_or_else(PoisonError::into_inner).whole(session) {
+        policy::persist::Project::Known { project, .. } => policy::settings::decide_unmark(path, Some(project), Some(agent)),
+        _ => policy::settings::decide_unmark(path, None, Some(agent)),
+    };
+    d.rule?;
+    let place = policy::settings::unmarked_place(path, folder)?;
+    let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+    if state.once.seen(session, &place) {
+        return None;
+    }
+    if !state.count.room(session) {
+        state.count.over += 1;
+        return None;
+    }
+    if state.count.spend(session) {
+        model::stderr_line!(
+            "guardd: {} places where session {session} removed a downloaded file's mark are told ({}), the most for one session; it is told no more of them",
+            policy::disguise::MAX_TOLD,
+            policy::settings::RULE
+        );
+    }
+    state.once.first(session, &place).then_some(d)
 }
 
 /// Where and as whom an exec runs: its working folder, if it is known, and
@@ -39,6 +83,12 @@ pub fn tool(path: &str, signing_id: Option<&str>, platform: bool) -> Option<Tool
     policy::settings::tool(path, signing_id, platform)
 }
 
+/// Whether the exec is a format that Apple's maker of disk images runs on the
+/// image it makes.
+pub fn makes_image(tool: Option<Tool>, args: &Args, ran: Ran<'_>) -> bool {
+    tool == Some(Tool::Newfs) && ran.by_image_maker && args.whole && policy::settings::formats_its_image(&args.kept)
+}
+
 /// The decision for an exec inside a session, run as `run` if security and as
 /// `tool` if one of the table, with its arguments, as `ran` says it was run:
 /// the table's program judged as `policy::settings::decide` does it,
@@ -46,7 +96,7 @@ pub fn tool(path: &str, signing_id: Option<&str>, platform: bool) -> Option<Tool
 /// ours.
 pub fn decide(tool: Option<Tool>, run: Option<Run>, args: &Args, ran: Ran<'_>, agent: Option<&AgentTag>) -> policy::Decision {
     match (tool, run) {
-        (Some(Tool::Newfs), _) if ran.by_image_maker && args.whole && policy::settings::formats_its_image(&args.kept) => policy::Decision::ALLOW,
+        _ if makes_image(tool, args, ran) => policy::Decision::ALLOW,
         (Some(t), _) => policy::settings::decide(t, &args.kept, args.whole, ran.cwd, agent),
         (None, Some(Run::Security)) => policy::settings::decide_security(&args.kept, args.whole, ran.root, agent),
         _ => policy::Decision::ALLOW,
@@ -446,5 +496,53 @@ mod tests {
         // Its arguments are read for a run of these programs.
         let on_exec = body("fn on_exec(");
         assert!(on_exec.contains("|| settings.is_some()"), "the arguments are read for them");
+    }
+
+    fn project(session: &str, at: &str) -> Mutex<policy::persist::Projects> {
+        let mut p = policy::persist::Projects::default();
+        p.note(session, at, std::time::SystemTime::UNIX_EPOCH);
+        Mutex::new(p)
+    }
+
+    /// The download mark's removal is told once for each session and folder:
+    /// a script's within an agent's session with the agent's, outside the
+    /// agent's project.
+    #[test]
+    fn a_removed_download_mark_is_told_once_for_each_session_and_folder() {
+        let (state, projects) = (Mutex::new(Unmarked::default()), project("800.2", "/Users/dev/app"));
+        let agent = tag(AgentKind::ClaudeCode);
+        let tell = |t: &AgentTag, path: &str| unmarked(&state, &projects, t, path, false).map(|d| (d.would, d.rule));
+        let told = Some((Verdict::Log, Some("R-037")));
+        assert_eq!(tell(&agent, "/Users/dev/app/vendor/tool"), None, "its own project");
+        assert_eq!(tell(&agent, "/Users/dev/Downloads/a.dmg"), told);
+        assert_eq!(tell(&agent, "/Users/dev/Downloads/b.dmg"), None, "the same folder");
+        assert_eq!(tell(&agent, "/Users/dev/tools/b"), told, "another folder");
+        let script = AgentTag {
+            kind: AgentKind::InstallScript,
+            session: "900.1".into(),
+            root_token: ProcessToken::for_test(900, 1),
+            outer: Some(model::Outer { kind: AgentKind::ClaudeCode, session: agent.session.clone(), outside: None }),
+        };
+        assert_eq!(tell(&script, "/Users/dev/app/node_modules/x/x"), None, "the agent's project");
+        assert_eq!(tell(&script, "/Users/dev/Downloads/c.dmg"), None, "counted as the agent's");
+        let other = AgentTag { session: "801.1".into(), ..tag(AgentKind::Codex) };
+        assert_eq!(tell(&other, "/Users/dev/Downloads/a.dmg"), told);
+        assert_eq!(tell(&other, "/Users/dev/app/x"), told, "another session's project");
+        for started in ["/Users/dev/Downloads", "/Users/dev/Desktop", "/Users/dev", "/Applications"] {
+            let d = unmarked(&Mutex::default(), &project("800.2", started), &agent, &format!("{started}/x.dmg"), false);
+            assert!(d.is_some(), "started in {started}, which is no project");
+        }
+    }
+
+    /// `xattr -dr` over an application or another tree is one line, whatever it
+    /// holds, and no session is told of more than so many places.
+    #[test]
+    fn a_recursive_removal_is_one_line_and_a_session_is_told_of_so_many() {
+        let (state, projects) = (Mutex::new(Unmarked::default()), Mutex::default());
+        let agent = tag(AgentKind::ClaudeCode);
+        let count = |paths: &mut dyn Iterator<Item = String>| paths.filter(|p| unmarked(&state, &projects, &agent, p, false).is_some()).count();
+        assert_eq!(count(&mut (0..400).map(|n| format!("/Applications/Stand.app/Contents/Resources/{n}/x"))), 1);
+        assert_eq!(count(&mut (0..400).map(|n| format!("/Users/dev/Downloads/tree/{n}/x"))), 1);
+        assert_eq!(count(&mut (0..400).map(|n| format!("/Users/dev/tools/{n}/x"))) + 2, policy::disguise::MAX_TOLD as usize);
     }
 }

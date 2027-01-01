@@ -93,6 +93,7 @@ pub fn event_name(e: EventKind) -> Option<&'static str> {
         | EventKind::NotifyRemoteThreadCreate
         | EventKind::NotifyXpcConnect
         | EventKind::NotifyIokitOpen
+        | EventKind::NotifyDeleteextattr
         | EventKind::NotifyBtmLaunchItemAdd
         | EventKind::NotifyBtmLaunchItemRemove
         | EventKind::NotifyWinFile
@@ -382,6 +383,7 @@ mod tests {
             EventKind::NotifyRemoteThreadCreate,
             EventKind::NotifyXpcConnect,
             EventKind::NotifyIokitOpen,
+            EventKind::NotifyDeleteextattr,
             EventKind::NotifyBtmLaunchItemAdd,
             EventKind::NotifyBtmLaunchItemRemove,
         ] {

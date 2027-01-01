@@ -68,11 +68,12 @@ fn a_record_of_an_attach_or_a_thread_made_in_another_process_is_written_back_byt
 }
 
 /// A record of each of the system services' notices, an XPC connection and a
-/// background task item added or removed, is written back byte for byte: a
+/// background task item added or removed, and of a removed attribute's, is
+/// written back byte for byte: a
 /// real record given each kind and its target, written, read and written
 /// again, with its target in the words the written form names, and valid.
 #[test]
-fn a_record_of_an_xpc_connection_or_a_background_task_item_is_written_back_byte_for_byte() {
+fn a_record_of_a_notice_with_a_target_of_its_own_is_written_back_byte_for_byte() {
     let text = gunzip(&logs()[0]);
     let line = text.lines().find(|l| l.contains("\"event\":\"auth_open\"")).expect("an open's record");
     let real: Record = serde_json::from_str(line).unwrap();
@@ -82,6 +83,7 @@ fn a_record_of_an_xpc_connection_or_a_background_task_item_is_written_back_byte_
     let cases = [
         ("notify_xpc_connect", EventKind::NotifyXpcConnect, service, r#""target":{"type":"service","name":"com.apple.cfprefsd.daemon","domain":"user"}"#),
         ("notify_iokit_open", EventKind::NotifyIokitOpen, Target::Service { name: "IOHIDLibUserClient".into(), domain: "iokit".into() }, r#""target":{"type":"service","name":"IOHIDLibUserClient","domain":"iokit"}"#),
+        ("notify_deleteextattr", EventKind::NotifyDeleteextattr, Target::File { path: "/Users/dev/Downloads/x.dmg".into(), alias_of: None }, r#""target":{"type":"file","path":"/Users/dev/Downloads/x.dmg"}"#),
         ("notify_btm_launch_item_add", EventKind::NotifyBtmLaunchItemAdd, with_executable, r#""target":{"type":"launch_item","item_type":"agent","item":"file:///Users/dev/Library/LaunchAgents/x.plist","executable":"/usr/bin/true"}"#),
         ("notify_btm_launch_item_remove", EventKind::NotifyBtmLaunchItemRemove, without, r#""target":{"type":"launch_item","item_type":"login_item","item":"file:///Applications/Stand.app/"}"#),
     ];

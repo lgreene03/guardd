@@ -10,10 +10,11 @@
 //! input device or a packet device (R-102) is told once for each session and
 //! program, up to so many of all of them together in a session ([`State`]).
 
+use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
 use lineage::Exec;
-use model::{AgentTag, Verdict};
+use model::{AgentTag, ProcessKey, Verdict};
 use policy::footholds::Switches;
 use policy::input::Reached;
 
@@ -23,9 +24,38 @@ use policy::input::Reached;
 pub struct State {
     once: policy::persist::Told,
     count: policy::disguise::Told,
+    /// The last formats let through for an image being made, which write its
+    /// device as they start.
+    formats: VecDeque<ProcessKey>,
+}
+
+/// How many formats are kept at once.
+const FORMATS: usize = 64;
+
+/// A process that opens a disk for writing.
+pub struct DiskWriter {
+    pub process: ProcessKey,
+    pub root: bool,
+    pub writes_images: bool,
 }
 
 impl State {
+    /// Remember a format let through for a disk image being made.
+    pub fn formats(&mut self, format: ProcessKey) {
+        if self.formats.len() == FORMATS {
+            self.formats.pop_front();
+        }
+        self.formats.push_back(format);
+    }
+
+    /// Whether `writer` is making or resizing a disk image: a format let
+    /// through for one, or a program of Apple's that writes images, where it
+    /// is not root. macOS then lets it write no disk but the images its user
+    /// attached; as root it could be given any.
+    pub fn makes_image(&self, writer: &DiskWriter) -> bool {
+        self.formats.contains(&writer.process) || (writer.writes_images && !writer.root)
+    }
+
     /// Whether this is the first telling that `program` reached `what` in
     /// `tag`'s session, and there is room for it. A session within another is
     /// counted as the outer one, so starting more is no way to more.
@@ -93,6 +123,42 @@ pub fn packet(
     let tell = switches.shape(d, Some(tag)).would == Verdict::Deny
         || state.lock().unwrap_or_else(PoisonError::into_inner).first_of(tag, policy::devices::mac::PACKET, &program());
     (d, tell)
+}
+
+/// An open's decision and whether it is told, `earlier`, with R-102's refusal
+/// of a session's write to a disk laid on top, unless another rule refused it
+/// already. `makes_image` is [`State::makes_image`], and is asked of such an
+/// open alone.
+pub fn disk(
+    earlier: (policy::Decision, bool),
+    agent: Option<&AgentTag>,
+    writes: bool,
+    (path, mode, rdev): (&str, u32, u32),
+    makes_image: &dyn Fn() -> bool,
+) -> (policy::Decision, bool) {
+    if !writes || agent.is_none() || earlier.0.would == Verdict::Deny || !policy::devices::mac::disk(path, mode, rdev) || makes_image() {
+        return earlier;
+    }
+    (policy::devices::mac::decide_disk(agent), true)
+}
+
+/// Whether an open answered late is refused under R-102: a disk's, for
+/// writing, by a process `shown` to be in a session that is not
+/// making a disk image. One that cannot be told is let through, since the
+/// system's own daemons write disks.
+pub fn disk_late(writes: bool, (path, mode, rdev): (&str, u32, u32), shown: &dyn Fn() -> bool, makes_image: &dyn Fn() -> bool) -> bool {
+    writes && policy::devices::mac::disk(path, mode, rdev) && shown() && !makes_image()
+}
+
+/// Name the class of device in the record of a write to a disk that R-102
+/// decided.
+pub fn name_disk(rec: &mut model::Record, mode: u32, rdev: u32) {
+    let model::Target::File { path, .. } = &rec.target else {
+        return;
+    };
+    if rec.rule.as_deref() == Some(policy::devices::RULE) && policy::devices::mac::disk(path, mode, rdev) {
+        rec.args = vec![policy::devices::mac::DISK.to_owned()];
+    }
 }
 
 /// The word a block names the program by.
@@ -311,6 +377,58 @@ mod tests {
         }
     }
 
+    /// A session's write to a disk is refused, and told each time; its read,
+    /// another file, the developer's own write and the format of an image being
+    /// made are as they were.
+    #[test]
+    fn a_disk_is_refused_to_a_sessions_write_alone() {
+        const DISK: (&str, u32, u32) = ("/dev/rdisk4", 0o020_640, 0x0100_0016);
+        for kind in EVERY_KIND {
+            for _ in 0..2 {
+                let (d, tell) = disk(NONE, Some(&tag(kind)), true, DISK, &|| false);
+                assert_eq!((d.would, d.rule, tell), (Verdict::Deny, Some("R-102"), true), "{kind:?}");
+            }
+        }
+        let agent = tag(AgentKind::ClaudeCode);
+        assert_eq!(disk(NONE, Some(&agent), true, DISK, &|| true), NONE, "the format of an image being made");
+        let unread = || panic!("the program is read");
+        assert_eq!(disk(NONE, Some(&agent), false, DISK, &unread), NONE, "a read");
+        assert_eq!(disk(NONE, None, true, DISK, &unread), NONE, "the developer's own");
+        assert_eq!(disk(NONE, Some(&agent), true, ("/dev/null", 0o020_666, 0x0300_0002), &unread), NONE, "another device");
+        let refused = (policy::Decision { would: Verdict::Deny, rule: Some("R-001"), reason: "" }, true);
+        assert_eq!(disk(refused, Some(&agent), true, DISK, &unread), refused, "another rule's refusal stands");
+        let told = (policy::Decision { would: Verdict::Log, rule: Some("R-036"), reason: "" }, true);
+        assert_eq!(disk(told, Some(&agent), true, DISK, &|| false).0.would, Verdict::Deny, "a notice does not stand in its way");
+    }
+
+    /// Only the formats remembered are let through, and the oldest is
+    /// forgotten for the newest.
+    #[test]
+    fn a_format_of_an_image_is_known_by_its_process() {
+        let writer = |generation| DiskWriter { process: ProcessKey { pid: 700, generation }, root: false, writes_images: false };
+        let mut state = State::default();
+        for g in 0..=FORMATS as u32 {
+            state.formats(writer(g).process);
+        }
+        let known = |g| state.makes_image(&writer(g));
+        assert!(!known(0) && known(1) && known(FORMATS as u32));
+        assert!(!known(FORMATS as u32 + 1), "the same process after another exec");
+        let maker = |root| DiskWriter { root, writes_images: true, ..writer(0) };
+        assert!(state.makes_image(&maker(false)), "hdiutil resize");
+        assert!(!state.makes_image(&maker(true)), "root's could be given any disk");
+    }
+
+    #[test]
+    fn a_late_answer_refuses_a_disk_to_a_process_shown_in_a_session() {
+        const DISK: (&str, u32, u32) = ("/dev/disk4", 0o060_640, 0x0100_0016);
+        assert!(disk_late(true, DISK, &|| true, &|| false));
+        assert!(!disk_late(true, DISK, &|| true, &|| true), "the format of an image being made");
+        assert!(!disk_late(true, DISK, &|| false, &|| false), "one that cannot be told, as a daemon of the system's");
+        let asked = || panic!("the session is looked for");
+        assert!(!disk_late(false, DISK, &asked, &asked), "a read");
+        assert!(!disk_late(true, ("/Users/e2/work/app/x.dmg", 0o100_644, 0), &asked, &asked), "a file");
+    }
+
     /// A refusal that a session kind's setting lets through is told once for
     /// each session and program, as an agent's open is, and goes on to the
     /// switches as the refusal it was; with the setting refused or off, every
@@ -342,10 +460,19 @@ mod tests {
         let es = include_str!("es.rs");
         let open = &es[es.find("fn on_open(").expect("on_open")..];
         let open = &open[..open.find("\n}\n").expect("its end")];
-        let call = "let (decision, tell) = crate::input::packet(&ctx.layers.reached, &ctx.footholds, (decision, tell), agent.as_ref(), (&path, node.st_mode.into(), node.st_rdev as u32), &|| actor.executable().path().to_string_lossy().into_owned());";
+        let call = "let (decision, tell) = crate::input::packet(&ctx.layers.reached, &ctx.footholds, (decision, tell), agent.as_ref(), node, &|| actor.executable().path().to_string_lossy().into_owned());";
         let at = open.find(call).expect("the call");
-        assert!(open.find("let node = file.stat();").expect("the opened file's own mode and number") < at);
+        assert!(open.find("let node = (&*path, stat.st_mode.into(), stat.st_rdev as u32);").expect("the opened file's own mode and number") < at);
         assert!(at < open.find("ctx.judged(decision, agent.as_ref())").expect("the switches"));
         assert!(at > open.find("others::opened(").expect("the volumes"));
+        let disks = open.find("let (decision, tell) = crate::input::disk((decision, tell), agent.as_ref(), writes, node, &|| lock(&ctx.layers.reached).makes_image(&disk_writer(&actor)));").expect("the disks");
+        assert!(at < disks && disks < open.find("ctx.judged(decision, agent.as_ref())").expect("the switches"));
+        let late = &es[es.find("fn late_verdict(").expect("late_verdict")..];
+        assert!(late[..late.find("Event::AuthUipcConnect").expect("the next event")].contains(
+            "let disk = crate::input::disk_late(policy::open_writes(o.fflag()), (&path, s.st_mode.into(), s.st_rdev as u32), shown, makes_image);\n            (planting || secret || disk || "
+        ));
+        assert_eq!(es.matches("session.shown_in_session(), &image]").count(), 2, "both late answers know an image being made");
+        assert!(open.contains("crate::input::name_disk(&mut rec, stat.st_mode.into(), stat.st_rdev as u32);"));
+        assert!(es.contains("if d.would != Verdict::Deny && crate::settings::makes_image(settings, &args, ran) {\n                lock(&ctx.layers.reached).formats(token.key);"));
     }
 }

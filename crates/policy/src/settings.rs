@@ -11,6 +11,11 @@
 //! tools: a program a session builds could ask the system's frameworks
 //! itself, as the account tools' known limit says. Outside any session
 //! nothing here applies, and no exception or pause uncovers a refusal.
+//!
+//! The mark macOS puts on a downloaded file, which has Gatekeeper check it
+//! before it first runs, is the file's own and not the machine's. Its removal
+//! from a file outside a session's project is told and never refused, since
+//! installers and package managers take it off what they install.
 
 mod further;
 
@@ -633,6 +638,33 @@ pub fn decide_write(path: &str, folder: bool, agent: Option<&AgentTag>) -> Decis
     }
 }
 
+/// The extended attribute macOS marks a downloaded file with.
+pub const DOWNLOAD_MARK: &str = "com.apple.quarantine";
+
+/// The decision on a session's removal of the [`DOWNLOAD_MARK`] of the file
+/// at `path`: told, whatever the session's class, unless the file is in its
+/// `project`. A session started in `Downloads`, another of a home's own
+/// folders or the applications' has no project here: what is there is the
+/// developer's.
+pub fn decide_unmark(path: &str, project: Option<&str>, agent: Option<&AgentTag>) -> Decision {
+    let project = project.filter(|p| !crate::same_path(p, "/Applications") && !crate::bulk::holds_a_persons_files(crate::Platform::MacOs, p));
+    if agent.is_none() || project.is_some_and(|p| crate::same_path(p, path) || crate::is_within(p, path)) {
+        return Decision::ALLOW;
+    }
+    Decision { would: Verdict::Log, rule: Some(RULE), reason: "a downloaded file's mark removed from a session" }
+}
+
+/// The place a removal of the mark at `path` is told of once: the outermost
+/// application bundle it is or lies in, or else its folder, which a `folder`
+/// is itself, and no more than four names deep, as `/Users/dev/Downloads/sdk`
+/// is, so that one removal over a tree is one place. None for a relative path.
+pub fn unmarked_place(path: &str, folder: bool) -> Option<String> {
+    let parts = crate::place(path)?;
+    let bundle = parts.iter().position(|name| crate::bundles::is_bundle(name)).map(|n| n + 1);
+    let end = bundle.unwrap_or(if folder { parts.len() } else { parts.len().saturating_sub(1) }).min(4);
+    Some(format!("/{}", parts[..end].join("/")))
+}
+
 /// The preference domain `defaults` is given by name that is the firewall's or
 /// holds one of the Mac's other protections, in any case: its settings are in
 /// the file [`place`] names.
@@ -646,18 +678,31 @@ pub fn domain(name: &str) -> Option<&'static str> {
 /// program it runs itself.
 pub const IMAGE_MAKER: &str = "com.apple.diskimages-helper";
 
+/// Whether a program is [`IMAGE_MAKER`], Apple's own.
+pub fn image_maker(signing_id: Option<&str>, platform: bool) -> bool {
+    platform && signing_id == Some(IMAGE_MAKER)
+}
+
+/// Whether a program is one of Apple's that write a disk image's device as
+/// they make or resize it: [`IMAGE_MAKER`], `diskutil image`, and the newfs
+/// programs both run.
+pub fn writes_images(path: &str, signing_id: Option<&str>, platform: bool) -> bool {
+    image_maker(signing_id, platform) || (platform && matches!(tool(path, signing_id, platform), Some(Tool::Newfs | Tool::Diskutil)))
+}
+
 /// Whether a newfs program's arguments, argv[0] first, are of the shape
 /// [`IMAGE_MAKER`] gives them, and name one device, last: what `hdiutil`'s
 /// `-fsargs` adds could otherwise name another before it. So a word that is
 /// no option is taken only as a volume's name, after `-v`, or as
-/// `newfs_hfs`'s sizes, after `-c`.
+/// `newfs_hfs`'s sizes, after `-c`, and an option that holds a disk's name
+/// is not taken.
 pub fn formats_its_image(args: &[String]) -> bool {
     let Some((device, options)) = args.split_last().filter(|(_, rest)| !rest.is_empty()) else { return false };
     let number = device.strip_prefix("/dev/").map(|d| d.strip_prefix('r').unwrap_or(d)).and_then(|d| d.strip_prefix("disk"));
     let hfs = options[0].rsplit('/').next() == Some("newfs_hfs");
     number.is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()) && n.chars().all(|c| c.is_ascii_digit() || c == 's'))
         && options.windows(2).all(|w| match w[1].strip_prefix('-') {
-            Some(option) => !option.is_empty() && option != "-",
+            Some(option) => !option.is_empty() && option != "-" && !option.contains("disk"),
             None => w[0] == "-v" || (hfs && w[0] == "-c" && w[1].contains('=')),
         })
 }
@@ -779,6 +824,19 @@ mod tests {
     }
 
     #[test]
+    fn the_programs_that_write_images_are_apples_own() {
+        for (path, id) in [
+            ("/System/Library/PrivateFrameworks/DiskImages.framework/Resources/diskimages-helper", IMAGE_MAKER),
+            ("/usr/sbin/diskutil", "com.apple.diskutil"),
+            ("/sbin/newfs_apfs", "com.apple.newfs_apfs"),
+        ] {
+            assert!(writes_images(path, Some(id), true), "{path}");
+            assert!(!writes_images("/Users/e2/work/app/x", Some(id), false), "{id}, signed by another");
+        }
+        assert!(!writes_images("/bin/dd", Some("com.apple.dd"), true) && !writes_images("/usr/bin/perl", Some("com.apple.perl"), true));
+    }
+
+    #[test]
     fn only_the_image_makers_own_format_is_known_as_one() {
         let of = |line: &str| formats_its_image(&line.split(' ').map(str::to_owned).collect::<Vec<_>>());
         for line in [
@@ -792,6 +850,7 @@ mod tests {
             "newfs_apfs /dev/rdisk0s2 -v x /dev/rdisk6s1",
             "newfs_apfs -i /dev/rdisk0s2 -v x /dev/rdisk6s1",
             "newfs_apfs -i link /dev/rdisk6s1",
+            "newfs_hfs -D/dev/disk2 -v x /dev/rdisk6s1",
             "newfs_apfs -c c=1 /dev/rdisk6s1",
             "newfs_hfs -- link /dev/rdisk6s1",
             "newfs_hfs - link /dev/rdisk6s1",
@@ -2082,5 +2141,51 @@ mod tests {
             assert_eq!(run(a, false), run(a, true), "{a:?}: root changes nothing else");
         }
         assert_eq!(super::decide_security(&args(&["security", "add-trusted-cert", "/tmp/c.pem"]), true, true, None), Decision::ALLOW, "the developer's own, root or not");
+    }
+
+    /// The download mark's removal is told of every session alike, outside
+    /// its project alone, and is never refused.
+    #[test]
+    fn a_download_marks_removal_is_told_outside_the_project() {
+        let app = Some("/Users/dev/app");
+        for kind in EVERY_KIND {
+            let t = tag(kind);
+            for (path, project) in [("/Users/dev/Downloads/x.dmg", app), ("/Applications/Stand.app", app), ("/Users/dev/app2/x", app), ("/Users/dev/app/x", None)] {
+                let d = decide_unmark(path, project, Some(&t));
+                assert_eq!((d.would, d.rule), (Verdict::Log, Some(RULE)), "{kind:?} {path}");
+            }
+            for path in ["/Users/dev/app", "/Users/dev/app/node_modules/x/bin/x", "/Users/dev/APP/dist/Stand.app/Contents/MacOS/Stand"] {
+                assert_eq!(decide_unmark(path, app, Some(&t)), Decision::ALLOW, "{kind:?} {path}: its own project");
+            }
+        }
+        assert_eq!(decide_unmark("/Users/dev/Downloads/x.dmg", app, None), Decision::ALLOW, "the developer's own");
+    }
+
+    /// Everyday work that takes the mark from many files is one place, or one
+    /// for each folder: an application, whatever it holds and however it is
+    /// spelt, is one.
+    #[test]
+    fn a_removal_over_an_application_is_one_place() {
+        let app = unmarked_place("/Applications/Stand.app", true).unwrap();
+        for path in [
+            "/Applications/Stand.app/Contents/MacOS/Stand",
+            "/Applications/Stand.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper",
+            "/applications/STAND.app/Contents/Resources/en.lproj/x.strings",
+            "/System/Volumes/Data/Applications/Stand.app/Contents/Info.plist",
+        ] {
+            assert_eq!(unmarked_place(path, false).as_ref(), Some(&app), "{path}");
+        }
+        let downloads = unmarked_place("/Users/dev/Downloads/a.dmg", false).unwrap();
+        assert_eq!(unmarked_place("/Users/dev/Downloads/b.pkg", false).as_ref(), Some(&downloads), "one folder");
+        assert_eq!(unmarked_place("/Users/dev/Downloads", true).as_ref(), Some(&downloads), "the folder's own mark");
+        for other in [("/Users/dev/Downloads/tool/run", false), ("/Users/dev/Downloads/tool", true), ("/Users/dev/Downloads/Stand.app", true), ("/Applications/Other.app", true)] {
+            assert_ne!(unmarked_place(other.0, other.1).unwrap(), downloads, "{other:?}");
+        }
+        let tree = unmarked_place("/Users/dev/Downloads/sdk", true).unwrap();
+        for path in ["/Users/dev/Downloads/sdk/x", "/Users/dev/Downloads/sdk/lib/a/b/x", "/Users/dev/Downloads/sdk/Tool.app/Contents/MacOS/Tool"] {
+            assert_eq!(unmarked_place(path, false).as_ref(), Some(&tree), "{path}");
+        }
+        assert_eq!(unmarked_place("/tmp/t/x", false), unmarked_place("/private/tmp/t/y", false));
+        assert_eq!(unmarked_place("x", false), None);
     }
 }

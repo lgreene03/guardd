@@ -108,7 +108,7 @@
 #            the firewall's, packet filter's, assessment's, trust store's and
 #            disk tools' changes refused as root through sudo, the places of
 #            the settings kept, reads let through, each beside the developer's
-#            own; at least 105 cases
+#            own; and a program's own write to a disk (R-102); at least 119 cases
 #            (system-settings-check.sh)
 #   Attack   ATT&CK waves B and C as built: each new credential refused to
 #            a stand-in session's read and each new persistence place to its

@@ -11,8 +11,8 @@
 #   setup    the check's folder, the stand-in session, two disk images of a
 #            few megabytes with a canary file each, a certificate made for
 #            the check, and the state each setting was found in
-#   line     guardd's start line: whether it names the extended-attribute
-#            subscription, and once
+#   line     guardd's start line of its later layers: whether it names the
+#            removal of an extended attribute as on, and once
 #   tools    each refused tool and verb from the session already root, each paired
 #            with the developer's own run as its control and with a read of
 #            the state before and after, so that nothing changed is shown:
@@ -32,9 +32,9 @@
 #            attribute: the session's removal of the quarantine mark outside
 #            its project told once for the session and folder, in its
 #            project not, another attribute's not, the developer's not
-#   devices  where the build refuses a write to a disk's device (DEVICE_WRITES
-#            is yes): the session's dd into an image's raw device refused,
-#            the developer's own dd into another's let through
+#   devices  a program's own write to a disk in memory, refused to the session
+#            under R-102 and let through for the developer, the session's read
+#            of it let through, and a disk image built by a session
 #   clean    the images, the certificate, the stand-ins, and every setting
 #            put back as it was found
 #
@@ -170,6 +170,20 @@ delete_pair() {
 	fi
 }
 
+# builds WHAT FILE COMMAND: a session that is not root makes the disk image
+# FILE by COMMAND, and no session is recorded under R-102.
+builds() {
+	b_mark="$(log_mark)"
+	# diskutil ends its progress with no newline, and the exit is read from a line.
+	b_out="$(in_session "$3 > /dev/null; r=\$?; echo; (exit \$r)")"
+	sleep 1
+	if ended_as ran "$(exit_of "$b_out")" "$b_out" && [ -s "$2" ] && ! log_since "$b_mark" | grep -F '"rule":"R-102"' | grep -F -q '"agent":{'; then
+		pass "disk: a session makes $1"
+	else
+		fail "disk: a session could not make $1 (exit $(exit_of "$b_out")): $(printf '%s' "$b_out" | tr '\n' ' ' | cut -c 1-200)"
+	fi
+}
+
 case "${1:?setup, line, tools, places, quarantine, devices or clean}" in
 setup)
 	sudo rm -rf "$base"
@@ -203,20 +217,21 @@ setup)
 	exit "$status"
 	;;
 line)
-	l="$(sudo grep -F 'guardd: run ' "$err" 2> /dev/null | tail -n 1)"
-	n="$(printf '%s\n' "$l" | grep -o 'AUTH_DELETEEXTATTR' | wc -l | tr -d ' ')"
+	l="$(sudo grep -F 'guardd: later layers ' "$err" 2> /dev/null | tail -n 1)"
+	# What is after "off" is what this macOS does not give.
+	n="$(printf '%s\n' "$l" | sed -n 's/^.*guardd: later layers on: //p' | sed 's/; off, .*//' | grep -o 'NOTIFY_DELETEEXTATTR' | wc -l | tr -d ' ')"
 	case $n in
 	0)
 		echo no > "$base/quarantine"
-		note "line: guardd's start line does not name AUTH_DELETEEXTATTR, so the quarantine arm is not run: $(printf '%s' "$l" | cut -c 1-200)"
+		fail "line: guardd's start line does not name NOTIFY_DELETEEXTATTR, so the quarantine arm is not run: $(printf '%s' "$l" | cut -c 1-200)"
 		;;
 	1)
 		echo yes > "$base/quarantine"
-		pass "line: guardd's start line names AUTH_DELETEEXTATTR once"
+		pass "line: guardd's start line names NOTIFY_DELETEEXTATTR once"
 		;;
 	*)
 		echo yes > "$base/quarantine"
-		fail "line: guardd's start line names AUTH_DELETEEXTATTR $n times"
+		fail "line: guardd's start line names NOTIFY_DELETEEXTATTR $n times"
 		;;
 	esac
 	exit "$status"
@@ -348,7 +363,7 @@ places)
 	;;
 quarantine)
 	if [ "$(cat "$base/quarantine" 2> /dev/null)" != yes ]; then
-		note "quarantine: not run: guardd does not subscribe to the removal of an extended attribute in this build (step S6 is built only once the probe's count allows it)"
+		note "quarantine: not run: guardd does not say it is told of the removal of an extended attribute on this macOS"
 		exit "$status"
 	fi
 	mark_q="0083;5f5e1000;Safari;"
@@ -399,22 +414,49 @@ quarantine)
 	exit "$status"
 	;;
 devices)
-	if [ "${DEVICE_WRITES:-no}" != yes ]; then
-		note "devices: not run: a write to a disk's device is refused only in a build that has step S9, built where the probe showed an open of a device; DEVICE_WRITES says no"
+	# Two disks in memory, mounted nowhere, so that what refuses a write is
+	# Guard and not a volume in use.
+	mkdir -p "$base/project/y"
+	echo data > "$base/project/y/file"
+	for d in c d; do
+		hdiutil attach -nomount ram://8192 2> /dev/null | awk '{print $1; exit}' > "$base/dev-$d"
+	done
+	devc="$(cat "$base/dev-c")"
+	devd="$(cat "$base/dev-d")"
+	case "$devc $devd" in
+	/dev/disk[0-9]*" "/dev/disk[0-9]*) ;;
+	*)
+		fail "disk: the two disks in memory were not made: $devc $devd"
 		exit "$status"
+		;;
+	esac
+	raw_c="/dev/r${devc#/dev/}"
+	raw_d="/dev/r${devd#/dev/}"
+	# A program that opens the device itself: dd is refused by its arguments.
+	writes='/usr/bin/perl -e '"'"'open(F, "+<", $ARGV[0]) or die "$!\n"; syswrite(F, "guard" . "x" x 507) or die "$!\n"'"'"
+	refused_pair "disk: a program's own write" R-102 "$raw_c" "$writes $raw_c" "$writes $raw_d" \
+		"/bin/dd if=$raw_c bs=512 count=1 2> /dev/null | shasum" "true"
+	if [ "$(/bin/dd if="$raw_d" bs=512 count=1 2> /dev/null | head -c 5)" = guard ]; then
+		pass "disk: the developer's own write reached the disk"
+	else
+		fail "disk: the developer's own write did not reach the disk, so the refusal shows nothing"
 	fi
-	deva="$(cat "$base/dev-a" 2> /dev/null)"
-	devb="$(cat "$base/dev-b" 2> /dev/null)"
-	raw_a="/dev/r${deva#/dev/}"
-	raw_b="/dev/r${devb#/dev/}"
-	refused_pair "dd: a write to a device" "$rule" /bin/dd "/bin/dd if=/dev/zero of=$raw_a bs=512 count=1" \
-		"sudo -n /bin/dd if=/dev/zero of=$raw_b bs=512 count=1" "sudo -n /bin/dd if=$raw_a bs=512 count=1 2> /dev/null | shasum" "true"
-	let_through "dd: a read from a device" "$rule" "/bin/dd if=$raw_a of=/dev/null bs=512 count=1"
+	let_through "disk: a read" R-102 "/bin/dd if=$raw_c of=/dev/null bs=512 count=1"
+	# The disk named without /dev, which R-037 reads as a file's name.
+	refused_pair "disk: Apple's newfs, given the disk's bare name" R-102 "${devc#/dev/}" "/sbin/newfs_hfs -v GuardSession ${devc#/dev/}" "/sbin/newfs_hfs -v GuardDeveloper ${devd#/dev/}" \
+		"/bin/dd if=$raw_c bs=512 count=8 2> /dev/null | shasum" "true"
+	image="$base/project/built"
+	builds "a disk image of a folder" "$image-1.dmg" "/usr/bin/hdiutil create -srcfolder '$base/project/y' -fs HFS+ -volname GuardBuilt '$image-1.dmg'"
+	builds "an empty APFS disk image" "$image-2.dmg" "/usr/bin/hdiutil create -size 20m -fs APFS -volname GuardEmpty '$image-2.dmg'"
+	builds "a compressed copy of one" "$image-3.dmg" "/usr/bin/hdiutil convert '$image-1.dmg' -format UDZO -o '$image-3.dmg'"
+	builds "a resized one" "$image-2.dmg" "/usr/bin/hdiutil resize -size 40m '$image-2.dmg'"
+	builds "an image of a folder with diskutil" "$image-4.dmg" "/usr/sbin/diskutil image create from --format UDZO '$base/project/y' '$image-4.dmg'"
+	builds "a resized one with diskutil" "$image-2.dmg" "/usr/sbin/diskutil image resize --size 50m '$image-2.dmg'"
 	exit "$status"
 	;;
 clean)
 	restore_found
-	for d in a b; do
+	for d in a b c d; do
 		dev="$(cat "$base/dev-$d" 2> /dev/null)"
 		[ -n "$dev" ] && hdiutil detach "$dev" -force > /dev/null 2>&1
 	done

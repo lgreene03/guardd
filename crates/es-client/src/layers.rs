@@ -7,11 +7,12 @@
 use endpoint_sec::sys::es_event_type_t;
 
 /// The events after the main list, in the order they are subscribed. An
-/// event joins this list, never `es::subscriptions`'s. Both are R-035's: a
+/// event joins this list, never `es::subscriptions`'s. Two are R-035's: a
 /// connection to the screen's or the clipboard's service, from macOS 14, and
 /// an input device opened. R-018 reads a connection to another application's
-/// helper from the first.
-pub const LATER: [es_event_type_t; 2] = [es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT, es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN];
+/// helper from the first. The third is R-037's: an extended attribute removed.
+pub const LATER: [es_event_type_t; 3] =
+    [es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT, es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN, es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR];
 
 /// What subscribing to the later events came to.
 #[derive(Debug, PartialEq, Eq)]
@@ -97,6 +98,14 @@ mod tests {
             Ok(())
         });
         assert_eq!((calls, line(&done, named)), (0, None));
+    }
+
+    /// The download mark's removal is a notice, made once it is done, so no
+    /// program on the Mac waits for it.
+    #[test]
+    fn a_removed_attribute_is_a_later_event_and_a_notice() {
+        assert!(LATER.contains(&es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR));
+        assert!(LATER.iter().all(|e| format!("{e:?}").contains("NOTIFY_")));
     }
 
     /// The main list is the one it was: these are its events, in its order,

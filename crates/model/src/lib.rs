@@ -233,6 +233,10 @@ pub enum EventKind {
     /// A process's opening of a driver, as Endpoint Security reports it
     /// (`es_event_iokit_open_t`): told only, and only for an input device.
     NotifyIokitOpen,
+    /// An extended attribute removed from a file, as Endpoint Security reports
+    /// it once it is done: told only, and only for the mark macOS puts on a
+    /// downloaded file.
+    NotifyDeleteextattr,
     /// A background task item added, as the system's background task manager
     /// reports it (`es_event_btm_launch_item_add_t`, macOS 13): told only.
     NotifyBtmLaunchItemAdd,
@@ -275,6 +279,7 @@ impl EventKind {
                 | EventKind::NotifyRemoteThreadCreate
                 | EventKind::NotifyXpcConnect
                 | EventKind::NotifyIokitOpen
+                | EventKind::NotifyDeleteextattr
                 | EventKind::NotifyBtmLaunchItemAdd
                 | EventKind::NotifyBtmLaunchItemRemove
                 | EventKind::NotifyWinFile
@@ -813,6 +818,8 @@ pub enum RecordError {
     CanaryWithoutRule,
     /// The probing tripwire is recorded only on a session's refusal.
     TripwireOutsideSessionRefusal,
+    /// A removed extended attribute's notice is of a file.
+    RemovedAttributeMismatch,
     /// A project is recorded only on the exec that starts a session.
     ProjectOutsideSessionRootExec,
     /// Whether an open writes or truncates is recorded only on an open, and
@@ -852,6 +859,7 @@ impl fmt::Display for RecordError {
             RecordError::LaunchItemMismatch => write!(f, "a launch item's target goes only with a background task item's add or remove, and they only with it"),
             RecordError::CanaryWithoutRule => write!(f, "a decoy's touch is recorded with no rule"),
             RecordError::TripwireOutsideSessionRefusal => write!(f, "the tripwire is recorded on something other than a session's refusal"),
+            RecordError::RemovedAttributeMismatch => write!(f, "a removed extended attribute is recorded on something other than a file"),
             RecordError::ProjectOutsideSessionRootExec => write!(f, "a project is recorded on something other than the exec that starts a session"),
             RecordError::OpenFlagsOutsideOpen => write!(f, "an open's writing or truncating is recorded on something other than an open, or a truncating open that does not write"),
             RecordError::WinMismatch => write!(f, "a Windows kind is recorded with a target that does not fit it, or a Windows target with another kind"),
@@ -913,6 +921,9 @@ impl Record {
         }
         if matches!(self.target, Target::LaunchItem { .. }) != self.event.is_launch_item() {
             return Err(RecordError::LaunchItemMismatch);
+        }
+        if self.event == EventKind::NotifyDeleteextattr && !matches!(self.target, Target::File { .. }) {
+            return Err(RecordError::RemovedAttributeMismatch);
         }
         if !win_pairs(self) {
             return Err(RecordError::WinMismatch);
@@ -1489,6 +1500,28 @@ mod tests {
         let mut bare = add;
         bare.target = Target::File { path: "/x".into(), alias_of: None };
         assert_eq!(bare.validate(), Err(RecordError::LaunchItemMismatch));
+    }
+
+    /// The removal of an extended attribute, once it is done, is a notice of a
+    /// file and of nothing else.
+    #[test]
+    fn a_removed_attributes_notice_goes_only_with_a_file() {
+        let kind = EventKind::NotifyDeleteextattr;
+        assert!(!kind.is_auth() && !kind.is_login() && !kind.is_move() && !kind.is_launch_item());
+        assert_eq!(serde_json::to_string(&kind).unwrap(), "\"notify_deleteextattr\"");
+        let mut told = sample(Mode::Enforce, Verdict::Log, Answer::Allow);
+        told.event = kind;
+        told.target = Target::File { path: "/Users/dev/Downloads/x.dmg".into(), alias_of: None };
+        assert_eq!(told.validate(), Ok(()));
+        for target in [
+            Target::Socket { path: "/tmp/s".into(), alias_of: None },
+            Target::Process(told.actor.clone()),
+        ] {
+            let wrong = Record { target, ..told.clone() };
+            assert_eq!(wrong.validate(), Err(RecordError::RemovedAttributeMismatch));
+        }
+        let denied = Record { sent: Answer::Deny, ..told };
+        assert_eq!(denied.validate(), Err(RecordError::NotifyWithDeny));
     }
 
     #[test]

@@ -765,15 +765,20 @@ fn take(ctx: &Ctx, lane: usize, client: &Client<'_>, msg: Message) {
     }
 }
 
-/// Whether `msg` is a connection to a service, or a driver opened, that no
-/// rule tells: every one on the Mac comes, so these are never queued.
+/// Whether `msg` is a connection to a service, a driver opened or an extended
+/// attribute removed that no rule tells: every one on the Mac comes, so these
+/// are never queued.
 fn passed_over(msg: &Message, helpers: &crate::root_helpers::Installed) -> bool {
-    if !matches!(msg.event_type(), es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT | es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN) {
+    if !matches!(
+        msg.event_type(),
+        es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT | es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN | es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR
+    ) {
         return false;
     }
     match msg.event() {
         Some(Event::NotifyXpcConnect(c)) => policy::outside::service(c.service_name().as_encoded_bytes(), |n| helpers.holds(n)).is_none(),
         Some(Event::NotifyIoKitOpen(o)) => policy::input::device(o.user_client_class().as_encoded_bytes()).is_none(),
+        Some(Event::NotifyDeleteExtAttr(d)) => d.extattr() != policy::settings::DOWNLOAD_MARK,
         _ => true,
     }
 }
@@ -967,6 +972,9 @@ struct Layers {
     reached: Mutex<crate::input::State>,
     /// What sessions were told to have asked for of saved passwords (R-020).
     saved: Mutex<crate::saved::State>,
+    /// Where sessions were told to have removed a downloaded file's mark
+    /// (R-037).
+    unmarked: Mutex<crate::settings::Unmarked>,
 }
 
 impl Layers {
@@ -994,6 +1002,7 @@ impl Layers {
             traces: config.traces,
             reached: Mutex::default(),
             saved: Mutex::default(),
+            unmarked: Mutex::default(),
         }
     }
 }
@@ -2169,11 +2178,13 @@ fn exec_rule_lines(mode: Mode, exec: ExecEvents) -> Vec<String> {
         (ExecEvents::Notify, _) => vec![format!(
             "guardd: WARNING, exec_events is notify, so no program run is decided and these rules are off: {}'s refusal of \
              launchctl and shutdown, R-012 (a script starting a coding agent), {} (launchd, cron and at jobs), {} (another \
-             application asked to act) and {} (the login password checked, and a script's AppleScript).",
+             application asked to act) and {} (the login password checked, and a script's AppleScript). A session cannot make a \
+             disk image either: its format is not known from any other write to a disk ({}).",
             policy::tamper::RULE,
             policy::outside::LAUNCHD_RULE,
             policy::outside::OTHER_APP_RULE,
-            policy::prompt::RULE
+            policy::prompt::RULE,
+            policy::devices::RULE
         )],
         (ExecEvents::Auth, Mode::Enforce) => vec![
             "guardd: --enforce refuses a script's start of a coding agent, and an agent session's launchd, cron and at jobs \
@@ -2534,6 +2545,11 @@ fn handle(ctx: &Ctx, client: RawClient, msg: &Message, entry: Instant) {
             let to = (policy::input::device(class.as_encoded_bytes()), record::lossy(class), "iokit");
             on_reached(ctx, msg, EventKind::NotifyIokitOpen, to, entry);
         }
+        Some(Event::NotifyDeleteExtAttr(d)) => {
+            if d.extattr() == policy::settings::DOWNLOAD_MARK {
+                on_unmarked(ctx, msg, &d.target(), entry);
+            }
+        }
         Some(Event::NotifyExit(_)) => {
             let token = model_token(&msg.process().audit_token());
             lock(&ctx.tracker).on_exit(token.key);
@@ -2602,10 +2618,11 @@ fn fail_closed(ctx: &Ctx, client: RawClient, msg: &Message, current: bool) -> bo
     // Lineage only if it can be had at once: the worker is behind, and one
     // not had is no answer, never "outside".
     let session = SessionAsk::new(|| requester_in_session(ctx, msg, Instant::now(), current).flatten());
+    let image = || lock(&ctx.layers.reached).makes_image(&disk_writer(&msg.process()));
     let verdict = {
         let mut ix = lock(&ctx.index);
         let places = lock(&ctx.layers.places);
-        late_verdict(Some(&mut ix), &servers, (Some(&places), &person), &ctx.targets, msg, (&|| session.in_session(), &|| session.shown_in_session()))
+        late_verdict(Some(&mut ix), &servers, (Some(&places), &person), &ctx.targets, msg, [&|| session.in_session(), &|| session.shown_in_session(), &image])
     };
     let Some((refused, open)) = verdict else {
         return false;
@@ -2666,7 +2683,7 @@ fn late_verdict(
     (places, person): (Option<&policy::outside::Places>, &dyn Fn(u32) -> bool),
     targets: &Targets,
     msg: &Message,
-    (in_session, shown): (&dyn Fn() -> bool, &dyn Fn() -> bool),
+    [in_session, shown, makes_image]: [&dyn Fn() -> bool; 3],
 ) -> Option<(bool, bool)> {
     let asker = msg.process().audit_token();
     let (pid, euid) = (asker.pid(), asker.euid());
@@ -2684,7 +2701,9 @@ fn late_verdict(
             let asker = msg.process();
             let sshd = !policy::open_writes(o.fflag())
                 && sign_in_read(&path, (asker.signing_id().to_str(), asker.is_platform_binary(), asker.original_ppid()), shown);
-            (planting || secret || late_file_refused(ix, &path, file_id(&f), policy::protected, &|| !sshd && in_session()), true)
+            let s = f.stat();
+            let disk = crate::input::disk_late(policy::open_writes(o.fflag()), (&path, s.st_mode.into(), s.st_rdev as u32), shown, makes_image);
+            (planting || secret || disk || late_file_refused(ix, &path, file_id(&f), policy::protected, &|| !sshd && in_session()), true)
         }
         Event::AuthUipcConnect(c) => {
             let f = c.file();
@@ -3365,9 +3384,12 @@ fn on_exec(
     let (decision, mount_place) = match (&agent, kind) {
         (Some(tag), EventKind::AuthExec) => {
             let cwd = exec.cwd().map(|f| record::lossy(f.path()));
-            let by_image_maker = actor.is_platform_binary() && actor.signing_id() == policy::settings::IMAGE_MAKER;
+            let by_image_maker = policy::settings::image_maker(actor.signing_id().to_str(), actor.is_platform_binary());
             let ran = crate::settings::Ran { cwd: cwd.as_deref(), root: token.users.euid == 0, by_image_maker };
             let d = exec_decision(ctx, tag, &args, &e, (program, run), (account, defaults, sysdiagnose, settings), (ran, elevate.as_ref()));
+            if d.would != Verdict::Deny && crate::settings::makes_image(settings, &args, ran) {
+                lock(&ctx.layers.reached).formats(token.key);
+            }
             match mounter {
                 Some(m) if d.would != Verdict::Deny => {
                     let kept = |p: &str| lock(&ctx.layers.places).holds(p);
@@ -4064,8 +4086,10 @@ fn on_open(ctx: &Ctx, client: RawClient, msg: &Message, open: &EventOpen<'_>, en
         }
     };
     let (decision, tell) = others::opened(ctx, (decision, tell), agent.as_ref(), dev, &path, writes);
-    let node = file.stat();
-    let (decision, tell) = crate::input::packet(&ctx.layers.reached, &ctx.footholds, (decision, tell), agent.as_ref(), (&path, node.st_mode.into(), node.st_rdev as u32), &|| actor.executable().path().to_string_lossy().into_owned());
+    let stat = file.stat();
+    let node = (&*path, stat.st_mode.into(), stat.st_rdev as u32);
+    let (decision, tell) = crate::input::packet(&ctx.layers.reached, &ctx.footholds, (decision, tell), agent.as_ref(), node, &|| actor.executable().path().to_string_lossy().into_owned());
+    let (decision, tell) = crate::input::disk((decision, tell), agent.as_ref(), writes, node, &|| lock(&ctx.layers.reached).makes_image(&disk_writer(&actor)));
     let tell = tell && !(writes && policy::traces::mac::reads_logins(&path, token.users.euid));
     let (decision, refused) = ctx.judged(decision, agent.as_ref());
     let sent = decision.would.answer(ctx.mode);
@@ -4107,6 +4131,7 @@ fn on_open(ctx: &Ctx, client: RawClient, msg: &Message, open: &EventOpen<'_>, en
     others::mark(&mut rec, writes);
     mark_bulk(&mut rec, &decision);
     (rec.wrote, rec.trunc) = record::open_flags(open.fflag());
+    crate::input::name_disk(&mut rec, stat.st_mode.into(), stat.st_rdev as u32);
     if let Some(d) = decoy {
         rec.late = late;
         tell_canary(ctx, rec, &d, &code, tell, refused, (Some((dev, ino)), None));
@@ -6046,6 +6071,31 @@ fn tell_service(ctx: &Ctx, msg: &Message, event: EventKind, agent: AgentTag, (in
     let outcome = record::Outcome { agent: Some(agent), would: d.would, sent: Answer::Allow, rule: d.rule, guard: None, latency_us: record::micros(entry.elapsed()) };
     let rec = record::build_tamper(stamp_of(ctx, msg, model::rfc3339_utc(SystemTime::now())), seen, outcome);
     lock(&ctx.feed).offer(&rec, None);
+    write(ctx, rec);
+}
+
+/// The mark macOS puts on a downloaded file, removed from `file`: told
+/// (R-037) where a session did it outside its project, once for each session
+/// and folder.
+fn on_unmarked(ctx: &Ctx, msg: &Message, file: &File<'_>, entry: Instant) {
+    let actor = msg.process();
+    let parent_token = actor.parent_audit_token().map(|t| model_token(&t));
+    let Some(agent) = lock(&ctx.tracker).attribute(model_token(&actor.audit_token()), parent_token) else { return };
+    let (path, folder) = (record::lossy(file.path()), is_folder(file));
+    let Some(d) = crate::settings::unmarked(&ctx.layers.unmarked, &ctx.layers.projects, &agent, &path, folder) else { return };
+    let info = process_info(&actor);
+    say(ctx, record::decision_line("unmark", info.pid, &info.path, Some(&agent), Answer::Allow, d.rule, &path));
+    let seen = record::SeenTamper {
+        event: EventKind::NotifyDeleteextattr,
+        msg_version: msg.version(),
+        actor: info,
+        target: model::Target::File { path, alias_of: None },
+        parent_token,
+        responsible_token: actor.responsible_audit_token().map(|t| model_token(&t)),
+    };
+    let outcome = record::Outcome { agent: Some(agent), would: d.would, sent: Answer::Allow, rule: d.rule, guard: None, latency_us: record::micros(entry.elapsed()) };
+    let rec = record::build_tamper(stamp_of(ctx, msg, model::rfc3339_utc(SystemTime::now())), seen, outcome);
+    lock(&ctx.feed).offer(&rec, Some(file_id(file)));
     write(ctx, rec);
 }
 
@@ -8930,6 +8980,12 @@ fn join(dir: &File<'_>, name: &OsStr) -> String {
     format!("{}/{}", dir.path().to_string_lossy().trim_end_matches('/'), name.to_string_lossy())
 }
 
+/// What R-102 asks of a process that opens a disk for writing.
+fn disk_writer(p: &Process<'_>) -> crate::input::DiskWriter {
+    let token = model_token(&p.audit_token());
+    crate::input::DiskWriter { process: token.key, root: token.users.euid == 0, writes_images: policy::settings::writes_images(&p.executable().path().to_string_lossy(), p.signing_id().to_str(), p.is_platform_binary()) }
+}
+
 /// The process's code identity for policy; the strings are its signing and
 /// team IDs, read by the caller. Whether it is a script agent's own process,
 /// and whether it was started with a `DYLD_` variable, are the tracker's to
@@ -9124,7 +9180,8 @@ fn late_refused(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> (boo
         known.flatten()
     });
     let in_session = || session.in_session();
-    if let Some((refused, _)) = late_verdict(ix.as_deref_mut(), &servers, (places.as_deref(), &person), &ctx.targets, msg, (&in_session, &|| session.shown_in_session())) {
+    let image = || lock_until(&ctx.layers.reached, until).is_some_and(|r| r.makes_image(&disk_writer(&msg.process())));
+    if let Some((refused, _)) = late_verdict(ix.as_deref_mut(), &servers, (places.as_deref(), &person), &ctx.targets, msg, [&in_session, &|| session.shown_in_session(), &image]) {
         let refused = refused || bundles::late(ctx, msg, until, current);
         if !refused && session.outside.get() {
             ctx.timing.fast_let.fetch_add(1, Ordering::Relaxed);

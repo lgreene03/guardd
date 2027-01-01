@@ -422,7 +422,8 @@ pub fn logs_move(source: &str, destination: &str, agent: Option<&AgentTag>, rule
 pub const WRITE: &str = "write";
 
 /// A record of an open; one R-102 decided names the class of the device in
-/// its one argument, which its words are read from.
+/// its one argument, which its words are read from: a packet device's here,
+/// and a disk's by the open's handler.
 pub fn build_open(stamp: Stamp<'_>, seen: SeenOpen, outcome: Outcome) -> Record {
     let packet = outcome.rule == Some(policy::devices::RULE);
     let mut rec = build_file(stamp, EventKind::AuthOpen, seen, outcome);
@@ -3066,6 +3067,11 @@ mod tests {
             let made = Outcome { agent: Some(tag()), would, sent: would.answer(Mode::Enforce), rule: Some("R-102"), guard: None, latency_us: 9 };
             let r = build_open(stamp(Mode::Enforce), open_seen("/dev/bpf0"), made);
             assert_eq!((r.validate(), r.args.as_slice()), (Ok(()), &["packet".to_owned()][..]));
+            let mut disk = r.clone();
+            crate::input::name_disk(&mut disk, 0o020_600, 0x1700_0000);
+            assert_eq!(disk.args, ["packet"], "a packet device's record is left alone");
+            crate::input::name_disk(&mut disk, 0o020_640, 0x0100_0016);
+            assert_eq!((disk.validate(), disk.args.as_slice()), (Ok(()), &["raw write".to_owned()][..]));
             let b = crate::feed::block_of(&r, None, 7).expect("a block");
             assert_eq!((b.event.as_str(), b.rule.as_str(), b.outcome, b.file.as_str()), ("open", "R-102", outcome, "/dev/bpf0"));
             assert_eq!((b.what.as_str(), b.credential.as_str(), b.tier), (policy::devices::DEVICE.what, "device", 0));

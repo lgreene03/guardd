@@ -140,6 +140,8 @@ fn event_name(e: EventKind) -> Option<&'static str> {
         EventKind::NotifyRemoteThreadCreate => "thread",
         // R-023's, of how much a session has sent.
         EventKind::NotifySent => policy::net::SENT,
+        // R-037's, of the mark on a downloaded file.
+        EventKind::NotifyDeleteextattr => "unmark",
         EventKind::AuthMount => "mount",
         EventKind::AuthRemount => "remount",
         EventKind::AuthUipcBind => "bind",
@@ -3034,6 +3036,22 @@ pub(crate) mod tests {
         assert_eq!((b.event.as_str(), b.file.as_str()), ("defaults read", "/var/db/dslocal/nodes/Default/users/root.plist"));
         check.args = ["defaults", "read", "/tmp/l.plist"].map(String::from).to_vec();
         assert_eq!(block_of(&check, None, 5).unwrap().what, policy::system::SYSTEM_KEYS.what, "by a link");
+    }
+
+    /// R-037: a removed download mark is a block of the file, let through and
+    /// told.
+    #[test]
+    fn a_removed_download_mark_is_a_block_of_the_file() {
+        let mut rec = denied("800.1", 501);
+        (rec.event, rec.rule) = (EventKind::NotifyDeleteextattr, Some("R-037".into()));
+        (rec.would, rec.sent) = (Verdict::Log, Answer::Allow);
+        rec.target = Target::File { path: "/Users/e2/Downloads/x.dmg".into(), alias_of: None };
+        assert_eq!(rec.validate(), Ok(()));
+        let b = block_of(&rec, None, 5).unwrap();
+        assert_eq!((b.event.as_str(), b.file.as_str(), b.what.as_str(), b.outcome), ("unmark", "/Users/e2/Downloads/x.dmg", "machine settings", Outcome::Told));
+        assert!(!b.refused() && b.detail.is_none());
+        rec.agent = None;
+        assert!(block_of(&rec, None, 5).is_none(), "the developer's own");
     }
 
     /// R-037: a run that changes the machine's settings is a block named by

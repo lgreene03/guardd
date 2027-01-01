@@ -57,7 +57,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Persistence | 18 | 5 | 22 | 3 | 0 | 51 |
 | Privilege Escalation | 17 | 7 | 10 | 1 | 0 | 54 |
 | Stealth | 4 | 6 | 56 | 13 | 0 | 64 |
-| Defense Impairment | 4 | 1 | 10 | 3 | 0 | 19 |
+| Defense Impairment | 4 | 2 | 9 | 3 | 0 | 19 |
 | Credential Access | 2 | 1 | 31 | 2 | 0 | 23 |
 | Discovery | 0 | 0 | 37 | 1 | 0 | 4 |
 | Lateral Movement | 2 | 1 | 7 | 0 | 0 | 9 |
@@ -65,7 +65,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Command and Control | 0 | 0 | 25 | 20 | 0 | 0 |
 | Exfiltration | 0 | 2 | 13 | 2 | 0 | 1 |
 | Impact | 2 | 1 | 21 | 6 | 0 | 0 |
-| Every row, once | 34 | 23 | 243 | 57 | 0 | 172 |
+| Every row, once | 37 | 24 | 239 | 57 | 0 | 172 |
 
 **Linux**
 
@@ -107,7 +107,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Tiers A and B as a share of the applicable | 84.0% | 89.0% | 0.0% |
 | Windows, tables only: rows with a decision table that is built and host-tested, wired to nothing and never run on Windows, in no tier | | | 50 |
 
-By priority the 529 rows are 75 P1, 202 P2 and 252 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
+By priority the 529 rows are 75 P1, 198 P2 and 256 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
 
 ## Where the coverage is thin
 
@@ -146,12 +146,19 @@ A verdict depends on where a process came from and what it touches, not on what 
 
 **By design,** a harmful file, link or command that the person runs themselves is outside the boundary.
 
-## Two Linux rules in detail
+## Two rules in detail
 
 ### What counts as a device (R-102)
 
+On Linux:
+
 - **capture**, told by default: an input device (character major 13, `event*`, `mice` and `js*`), a framebuffer (29), a video4linux device (81), a sound device (116), and the miscellaneous major 10’s `uinput` (minor 223) and `uhid` (239), which inject input. Ordinary programs open these too, which is why they are told and not refused.
 - **raw**, refused for an open for writing and told for a read by default: any block device, the memory major 1’s `/dev/mem`, `/dev/kmem` and `/dev/port` (minors 1, 2 and 4), every SCSI generic node, `/dev/sg*` (SCSI generic’s major 21), and NVMe’s controller and generic namespace nodes, `/dev/nvme0` and `/dev/ng0n1`. NVMe’s majors are not fixed, so the daemon reads them once, under the names `nvme` and `nvme-generic`, from `/proc/devices` when it starts; if the file cannot be read, or the driver is loaded later, those nodes are not judged until the daemon starts again.
+
+On macOS:
+
+- **packet**, told for an agent and refused to a script: `/dev/bpf*`, or a character device of major 23.
+- **raw**, refused for an open for writing: any block device, a character device of major 1, and `/dev/disk*` and `/dev/rdisk*` by name. So that `hdiutil` and `diskutil image` work, Apple’s own programs that write a disk image are let through where they are not root, when macOS keeps every real disk from them, and as root only the format `hdiutil create` starts. A read is not judged.
 
 ### What the limit on bulk changes leaves out (R-014)
 

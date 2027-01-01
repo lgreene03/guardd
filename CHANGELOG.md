@@ -19,6 +19,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - Writing to startup items, shell profiles, shell history and login records, a browser’s installed extensions, the extensions of Visual Studio Code, VSCodium, Cursor, Windsurf and JetBrains’ editors, another agent’s list of MCP servers in your home, a VPN’s settings, and on Linux the boot files in `/boot`.
 - For install and build scripts, writing the files agents read as their instructions, such as `CLAUDE.md`, and reading a private key left in your home.
 - On macOS, changing the Mac’s own settings, such as its firewall, and writing to, moving or deleting its logs.
+- Opening a disk’s device for writing. On macOS, `hdiutil` and `diskutil image` can still make a disk image.
 - On macOS, an install or build script’s changes to an application in `/Applications` or `~/Applications`.
 - `sudo` and the other usual ways to root.
 - Changing or stopping Guard.
@@ -32,6 +33,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - Changes to editor settings, MCP server lists and git hooks in the project.
 - On macOS, an agent’s changes to an installed application, once for each application in a session.
 - Files and programs with misleading names.
+- On macOS, a session’s removal of the mark that has macOS check a downloaded file before it opens, outside its project, once for each folder or application in a session.
 - On Linux, a command that changes the firewall, the audit’s rules or SELinux’s mode, and on both systems one that changes a kernel setting.
 - A browser, or an application built on one, given a flag that has it start another program.
 - On Linux, a command that deletes a snapshot kept by btrfs, ZFS, LVM, Snapper or Timeshift.

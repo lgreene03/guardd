@@ -43,7 +43,7 @@ reads=$(printf '%s\n' "$tools" | grep -c '^	let_through ')
 places=$(section "$guest" places | grep -c '^	place_pair ')
 deletes=$(section "$guest" places | grep -c '^	delete_pair ')
 floor=$(sed -n 's/^FLOOR=//p' "$driver")
-[ "$floor" = $((refused * 3 + told * 2 + reads + places * 2 + deletes * 2 + 2)) ] && pass "the floor, $floor, is the guest's $refused refused cases of three passes, $told told case of two, $reads reads, $places places and $deletes removals of two and the host's two" || fail "the floor $floor is not $refused refused x 3, $told told x 2, $reads reads, $places places x 2, $deletes removals x 2 and 2"
+[ "$floor" = $((refused * 3 + told * 2 + reads + places * 2 + deletes * 2 + 2 + 14)) ] && pass "the floor, $floor, is the guest's $refused refused cases of three passes, $told told case of two, $reads reads, $places places and $deletes removals of two, the host's two and the devices step's fourteen" || fail "the floor $floor is not $refused refused x 3, $told told x 2, $reads reads, $places places x 2, $deletes removals x 2, 2 and 14"
 grep -q 'PROVISIONAL' "$driver" && pass "the floor says it is provisional" || fail "the floor does not say it is provisional"
 grep -q '^# RUN on macOS 26 and 27' "$driver" && pass "the check says where it has run" || fail "the check does not say where it has run"
 
@@ -82,8 +82,39 @@ sec_clean=$(section "$guest" clean)
 printf '%s\n' "$sec_clean" | grep -q 'restore_found' && pass "clean puts the settings back" || fail "clean does not put the settings back"
 # The conditional arms say when they do not run.
 section "$guest" quarantine | grep -q "^		note \"quarantine: not run" && pass "the quarantine arm says when it is not run" || fail "the quarantine arm is silent when skipped"
-section "$guest" devices | grep -q "^		note \"devices: not run" && pass "the devices arm says when it is not run" || fail "the devices arm is silent when skipped"
-grep -q 'DEVICE_WRITES:-no' "$guest" && grep -q 'DEVICE_WRITES="${DEVICE_WRITES:-no}"' "$driver" && pass "device writes default to no, in the driver and the guest" || fail "the device writes' default"
+
+# The line step reads the last start's line of later layers, and takes as named
+# only what that line says is on.
+line_says() { # ANSWER VERDICT LOG-LINES: what the line step keeps and says of a log
+	mkdir -p "$T/line"
+	rm -f "$T/line/quarantine"
+	printf '%s\n' "$3" > "$T/line/err"
+	section "$guest" line > "$T/line/step.sh"
+	said=$(
+		base="$T/line"
+		err="$T/line/err"
+		status=0
+		sudo() { "$@"; }
+		pass() { echo "pass: $1"; }
+		fail() { echo "FAIL: $1"; }
+		note() { echo "note: $1"; }
+		# shellcheck disable=SC1091 # the step, as taken from the guest script.
+		. "$T/line/step.sh"
+	)
+	[ "$(cat "$T/line/quarantine" 2> /dev/null) ${said%%:*}" = "$1 $2" ]
+}
+on="guardd: later layers on: NOTIFY_XPC_CONNECT, NOTIFY_DELETEEXTATTR."
+off="guardd: later layers on: NOTIFY_XPC_CONNECT; off, which this macOS does not give: NOTIFY_DELETEEXTATTR (refused)."
+none="guardd: later layers off, which this macOS does not give: NOTIFY_DELETEEXTATTR (refused)."
+run="guardd: run 1 subscribed to AUTH_EXEC"
+if line_says yes pass "$run
+$on" && line_says no FAIL "$run
+$off" && line_says no FAIL "$on
+$none" && line_says no FAIL "$run" && line_says yes FAIL "guardd: later layers on: NOTIFY_DELETEEXTATTR, NOTIFY_DELETEEXTATTR."; then
+	pass "the line step takes the removal of an extended attribute as named only where it is on, and once"
+else
+	fail "the line step misreads guardd's start line: $(cat "$T/line/quarantine" 2> /dev/null), $said"
+fi
 
 # refused_pair and let_through, over stand-in sessions that write the records
 # the product would, to a synthetic log. `libtest LIB` runs the scenarios and
@@ -211,7 +242,7 @@ boundedtest() { # LIBRARY: the number of its six judgements that are wrong
 		bt_n=$(wc -c < "$T/bt-long.out" | tr -d ' ')
 		[ "$bt_n" -le 65700 ] && grep -q 'output cut' "$T/bt-long.out" || bt_bad=$((bt_bad + 1))
 		# A writer that never ends does end, on the closed pipe, and the run goes on.
-		bounded sh -c 'while :; do echo 0123456789012345678901234567890123456789012345678901234567890123456789; done' > "$T/bt-endless.out" &
+		bounded sh -c "while :; do echo $$-0123456789012345678901234567890123456789012345678901234567890123456789; done" > "$T/bt-endless.out" &
 		bt_pid=$!
 		bt_w=0
 		while kill -0 "$bt_pid" 2> /dev/null && [ "$bt_w" -lt 100 ]; do
@@ -221,7 +252,7 @@ boundedtest() { # LIBRARY: the number of its six judgements that are wrong
 		if kill -0 "$bt_pid" 2> /dev/null; then
 			bt_bad=$((bt_bad + 1))
 			kill "$bt_pid" 2> /dev/null
-			pkill -f '0123456789012345678901234567890123456789012345678901234567890123456789; done' 2> /dev/null
+			pkill -f "$$-0123456789012345678901234567890123456789012345678901234567890123456789; done" 2> /dev/null
 		else
 			grep -q 'output cut' "$T/bt-endless.out" || bt_bad=$((bt_bad + 1))
 		fi
@@ -367,10 +398,9 @@ drive "FAKE_RESULTS=$T/results FAKE_PING=0" "$driver" tahoe-base "$T/out7"
 # The arms that may run have floors of their own, added when their precondition
 # holds, and a run where it holds and the arm passed fewer fails; one that is
 # skipped says so and adds nothing.
-printf '%s\n' "pass: line: guardd's start line names AUTH_DELETEEXTATTR once" > "$T/line-holds.txt"
-printf '%s\n' "note: line: guardd's start line does not name AUTH_DELETEEXTATTR, so the quarantine arm is not run" > "$T/line-skips.txt"
+printf '%s\n' "pass: line: guardd's start line names NOTIFY_DELETEEXTATTR once" > "$T/line-holds.txt"
+printf '%s\n' "note: line: guardd's start line does not name NOTIFY_DELETEEXTATTR, so the quarantine arm is not run" > "$T/line-skips.txt"
 qfloor=$(sed -n 's/^QUARANTINE_FLOOR=//p' "$driver")
-dfloor=$(sed -n 's/^DEVICES_FLOOR=//p' "$driver")
 with_arm() { # PREFIX COUNT: the floor's base run and COUNT passes of an arm
 	all_pass $((floor - 1))
 	w=0
@@ -383,10 +413,10 @@ scenarios() {
 	# What the driver did in each: the floor's run, one below, a failure, a
 	# stale build, a daemon not running, an uninstall that left something, a
 	# step of the guest that failed, a guest that reaches the host; then the
-	# quarantine arm at its floor and one below, the devices arm the same, an
-	# arm that ended with a status, and a run that skipped both arms.
+	# quarantine arm at its floor and one below, an
+	# arm that ended with a status, and a run that skipped the arm.
 	scen_arms "$1"
-	echo "$s1 $s2 $s3 | $s4 | $s5 | $s6 | $s7 | $s8 | $s9 $s10 $s11 $s12 | $s13 | $s14 | $s15 $s16"
+	echo "$s1 $s2 $s3 | $s4 | $s5 | $s6 | $s7 | $s8 | $s9 $s10 | $s13 | $s14 | $s15 $s16"
 }
 scen_arms() {
 	all_pass $((floor - 1))
@@ -419,18 +449,12 @@ scen_arms() {
 	with_arm quarantine $((qfloor - 1))
 	drive "FAKE_RESULTS=$T/results FAKE_OUT_line=$T/line-holds.txt" "$1" tahoe-base "$T/outs"
 	s10=$rc
-	with_arm "dd" "$dfloor"
-	drive "DEVICE_WRITES=yes FAKE_RESULTS=$T/results" "$1" tahoe-base "$T/outs"
-	s11=$rc
-	with_arm "dd" $((dfloor - 1))
-	drive "DEVICE_WRITES=yes FAKE_RESULTS=$T/results" "$1" tahoe-base "$T/outs"
-	s12=$rc
 	with_arm quarantine "$qfloor"
 	drive "FAKE_RESULTS=$T/results FAKE_OUT_line=$T/line-holds.txt FAKE_FAIL_STEP=quarantine" "$1" tahoe-base "$T/outs"
 	s13="$rc $(grep -c '^FAIL: the quarantine arm ended with status 1 before it finished' "$T/outs/results.txt")"
 	all_pass $((floor - 1))
 	drive "FAKE_RESULTS=$T/results FAKE_OUT_line=$T/line-skips.txt" "$1" tahoe-base "$T/outs"
-	s14="$rc $(grep -c '^note: 2 of the 2 conditional arms were skipped' "$T/outs/results.txt")"
+	s14="$rc $(grep -c '^note: 1 of the 1 conditional arms were skipped' "$T/outs/results.txt")"
 	# Passes short of the base floor are not made up by an arm's, and an arm short
 	# of its own floor is not made up by the base's.
 	all_pass $((floor - 4))
@@ -451,7 +475,7 @@ scen_arms() {
 	s16="$rc $(grep -c '^FAIL: the quarantine arm, which runs because' "$T/outs/results.txt")"
 }
 right=$(scenarios "$driver")
-[ "$right" = "0 1 1 | 1 stopped | 1 stopped | 1 | 1 | 1 stopped | 0 1 0 1 | 1 1 | 0 1 | 1 1 1" ] && pass "the driver meets its scenarios as it should: the eight, the quarantine and devices arms at their floors and one below, an arm that ends with a status, both arms skipped and said, a short base not made up by an arm and a short arm not made up by the base: $right" || fail "the driver's scenarios: $right"
+[ "$right" = "0 1 1 | 1 stopped | 1 stopped | 1 | 1 | 1 stopped | 0 1 | 1 1 | 0 1 | 1 1 1" ] && pass "the driver meets its scenarios as it should: the eight, the quarantine arm at its floor and one below, an arm that ends with a status, the arm skipped and said, a short base not made up by an arm and a short arm not made up by the base: $right" || fail "the driver's scenarios: $right"
 drivercaught() {
 	dc_name=$1
 	if mutate "$driver" "$T/mutant-driver.sh"; then
@@ -485,7 +509,7 @@ drivercaught "an arm that ends with a status is not said" << 'EOF'
 		true
 EOF
 drivercaught "the quarantine arm is counted though its precondition does not hold" << 'EOF'
-if grep -q "^pass: line: guardd's start line names AUTH_DELETEEXTATTR once$" "$out/line.txt"; then
+if grep -q "^pass: line: guardd's start line names NOTIFY_DELETEEXTATTR once$" "$out/line.txt"; then
 ===
 if true; then
 EOF
@@ -494,20 +518,15 @@ drivercaught "the quarantine arm is not held to its floor" << 'EOF'
 ===
 	if false; then
 EOF
-drivercaught "the devices arm is counted though DEVICE_WRITES says no" << 'EOF'
-if [ "$DEVICE_WRITES" = yes ]; then
-===
-if true; then
-EOF
 drivercaught "the skipped arms are not counted" << 'EOF'
-echo "note: $skipped of the 2 conditional arms were skipped;
+echo "note: $skipped of the 1 conditional arms were skipped;
 ===
 echo "note: no conditional arm was skipped;
 EOF
 drivercaught "a run's own failure is not kept" << 'EOF'
-	g "DEVICE_WRITES=$DEVICE_WRITES sh $guest/system-settings.sh $arm" > "$out/$arm.txt" 2>&1 || arm_rc=$?
+	g "sh $guest/system-settings.sh $arm" > "$out/$arm.txt" 2>&1 || arm_rc=$?
 ===
-	g "DEVICE_WRITES=$DEVICE_WRITES sh $guest/system-settings.sh $arm" > "$out/$arm.txt" 2>&1 || true
+	g "sh $guest/system-settings.sh $arm" > "$out/$arm.txt" 2>&1 || true
 EOF
 drivercaught "the uninstall's leavings are let be" << 'EOF'
 	echo "FAIL: the uninstall left something: $(grep '^left:' "$out/uninstall.txt" | head -n 1)" >> "$out/results.txt"
