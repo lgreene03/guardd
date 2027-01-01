@@ -47,7 +47,7 @@ The system each rule was shown on in a virtual machine, or `none`, is in [attack
 ## Built, and shown on the host alone
 
 - **macOS:** changes to installed applications (R-013); packet devices (R-102); the mark taken off a downloaded file (R-037); how much a session sends (R-023); one saved password asked for with `security` (R-020); another application’s helper that runs as root, and a container engine’s socket (R-018); the analyser’s detectors, alerts and request to pause a session; mail and text messages (R-100); Time Machine’s tool and snapshots (R-006); an agent started in a home folder, and many files renamed to add one ending (R-014).
-- **Linux:** an agent started in a home folder, and many files renamed to add one ending (R-014); most of the administrator’s settings among R-013’s places; the machine’s own secrets at their real paths (R-101); the analyser’s request to pause a session.
+- **Linux:** an agent started in a home folder (R-014); most of the administrator’s settings among R-013’s places; the machine’s own secrets at their real paths (R-101); the analyser’s request to pause a session.
 
 ## ATT&CK counts
 
