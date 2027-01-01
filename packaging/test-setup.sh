@@ -41,6 +41,30 @@ bad() {
 	fails=$((fails + 1))
 }
 
+# A program of the test's own for what is run: macOS 15 kills a copy of one of
+# Apple's, signed again. It sleeps for a number, has bash run what follows -c,
+# and otherwise succeeds.
+runs="$here/runs"
+cat > "$runs.c" << 'RUNS'
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+	int status = 0;
+	if (argc == 2 && atoi(argv[1]) > 0) return (int)sleep((unsigned)atoi(argv[1]));
+	if (argc < 3 || strcmp(argv[1], "-c") != 0) return 0;
+	pid_t child = fork();
+	if (child == 0) {
+		argv[0] = "bash";
+		execv("/bin/bash", argv);
+		_exit(127);
+	}
+	return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+RUNS
+cc -Wall -Wextra -Werror -o "$runs" "$runs.c" || exit 1
+
 # guardd in its bundle, as a payload and a slot hold it.
 gd_app=guardd.app
 gd=$gd_app/Contents/MacOS/guardd
@@ -1236,8 +1260,8 @@ fake_install() {
 	echo "$?"
 }
 make_payload "$p"
-# guard is run once guardd answers: an ad hoc copy runs here, a copy of a
-# platform binary would not.
+# guard is run once guardd answers.
+cp "$runs" "$p/bin/guard"
 codesign --force --sign - "$p/bin/guard" 2> /dev/null
 sums "$p"
 # Two further payloads, told apart from $p and each other only by the
@@ -3953,11 +3977,11 @@ else
 	bad "ssh_login_why by audit session: tmux over SSH [$tmux_ssh], mosh over SSH [$mosh_ssh], tmux at the Mac [$tmux_here], a planted mosh-server above [$mosh_planted], the session not read [$unread]"
 fi
 # With real processes: a program of this account's whose file is
-# named mosh-server, a copy of sleep, refuses nothing and is only said; nor
-# does one that is the installer's own parent, a copy of bash.
+# named mosh-server refuses nothing and is only said; nor does one that is the
+# installer's own parent.
 plant="$here/plant"
 mkdir -p "$plant"
-cp /bin/sleep "$plant/mosh-server"
+cp "$runs" "$plant/mosh-server"
 codesign --force --sign - "$plant/mosh-server" 2> /dev/null
 "$plant/mosh-server" 30 &
 plant_pid=$!
@@ -3966,8 +3990,6 @@ planted_why="$( (. "$lib"; SUDO_UID="$(id -u)"; login_session() { echo "local 10
 planted_open="$( (. "$lib"; SUDO_UID="$(id -u)"; ssh_logins_open) )"
 kill "$plant_pid" 2> /dev/null
 wait "$plant_pid" 2> /dev/null
-cp /bin/bash "$plant/mosh-server"
-codesign --force --sign - "$plant/mosh-server" 2> /dev/null
 planted_parent="$("$plant/mosh-server" -c '. "$1"; login_session() { echo "local 100024"; }; sshd_session_is_apples() { false; }; ssh_login_why' sh "$lib")"
 if [ -z "$planted_why$planted_parent" ] && printf '%s\n' "$planted_open" | grep -q "^$plant_pid .*/mosh-server\$"; then
 	ok "a planted mosh-server, running as the sudo caller or as the installer's parent, refuses nothing, and is named, by pid and path, only as a note"
