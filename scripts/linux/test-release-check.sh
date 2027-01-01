@@ -330,7 +330,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in system-places-check: no SRC given"; exit 2; }
-lines pass: "${FAKE_SYSPLACES_PASS:-64}"
+lines pass: "${FAKE_SYSPLACES_PASS:-77}"
 lines FAIL: "${FAKE_SYSPLACES_FAIL:-0}"
 echo "system-places-check: stand-in done"
 EOF
