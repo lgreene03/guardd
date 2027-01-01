@@ -1373,12 +1373,7 @@ recorded "1,000 lookups each followed at once by a connection: $(printf '%s' "$o
 if [ "$rc" = 0 ] && printf '%s' "$out" | grep -q 'many: 1000 connected, 0 refused'; then ok "1,000 lookups each followed at once by a connection, none refused"; else bad "1,000 lookups: $(printf '%s' "$out" | tail -n 1)"; fi
 out=$(S "$NET lookup exfil.guard.test 443")
 judge_rc $? 0 "an agent resolves exfil.guard.test and reaches it"
-if wait_logged 'told of the connection' 'tcp:203.0.113.66:443 (exfil.guard.test)'; then ok "an agent's told line names the name its lookup gave"; else
-	# The agent's first connection there was told before the name was
-	# known, once: told once per destination, so look for a new session's.
-	out=$(S "$NET lookup exfil.guard.test 8443")
-	if wait_logged 'tcp:203.0.113.66:8443 (exfil.guard.test)'; then ok "an agent's told line names the name its lookup gave"; else bad "no told line naming exfil.guard.test"; fi
-fi
+if wait_logged 'told of the connection' 'tcp:203.0.113.66:443 (exfil.guard.test)'; then ok "an agent's told line names the name its lookup gave"; else bad "no told line naming exfil.guard.test"; fi
 name_kinds_cases
 port_kinds_cases
 # The forwarder names sixty lookups a minute at a port and then counts, so

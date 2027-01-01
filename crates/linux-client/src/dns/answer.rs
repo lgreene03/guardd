@@ -12,6 +12,11 @@ use policy::net::{Asked, Dns};
 /// How long the daemon has to admit an answer's addresses.
 pub const ADMIT_WAIT: Duration = Duration::from_millis(500);
 
+/// How long it has to take an answer's name, which it says by closing the
+/// connection, so that a session connecting at once is told by that name.
+/// The answer goes out either way.
+pub const NAME_WAIT: Duration = Duration::from_millis(100);
+
 /// What the forwarder reaches to answer.
 pub trait Around {
     /// The machine's own resolver's answer to `query`, whose question is
@@ -78,7 +83,7 @@ impl Answers {
                 let Some(a) = around.upstream(query, &q) else { return failed() };
                 let addrs: Vec<IpAddr> = msg::addresses(&a).into_iter().map(|(a, _)| a).collect();
                 if let Some(line) = dns_wire::name_line(&q.name, &addrs).filter(|_| !addrs.is_empty()) {
-                    let _ = around.tell(&line, None);
+                    let _ = around.tell(&line, Some(NAME_WAIT));
                 }
                 Some(a)
             }
@@ -126,12 +131,13 @@ mod tests {
         resolves: Cell<bool>,
         asked: RefCell<Vec<String>>,
         told: RefCell<Vec<String>>,
+        named: RefCell<Vec<Option<Duration>>>,
         said: RefCell<Vec<String>>,
     }
 
     impl World {
         fn new() -> World {
-            World { admits: Cell::new(true), resolves: Cell::new(true), asked: RefCell::default(), told: RefCell::default(), said: RefCell::default() }
+            World { admits: Cell::new(true), resolves: Cell::new(true), asked: RefCell::default(), told: RefCell::default(), named: RefCell::default(), said: RefCell::default() }
         }
     }
 
@@ -143,6 +149,9 @@ mod tests {
         }
         fn tell(&self, line: &str, wait: Option<Duration>) -> std::io::Result<String> {
             self.told.borrow_mut().push(line.trim_end().to_owned());
+            if line.starts_with("NAME ") {
+                self.named.borrow_mut().push(wait);
+            }
             Ok(if wait.is_some() && self.admits.get() { "OK" } else { "" }.to_owned())
         }
         fn say(&self, s: &str) {
@@ -199,6 +208,19 @@ mod tests {
                 format!("NAME {OTHER} 2001:db8::66"),
             ]);
             assert_eq!(w.said.borrow().len(), 1, "said once: {:?}", w.said.borrow());
+        }
+    }
+
+    /// The daemon has a name before the session has its answer, and one that
+    /// does not take it in time holds the answer back no longer.
+    #[test]
+    fn a_name_is_waited_for_and_the_answer_goes_out_without_it() {
+        for (port, refusals) in [(AGENT, Refusals::Made), (SCRIPT, Refusals::LetThrough)] {
+            let (a, w) = (answers(refusals, false), World::new());
+            w.admits.set(false);
+            let r = a.answer(&query(7, OTHER, 1), port, &w).unwrap();
+            assert_eq!((rcode(&r), msg::addresses(&r).len()), (0, 1));
+            assert_eq!(*w.named.borrow(), [Some(NAME_WAIT)]);
         }
     }
 
