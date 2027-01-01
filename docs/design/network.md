@@ -30,6 +30,8 @@ The registries are npm’s, PyPI’s and crates.io’s. An agent other than Clau
 
 A place is told once a session. For an agent, and for a script let through under `told`, twenty-six package hosts, GitHub and Docker Hub among them, are told once a week for each account instead; so is a port of this machine that an agent on Linux reaches or listens at (`crates/policy/src/often.rs`); every connection is still in the decision log.
 
+A port that makes a service plain is said with the place: “a mail server’s port”. The kinds are screen sharing, file transfer, mail and messaging, each from a short list of ports (`crates/policy/src/addressed.rs`). On Linux, where the forwarder knows the name looked up, so are pasted-text sites, webhook receivers and file-storage services, from a short list of names. The kind is a word about the port or the name, not about what was sent. A place with a kind is told in every session, even if its account was told of it that week, and each kind has one notification of its own in a session. A service at another port, or under a name not on the list, is told as any new place.
+
 ### How much is sent
 
 An amount is told and never refused: past 2 MB in all for code from outside, 10 MB to one unlisted place for an agent, 50 MB spread over many, 100 MB to a private address or the registries, and 1 GB by the agent’s own program. What an agent sends its own provider, where that is on its list, and what a remote login itself sends are never counted. On Linux this is shown in a VM; on macOS it is built and host-tested, **not run in a VM**.

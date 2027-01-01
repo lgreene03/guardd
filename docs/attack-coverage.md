@@ -60,12 +60,12 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Defense Impairment | 4 | 2 | 9 | 3 | 0 | 19 |
 | Credential Access | 2 | 1 | 31 | 2 | 0 | 23 |
 | Discovery | 0 | 0 | 37 | 1 | 0 | 4 |
-| Lateral Movement | 2 | 1 | 7 | 0 | 0 | 9 |
+| Lateral Movement | 2 | 2 | 6 | 0 | 0 | 9 |
 | Collection | 0 | 4 | 22 | 1 | 0 | 5 |
-| Command and Control | 0 | 0 | 25 | 20 | 0 | 0 |
+| Command and Control | 0 | 2 | 23 | 20 | 0 | 0 |
 | Exfiltration | 0 | 2 | 13 | 2 | 0 | 1 |
 | Impact | 5 | 2 | 17 | 6 | 0 | 0 |
-| Every row, once | 37 | 25 | 238 | 57 | 0 | 172 |
+| Every row, once | 37 | 28 | 235 | 57 | 0 | 172 |
 
 **Linux**
 
@@ -79,12 +79,12 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Defense Impairment | 0 | 6 | 7 | 2 | 0 | 22 |
 | Credential Access | 0 | 5 | 32 | 1 | 0 | 21 |
 | Discovery | 0 | 1 | 37 | 0 | 0 | 4 |
-| Lateral Movement | 2 | 1 | 8 | 0 | 0 | 8 |
+| Lateral Movement | 2 | 2 | 7 | 0 | 0 | 8 |
 | Collection | 0 | 4 | 23 | 0 | 0 | 5 |
-| Command and Control | 0 | 1 | 31 | 13 | 0 | 0 |
+| Command and Control | 0 | 4 | 28 | 13 | 0 | 0 |
 | Exfiltration | 0 | 2 | 15 | 0 | 0 | 1 |
 | Impact | 4 | 1 | 20 | 5 | 0 | 0 |
-| Every row, once | 22 | 34 | 261 | 39 | 0 | 173 |
+| Every row, once | 22 | 38 | 257 | 39 | 0 | 173 |
 
 **Windows**
 
@@ -107,13 +107,13 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Tiers A and B as a share of the applicable | 84.0% | 89.0% | 0.0% |
 | Windows, tables only: rows with a decision table that is built and host-tested, wired to nothing and never run on Windows, in no tier | | | 50 |
 
-By priority the 529 rows are 75 P1, 198 P2 and 256 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
+By priority the 529 rows are 74 P1, 196 P2 and 259 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
 
 ## Where the coverage is thin
 
 Many `partial` rows rest on one narrow mechanism:
 
-- **A new address told (R-023)** is all that 40 rows on macOS and 51 on Linux have. It says where a session connected and, past a limit, how much it sent, not what it did there.
+- **A new address told (R-023)** is all that 36 rows on macOS and 47 on Linux have. It says where a session connected, what kind of service a well-known port or, on Linux, a well-known name makes plain and, past a limit, how much was sent, not what was done there.
 - **A command told by its name or form (R-103)** is all that 47 rows on macOS and 48 on Linux have. The same act by another tool, or inside a program, is not told; nor, on Linux, is a renamed copy.
 - **The analyser’s detectors** are all that 47 rows on macOS and 42 on Linux have. On macOS the analyser is off by default. On Linux one detector, a burst of commands that look round the machine, is told on a new install; the others write only to a file that root reads.
 

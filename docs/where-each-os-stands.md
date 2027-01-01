@@ -71,12 +71,12 @@ These come from `scripts/attack-count.py`. [ATT&CK coverage](attack-coverage.md)
 
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
-| Every row, once | 37 | 25 | 238 | 57 | 0 | 172 |
+| Every row, once | 37 | 28 | 235 | 57 | 0 | 172 |
 
 **Linux**
 
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
-| Every row, once | 22 | 34 | 261 | 39 | 0 | 173 |
+| Every row, once | 22 | 38 | 257 | 39 | 0 | 173 |
 
-Only 62 of the 300 techniques with something built on macOS, and 56 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.
+Only 65 of the 300 techniques with something built on macOS, and 60 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.
