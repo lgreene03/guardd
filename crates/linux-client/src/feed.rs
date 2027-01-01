@@ -223,7 +223,9 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         (Answer::Allow, Verdict::Log) if shaped && told_block(Some(agent), Verdict::Deny, rec.would) => Outcome::Told,
         _ => return None,
     };
-    let packaged = |at: &str| packaged(rec.event, at).filter(|_| rule == policy::persist::RULE).map(policy::packaged::Kind::protected);
+    // One that a package manager made is told as all of them.
+    let joined = rec.args.first().and_then(|a| policy::packaged::of_what(a));
+    let packaged = |at: &str| packaged(rec.event, at).filter(|_| rule == policy::persist::RULE).map(|k| joined.unwrap_or(k).protected());
     let (event, file, alias_of, protected) = match (rec.event, &rec.target) {
         (EventKind::AuthOpen, Target::File { path, alias_of }) => {
             let at = alias_of.as_deref().unwrap_or(path);

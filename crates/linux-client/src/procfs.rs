@@ -824,6 +824,11 @@ pub trait Reader {
     fn ignores_hangup(&self, _pid: u32) -> bool {
         false
     }
+    /// What it is by `image`, the program it starts
+    /// ([`crate::traces::standing`]).
+    fn standing(&self, _pid: u32, _image: &Image) -> crate::traces::Standing {
+        crate::traces::Standing::Other
+    }
     /// The name it goes by now, its first argument, which it can write over.
     fn shown_as(&self, pid: u32) -> Option<String> {
         self.image(pid)?.args.into_iter().next()
@@ -869,6 +874,10 @@ fn own_pid_namespace() -> Option<u64> {
 pub struct Proc;
 
 impl Reader for Proc {
+    fn standing(&self, pid: u32, image: &Image) -> crate::traces::Standing {
+        crate::traces::standing(pid, image)
+    }
+
     fn pids(&self) -> Vec<u32> {
         let Ok(dir) = std::fs::read_dir("/proc") else {
             return Vec::new();

@@ -256,16 +256,45 @@ fn kept_by(mask: u64, name: &[u8], exe: impl FnOnce() -> Option<Helper>, at: imp
     kept && exe().is_some_and(|e| e.owner == 0 && at("/usr/bin/ssh") == Some(e))
 }
 
-/// Whether the process `pid` is a browser the system installed, by its file: one
-/// of root's that no one else may write, found at the path the process has it
-/// by, since a mount namespace can give any file a browser's name.
-pub fn is_browser(pid: u32) -> bool {
-    let exe = format!("/proc/{pid}/exe");
-    std::fs::read_link(&exe).ok().and_then(|at| at.into_os_string().into_string().ok()).is_some_and(|at| browser_at(&at, || helper(&exe), helper))
+/// What a process is by the program it was started as, where its changes of
+/// files R-013 only tells of (`policy::packaged`) are ordinary.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Standing {
+    #[default]
+    Other,
+    /// A browser the system installed, which saves its own profiles.
+    Browser,
+    /// A package manager the system installed, or what one runs.
+    Packages,
 }
 
-fn browser_at(path: &str, exe: impl FnOnce() -> Option<Helper>, at: impl Fn(&str) -> Option<Helper>) -> bool {
-    path.rsplit('/').next().is_some_and(policy::is_linux_browser) && exe().is_some_and(|e| e.owner == 0 && e.mode & 0o022 == 0 && at(path) == Some(e))
+/// The standing the program `image` gives the process `pid`, read as it starts:
+/// by its file, one of root's that no one else may write, found at the path the
+/// process has it by, since a mount namespace can give any file a browser's
+/// name; or by its script, one such. None with a loader variable that could
+/// bring in another's code.
+pub fn standing(pid: u32, image: &crate::procfs::Image) -> Standing {
+    // A folder that is not there yet is made by who may write above it.
+    let roots_alone = |dir: &str| std::path::Path::new(dir).ancestors().find(|at| at.exists()).is_some_and(crate::procfs::roots_alone_down);
+    standing_by(image, || helper(&format!("/proc/{pid}/exe")), helper, roots_alone)
+}
+
+fn standing_by(image: &crate::procfs::Image, exe: impl FnOnce() -> Option<Helper>, at: impl Fn(&str) -> Option<Helper>, roots_alone: impl Fn(&str) -> bool) -> Standing {
+    let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
+    let script = image.real_script.as_deref().filter(|s| policy::packaged::is_package_manager(&name(s)));
+    let program = name(&image.path);
+    let stands = if policy::is_linux_browser(&program) {
+        Standing::Browser
+    } else if script.is_some() || policy::packaged::is_package_manager(&program) {
+        Standing::Packages
+    } else {
+        return Standing::Other;
+    };
+    let roots = |f: Helper| f.owner == 0 && f.mode & 0o022 == 0;
+    let installed = exe().is_some_and(|e| roots(e) && at(&image.path) == Some(e)) && script.is_none_or(|s| at(s).is_some_and(roots));
+    // An interpreter takes code by more variables than the loader's.
+    let brings_code = image.environ_cut || script.is_some() && !image.loading.is_empty() || crate::decide::loader_set(Some(image.loading.join("\0").as_bytes()), roots_alone).is_some();
+    if installed && !brings_code { stands } else { Standing::Other }
 }
 
 /// Whether the open of `path`, a login record by its own name, by the process
@@ -390,6 +419,33 @@ mod tests {
 
     fn state() -> State {
         State::new(Arc::new(Counts::default()))
+    }
+
+    fn image(path: &str, script: Option<&str>, loading: &[&str]) -> crate::procfs::Image {
+        crate::procfs::Image { path: path.into(), real_script: script.map(Into::into), loading: loading.iter().map(|v| (*v).to_owned()).collect(), ..Default::default() }
+    }
+
+    fn browser_at(path: &str, exe: impl FnOnce() -> Option<Helper>, at: impl Fn(&str) -> Option<Helper>) -> bool {
+        standing_by(&image(path, None, &[]), exe, at, |_| false) == Standing::Browser
+    }
+
+    /// A browser or a package manager started with a variable that loads
+    /// another's code is none; the folders of its own that Chrome's launcher
+    /// names are root's.
+    #[test]
+    fn a_program_started_with_anothers_code_has_no_standing() {
+        let real = Helper { file: (1, 7), owner: 0, mode: 0o100755 };
+        let by = |image: &crate::procfs::Image| standing_by(image, || Some(real), |_| Some(real), |dir| dir.starts_with("/opt/"));
+        let (chrome, dpkg, python, dnf) = ("/opt/google/chrome/chrome", "/usr/bin/dpkg", "/usr/bin/python3.12", Some("/usr/bin/dnf-3"));
+        assert_eq!(by(&image(chrome, None, &["LD_LIBRARY_PATH=/opt/google/chrome:/opt/google/chrome/lib", "GTK_MODULES=gail"])), Standing::Browser);
+        assert_eq!((by(&image(dpkg, None, &[])), by(&image(python, dnf, &[]))), (Standing::Packages, Standing::Packages));
+        for (path, script, set) in [(chrome, None, "LD_PRELOAD=/tmp/x.so"), (chrome, None, "LD_AUDIT=/tmp/x.so"), (chrome, None, "LD_LIBRARY_PATH=/tmp"), (dpkg, None, "LD_PRELOAD=/tmp/x.so"), (python, dnf, "PYTHONPATH=/tmp")] {
+            assert_eq!(by(&image(path, script, &[set])), Standing::Other, "{path} {set}");
+        }
+        assert_eq!(by(&crate::procfs::Image { environ_cut: true, ..image(chrome, None, &[]) }), Standing::Other);
+        assert_eq!(by(&image(python, Some("/home/dev/app/setup.py"), &[])), Standing::Other);
+        let mine = |p: &str| Some(if p == python { real } else { Helper { owner: 1000, ..real } });
+        assert_eq!(standing_by(&image(python, Some("/home/dev/bin/dnf"), &[]), || Some(real), mine, |_| true), Standing::Other, "a script of the account's");
     }
 
     /// Only the system's own browser is one, not a program given its name.

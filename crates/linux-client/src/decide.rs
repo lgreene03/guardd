@@ -13,6 +13,7 @@ use crate::config::LogLevel;
 use crate::opener::{Access, Reads};
 use crate::procs::Writer;
 use crate::script_reads::Homes;
+use crate::traces::Standing;
 use crate::wire;
 
 /// An open's decision with no consumer bound, as the tests ask it. Linux
@@ -260,6 +261,40 @@ pub fn readable_open(p: Option<Protected>, path: Option<&[u8]>, alias: Option<Pr
             readable.iter().any(|r| r.as_slice() == n)
                 && std::str::from_utf8(n).ok().and_then(|n| policy::protected_on(Platform::Linux, n)).is_none()
         })
+}
+
+/// Whether an open refused as one of the mail in `~/mail` (R-100) reads none of
+/// it, or is the session's own to make, since a project can have that name:
+/// one that only writes, or of a file with nothing in it, as one made just now
+/// has; or one in the session's own project, which `own` says. R-013 then
+/// tells of a write. Never of a file known as a mail store by another name.
+pub fn mail_not_read(
+    p: Option<Protected>,
+    path: Option<&[u8]>,
+    alias: Option<Protected>,
+    own: impl FnOnce(&str) -> bool,
+    filled: impl FnOnce() -> bool,
+    reads: impl FnOnce() -> Reads,
+) -> bool {
+    p == Some(policy::records::MAIL)
+        && alias.is_none()
+        && path.and_then(|n| std::str::from_utf8(n).ok()).is_some_and(|n| policy::records::may_be_a_project(n) && (own(n) || !filled() || !reads().reads()))
+}
+
+/// Whether `path` is the session's own project `own`, or in it, where that is
+/// in `~/mail` or `/opt`; a session started above them has none there. An
+/// application in `/opt` is one project, whichever folder of it the session
+/// started in.
+pub fn in_project(own: &policy::persist::Own, path: &str) -> bool {
+    let project = |p: &str| opt_folder(p).map(str::to_owned).or_else(|| Some(p.trim_end_matches('/').to_owned()).filter(|p| policy::records::may_be_a_project(&format!("{p}/x"))));
+    let within = |p: String| path.strip_prefix(p.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    own.start.iter().chain(&own.top).filter_map(|p| project(p)).any(within)
+}
+
+/// The folder directly in `/opt` that `path` is or is in.
+pub fn opt_folder(path: &str) -> Option<&str> {
+    let name = path.strip_prefix("/opt/")?.split('/').next().filter(|n| !n.is_empty())?;
+    path.get(.."/opt/".len() + name.len())
 }
 
 /// R-013 on an open from a session of a file that runs code later, by
@@ -688,43 +723,61 @@ pub fn history_write(
 
 /// R-013's tell of a session's write to a file that installing a package
 /// changes as well (`policy::packaged`): never a refusal, and told once for
-/// each session and kind, by `told`. `access` is asked only once the name has
-/// matched, and one that cannot be told is taken as a write; `browser`, whether
-/// the writer is the browser itself, only for a browser profile's settings; and
-/// `project`, the session's, whose own files are none of these, only for an
-/// application or mail.
-pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, access: impl FnOnce() -> Access, browser: impl FnOnce() -> bool, project: Option<&str>) -> Option<(Decision, String)> {
+/// each session and kind, by `told`, `stands` saying what the writer is. Asked
+/// once R-013 found no place of its own there. A program loads its libraries by
+/// opens of such files, so the opener's `access` is asked last, one that cannot
+/// be told being taken as a write: not once the kind is told, nor where the
+/// file is `kept` from the writer, nor for a session's `own`.
+pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, stands: Standing, kept: impl FnOnce() -> bool, access: impl FnOnce() -> Access, own: impl FnOnce(&str) -> bool) -> Option<(Decision, String)> {
     let path = path?;
     let text = String::from_utf8_lossy(path.strip_suffix(b" (deleted)").unwrap_or(path));
-    let kind = policy::packaged::kind_on(Platform::Linux, &text).filter(|_| access().writes())?;
-    if its_own(kind, &text, browser, project) {
+    let is = policy::packaged::unplaced_kind_on(Platform::Linux, &text)?;
+    let kind = told_as(is, stands)?;
+    let what = kind.protected().what;
+    if told.seen(&tag.session, what) || kept() || is_sessions(is, || own(&text)) || !access().writes() {
         return None;
     }
-    told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(tag)), text.into_owned()))
+    told.first(&tag.session, what).then(|| (policy::packaged::decide(kind, Some(tag)), text.into_owned()))
 }
 
-/// Whether a change of `path` is the writer's own to make: a browser's of its
-/// profile, or a session's of an application or a `mail` folder that is its
-/// project.
-fn its_own(kind: policy::packaged::Kind, path: &str, browser: impl FnOnce() -> bool, project: Option<&str>) -> bool {
-    match kind {
-        policy::packaged::Kind::BrowserProfile => browser(),
-        policy::packaged::Kind::Application | policy::packaged::Kind::Mail => project.and_then(|p| path.strip_prefix(p.trim_end_matches('/'))).is_some_and(|rest| rest.starts_with('/')),
-        _ => false,
+/// What a change of a file of `kind` is told as, if the writer is not the
+/// browser whose profile it is.
+fn told_as(kind: policy::packaged::Kind, stands: Standing) -> Option<policy::packaged::Kind> {
+    match stands {
+        Standing::Browser if kind == policy::packaged::Kind::BrowserProfile => None,
+        Standing::Packages => Some(kind.installed()),
+        _ => Some(kind),
     }
+}
+
+/// Whether the file is the session's own to change: of an application or a
+/// `mail` folder that is its project, or of an application it made the folder
+/// of, such as an environment of Python's or conda's.
+fn is_sessions(kind: policy::packaged::Kind, own: impl FnOnce() -> bool) -> bool {
+    use policy::packaged::Kind;
+    matches!(kind, Kind::Application | Kind::Mail) && own()
+}
+
+/// Whether the file `fd` opened is root's and no one else's to write, and the
+/// process `pid` runs as another: its open writes nothing.
+pub fn kept_from(fd: i32, pid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    stat_of(fd).is_some_and(|st| st.st_uid == 0 && st.st_mode & 0o022 == 0) && std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() != 0)
 }
 
 /// [`packaged_write`] for a note of `mask` of a file made, removed or renamed
 /// at `path`, which is how `useradd` and a package manager replace one, and how
 /// a browser saves its settings. `writer` is asked only for such a file; one
 /// lineage does not know is not told.
-pub fn packaged_note(told: &mut policy::persist::Told, mask: u64, path: &str, writer: impl FnOnce() -> crate::procs::Writer, browser: impl FnOnce() -> bool, projects: &policy::persist::Projects) -> Option<(Decision, AgentTag)> {
+pub fn packaged_note(told: &mut policy::persist::Told, mask: u64, path: &str, writer: impl FnOnce() -> crate::procs::Writer, stands: Standing, own: impl FnOnce(&AgentTag) -> bool) -> Option<(Decision, AgentTag)> {
     let gone = mask & (crate::notes::FAN_DELETE | crate::notes::FAN_MOVED_FROM) != 0;
     let kind = if gone { policy::packaged::removed_on(Platform::Linux, path) } else { policy::packaged::kind_on(Platform::Linux, path) }?;
+    let told_as = told_as(kind, stands)?;
     let crate::procs::Writer::Session(tag) = writer() else { return None };
-    if its_own(kind, path, browser, projects.of(&tag.session)) {
+    if is_sessions(kind, || own(&tag)) {
         return None;
     }
+    let kind = told_as;
     told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(&tag)), tag))
 }
 
@@ -1156,7 +1209,7 @@ pub fn record(run: &str, seq: u64, mode: Mode, a: Asked) -> Record {
         tripwire: Vec::new(),
         npm_lifecycle_event: None,
         build_env: None,
-        args: policy::disguise::tell_of(&a.decision).map(|t| t.name()).or(policy::bulk::said_of(&a.decision)).into_iter().map(str::to_owned).collect(),
+        args: policy::disguise::tell_of(&a.decision).map(|t| t.name()).or(policy::bulk::said_of(&a.decision)).or(policy::packaged::said_of(&a.decision)).into_iter().map(str::to_owned).collect(),
     }
 }
 
@@ -4778,6 +4831,14 @@ mod home_tests {
         assert!(trace_open(Some(&other), name(bash), || Access::Read, policy::footholds::Setting::Refused).is_none_or(|d| d.0.rule.is_none()));
     }
 
+    fn none(_: &AgentTag) -> bool {
+        false
+    }
+
+    fn nowhere(_: &str) -> bool {
+        false
+    }
+
     /// A write of the machine's accounts is told once for each session, by an
     /// open or by a rename onto the file, whoever makes it, and a read, a
     /// neighbour and a process outside every session are not.
@@ -4785,26 +4846,24 @@ mod home_tests {
     fn a_change_of_the_machines_accounts_is_told_once_for_each_session() {
         use crate::notes::FAN_MOVED_TO;
         use crate::procs::Writer;
-        use policy::persist::Projects;
-        let no_browser = || -> bool { panic!("the program was read") };
         let told = &mut policy::persist::Told::default();
         let other = AgentTag { session: "300.1".into(), ..session() };
         let never = || -> Access { panic!("the opener was read") };
-        assert_eq!(packaged_write(told, &session(), name("/etc/hosts"), never, no_browser, None), None);
-        assert_eq!(packaged_write(told, &session(), name("/etc/passwd"), || Access::Read, no_browser, None), None);
-        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::NoSession, no_browser, &Projects::default()), None);
-        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::Unknown, no_browser, &Projects::default()), None);
-        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd+", || panic!("the writer was read"), no_browser, &Projects::default()), None);
-        let (d, at) = packaged_write(told, &session(), name("/etc/passwd"), || Access::Unknown, no_browser, None).expect("told");
+        assert_eq!(packaged_write(told, &session(), name("/etc/hosts"), Standing::Other, || false, never, nowhere), None);
+        assert_eq!(packaged_write(told, &session(), name("/etc/passwd"), Standing::Other, || false, || Access::Read, nowhere), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::NoSession, Standing::Other, none), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::Unknown, Standing::Other, none), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd+", || panic!("the writer was read"), Standing::Other, none), None);
+        let (d, at) = packaged_write(told, &session(), name("/etc/passwd"), Standing::Other, || false, || Access::Unknown, nowhere).expect("told");
         assert_eq!((d.would, d.rule, at.as_str()), (model::Verdict::Log, Some("R-013"), "/etc/passwd"));
-        assert_eq!(packaged_write(told, &session(), name("/etc/group"), || Access::Write, no_browser, None), None, "the same kind again");
-        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(session()), no_browser, &Projects::default()), None);
-        let (d, tag) = packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(other.clone()), no_browser, &Projects::default()).expect("another session");
+        assert_eq!(packaged_write(told, &session(), name("/etc/group"), Standing::Other, || false, || Access::Write, nowhere), None, "the same kind again");
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(session()), Standing::Other, none), None);
+        let (d, tag) = packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(other.clone()), Standing::Other, none).expect("another session");
         assert_eq!((d.would, d.rule, tag), (model::Verdict::Log, Some("R-013"), other));
         // Another kind is a line of its own, however many files it is of.
-        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_unix.so", || Writer::Session(session()), no_browser, &Projects::default()).is_some());
-        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_deny.so", || Writer::Session(session()), no_browser, &Projects::default()).is_none());
-        assert!(packaged_write(told, &session(), name("/etc/ssl/certs/ca-certificates.crt"), || Access::Write, no_browser, None).is_some());
+        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_unix.so", || Writer::Session(session()), Standing::Other, none).is_some());
+        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_deny.so", || Writer::Session(session()), Standing::Other, none).is_none());
+        assert!(packaged_write(told, &session(), name("/etc/ssl/certs/ca-certificates.crt"), Standing::Other, || false, || Access::Write, nowhere).is_some());
     }
 
     /// A profile's settings are the browser's own to save, by a file beside
@@ -4813,7 +4872,6 @@ mod home_tests {
     fn a_change_of_a_browser_profile_is_told_of_any_program_but_the_browser() {
         use crate::notes::FAN_MOVED_TO;
         use crate::procs::Writer;
-        use policy::persist::Projects;
         let told = &mut policy::persist::Told::default();
         let by = |who: &AgentTag| {
             let who = who.clone();
@@ -4821,17 +4879,17 @@ mod home_tests {
         };
         let (chrome, firefox) = ("/home/dev/.config/google-chrome/Default/Secure Preferences", "/home/dev/.mozilla/firefox/a.default/extensions.json");
         for path in [chrome, firefox] {
-            assert_eq!(packaged_note(told, FAN_MOVED_TO, path, by(&session()), || true, &Projects::default()), None, "{path}: the browser");
-            assert_eq!(packaged_write(told, &session(), name(path), || Access::Write, || true, None), None, "{path}: the browser");
+            assert_eq!(packaged_note(told, FAN_MOVED_TO, path, by(&session()), Standing::Browser, none), None, "{path}: the browser");
+            assert_eq!(packaged_write(told, &session(), name(path), Standing::Browser, || false, || Access::Write, nowhere), None, "{path}: the browser");
         }
-        assert_eq!(packaged_write(told, &session(), name(chrome), || Access::Read, || panic!("a read"), None), None);
-        let (d, _) = packaged_write(told, &session(), name(chrome), || Access::Write, || false, None).expect("told");
+        assert_eq!(packaged_write(told, &session(), name(chrome), Standing::Other, || false, || Access::Read, nowhere), None);
+        let (d, _) = packaged_write(told, &session(), name(chrome), Standing::Other, || false, || Access::Write, nowhere).expect("told");
         assert_eq!((d.would, d.rule), (model::Verdict::Log, Some("R-013")));
-        assert_eq!(packaged_note(told, FAN_MOVED_TO, firefox, by(&session()), || false, &Projects::default()), None, "once for a session");
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, firefox, by(&session()), Standing::Other, none), None, "once for a session");
         let other = AgentTag { session: "300.1".into(), ..session() };
-        assert!(packaged_note(told, FAN_MOVED_TO, firefox, by(&other), || false, &Projects::default()).is_some());
+        assert!(packaged_note(told, FAN_MOVED_TO, firefox, by(&other), Standing::Other, none).is_some());
         let test = "/tmp/playwright_chromiumdev_profile-Ab12Cd/Default/Preferences";
-        assert_eq!(packaged_note(told, FAN_MOVED_TO, test, || panic!("the writer was read"), || false, &Projects::default()), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, test, || panic!("the writer was read"), Standing::Other, none), None);
     }
 
     /// A root session's package install is one line for each folder it fills,
@@ -4841,9 +4899,8 @@ mod home_tests {
     fn a_change_of_the_systems_programs_is_told_once_for_each_folder() {
         use crate::notes::{FAN_CREATE, FAN_DELETE, FAN_MOVED_FROM, FAN_MOVED_TO};
         use crate::procs::Writer;
-        use policy::persist::Projects;
         let told = &mut policy::persist::Told::default();
-        let mut tell = |mask, path: &str| packaged_note(told, mask, path, || Writer::Session(session()), || false, &Projects::default()).is_some();
+        let mut tell = |mask, path: &str| packaged_note(told, mask, path, || Writer::Session(session()), Standing::Other, none).is_some();
         let installed = ["/usr/bin/a", "/usr/bin/b", "/usr/sbin/a", "/usr/lib/a/x", "/usr/lib/x86_64-linux-gnu/liba.so.1", "/etc/ld.so.cache", "/usr/share/doc/a/copyright", "/usr/share/man/man1/a.1.gz"];
         assert_eq!(installed.iter().filter(|p| tell(FAN_MOVED_TO, p)).count(), 3);
         assert!(!tell(FAN_DELETE, "/usr/bin/ssh") && !tell(FAN_CREATE, "/usr/bin/c"));
@@ -4851,6 +4908,74 @@ mod home_tests {
         assert!(!tell(FAN_MOVED_TO, rules), "a write there is refused, and one put there held");
         assert!(tell(FAN_MOVED_FROM, rules) && !tell(FAN_DELETE, "/etc/falco/falco.yaml"));
         assert!(tell(FAN_DELETE, "/timeshift/snapshots/1/info.json"));
+    }
+
+    /// A change in `~/Mail` is told and not refused, whoever opens the file to
+    /// write, and a session that works there reads it too; any other session's
+    /// read of the mail stays refused.
+    #[test]
+    fn a_write_in_a_folder_named_mail_is_told_and_never_refused() {
+        use policy::persist::{Own, Told};
+        let own = |start: Option<&str>, top: Option<&str>| Own { start: start.map(str::to_owned), top: top.map(str::to_owned) };
+        let (there, above, elsewhere) = (own(Some("/home/dev/Mail"), None), own(Some("/home/dev/Mail/app/src"), Some("/home/dev/Mail/app")), own(Some("/home/dev/app"), None));
+        let refused = |path: &str, own: &Own, reads: Reads, filled: bool| {
+            let (p, d, _) = open_bound(Some(&session()), || false, name(path), None, None, &[], &[], &[], &[], |_| None);
+            d.would == model::Verdict::Deny && !mail_not_read(p, name(path), None, |at| in_project(own, at), || filled, || reads)
+        };
+        for path in ["/home/dev/Mail/inbox", "/home/dev/mail/app/main.c", "/root/mail/x"] {
+            // Made just now, or only written.
+            for (reads, filled) in [(Reads::No, true), (Reads::Yes, false), (Reads::Unknown, false)] {
+                assert!(!refused(path, &elsewhere, reads, filled), "{path} {reads:?}");
+            }
+            let told = packaged_write(&mut Told::default(), &session(), name(path), Standing::Other, || false, || Access::Write, |at| in_project(&elsewhere, at));
+            assert_eq!(told.map(|(d, _)| (d.would, d.rule)), Some((model::Verdict::Log, Some("R-013"))), "{path}");
+            for reads in [Reads::Yes, Reads::Unknown] {
+                assert!(refused(path, &elsewhere, reads, true), "{path}: the mail read");
+            }
+        }
+        assert!(!refused("/home/dev/Mail/main.c", &there, Reads::Yes, true) && !refused("/home/dev/Mail/app/lib/x.c", &above, Reads::Yes, true));
+        assert!(refused("/home/dev/Mail/inbox", &above, Reads::Yes, true), "beside the project");
+        for start in ["/home/dev", "/home/dev/", "/"] {
+            assert!(refused("/home/dev/Mail/inbox", &own(Some(start), None), Reads::Yes, true), "started in {start}");
+        }
+        // Another mail store is one, whoever asks; and so is a file known as one.
+        assert!(refused("/home/dev/Maildir/new/1", &own(Some("/home/dev/Maildir"), None), Reads::No, false));
+        assert!(!mail_not_read(Some(policy::records::MAIL), name("/home/dev/Mail/x"), Some(policy::records::MAIL), |_| true, || false, || Reads::No));
+    }
+
+    /// What a package manager puts in place is one line for a session, and
+    /// another program's change of the same places has its own all the same;
+    /// the accounts stay apart whoever makes the change.
+    #[test]
+    fn a_package_managers_changes_are_one_line_and_another_programs_their_own() {
+        use crate::notes::{FAN_CREATE, FAN_MOVED_TO};
+        use crate::procs::Writer;
+        let told = &mut policy::persist::Told::default();
+        let mut tell = |stands, mask, path: &str| packaged_note(told, mask, path, || Writer::Session(session()), stands, none).map(|(d, _)| policy::packaged::said_of(&d).is_some());
+        let installed = ["/usr/bin/a.dpkg-new", "/usr/bin/a", "/usr/sbin/a", "/usr/lib/a/x", "/usr/share/applications/a.desktop", "/usr/lib/systemd/system/a.service", "/etc/default/a", "/opt/a/a"];
+        assert_eq!(installed.map(|p| tell(Standing::Packages, FAN_CREATE, p)).into_iter().flatten().collect::<Vec<_>>(), [true]);
+        assert_eq!((tell(Standing::Packages, FAN_MOVED_TO, "/etc/passwd"), tell(Standing::Packages, FAN_MOVED_TO, "/etc/group")), (Some(false), None));
+        assert_eq!((tell(Standing::Other, FAN_MOVED_TO, "/usr/bin/ssh"), tell(Standing::Other, FAN_CREATE, "/usr/bin/b")), (Some(false), None));
+        // Its record says so, and the block made of it.
+        let (decision, tag) = packaged_note(&mut policy::persist::Told::default(), FAN_CREATE, "/usr/bin/a", || Writer::Session(session()), Standing::Packages, none).unwrap();
+        let target = Target::File { path: "/usr/bin/a".into(), alias_of: None };
+        let r = record("t", 1, Mode::Enforce, Asked { event: EventKind::AuthCreate, pid: 7, token: ProcessToken::default(), parent: None, exe: "/usr/bin/dpkg".into(), target, tag: Some(tag), decision, latency_us: 0 });
+        assert_eq!(r.args, ["system packages"]);
+        let b = crate::feed::block_of(&r, crate::feed::Users { auid: 1000, euid: 0 }, None, 1).expect("a block");
+        assert_eq!((b.what.as_str(), b.event.as_str()), ("system packages", "create"));
+    }
+
+    /// How a library was opened is asked only where the session may write it
+    /// and has not been told of one.
+    #[test]
+    fn a_program_that_loads_its_libraries_is_not_asked_how() {
+        let told = &mut policy::persist::Told::default();
+        let libc = name("/usr/lib/x86_64-linux-gnu/libc.so.6");
+        let never = || -> Access { panic!("the opener was read") };
+        assert_eq!(packaged_write(told, &session(), libc, Standing::Other, || true, never, nowhere), None, "root's alone to write");
+        assert_eq!(packaged_write(told, &session(), libc, Standing::Other, || false, || Access::Read, nowhere), None);
+        assert!(packaged_write(told, &session(), libc, Standing::Other, || false, || Access::Write, nowhere).is_some());
+        assert_eq!(packaged_write(told, &session(), libc, Standing::Other, || panic!("the file was asked"), never, nowhere), None, "told already");
     }
 
     /// An application in `/opt` and the mail in `~/mail` are told of, but for a
@@ -4863,11 +4988,12 @@ mod home_tests {
         let told = &mut policy::persist::Told::default();
         let mut projects = Projects::default();
         projects.note_on(Platform::Linux, &session().session, "/opt/app", std::time::SystemTime::now());
-        let mut note = |path| packaged_note(told, FAN_MOVED_TO, path, || Writer::Session(session()), || false, &projects).is_some();
+        let mut note = |path| packaged_note(told, FAN_MOVED_TO, path, || Writer::Session(session()), Standing::Other, |tag| in_project(&projects.own(&tag.session), path)).is_some();
         assert!(!note("/opt/app/src/main.rs") && note("/opt/app2/bin/x"));
         assert!(note("/home/dev/mail/src/main.rs"), "a folder of mail, in another's session");
-        let write = |path, project| packaged_write(&mut policy::persist::Told::default(), &session(), name(path), || Access::Write, || false, project).is_some();
+        let write = |path, project: Option<&str>| packaged_write(&mut policy::persist::Told::default(), &session(), name(path), Standing::Other, || false, || Access::Write, |at| in_project(&policy::persist::Own { start: project.map(str::to_owned), top: None }, at)).is_some();
         assert!(!write("/opt/app/src/main.rs", Some("/opt/app")) && write("/opt/app/src/main.rs", Some("/opt/ap")) && write("/opt/app/src/main.rs", None));
+        assert!(!write("/opt/app/lib/x.py", Some("/opt/app/src/web")) && write("/opt/app/lib/x.py", Some("/opt")), "one application is one project");
         assert!(!write("/home/dev/mail/src/main.rs", Some("/home/dev/mail")) && write("/home/dev/mail/inbox", Some("/home/dev/app")));
     }
 
