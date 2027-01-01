@@ -96,7 +96,9 @@ pub fn build(
     let mut whole = scan.whole();
     let mut seen = HashSet::new();
     let mut listeners = Vec::new();
-    let mut holders: HashMap<i32, Option<Rc<(Holder, Option<String>, Patterns)>>> = HashMap::new();
+    // Each process, the script it runs and what its arguments say, read once.
+    type Known = Rc<(Holder, Option<String>, Patterns)>;
+    let mut holders: HashMap<i32, Option<Known>> = HashMap::new();
     for Held { pid, socket } in &scan.held {
         if !socket.waits() {
             continue;

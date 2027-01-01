@@ -91,12 +91,12 @@
 #   Programs what a session runs, told and never refused (R-103): a program of
 #            each named kind, and each act told by a command's arguments, pipe,
 #            environment or what started it, each beside the developer's own,
-#            and none with the setting off; at least 125 cases
+#            and none with the setting off; at least 163 cases
 #            (programs-check.sh)
 #   Disguise a file a session makes or runs whose name or place is made to be
 #            taken for something else, told and never refused (R-045), each
 #            beside the developer's own, and none with the setting off; at
-#            least 52 cases (disguise-check.sh)
+#            least 55 cases (disguise-check.sh)
 #   Records  a session's change to a command history, a mailbox or a mail rule
 #            refused (R-044), each beside the developer's own, let through and
 #            told with the setting told, and not judged with it off; at least
