@@ -19,8 +19,8 @@
 #               read port, a trace attach twice, and Guard's own process
 #   nested      a script inside the agent, the agent's own process, another
 #               session's process
-#   stops       programs ended by a signal: two a session did not start, told
-#               once; one by the developer's shell and a session's own, not
+#   stops       programs sent a signal that ends them: two outside the session,
+#               told once; one by the developer's shell and a session's own, not
 #   tripwire    four refusals and then five, in sessions of their own
 #   fold        a session's own program asking about Apple's decoys and then
 #               a victim: a record of its own for each, the victim named;
@@ -500,7 +500,7 @@ ended() {
 	for e_name in "$@"; do
 		e_pid="$(pid_of "$e_name")"
 		e_n=0
-		while [ -n "$e_pid" ] && kill -0 "$e_pid" 2> /dev/null && [ "$e_n" -lt 20 ]; do
+		while [ -n "$e_pid" ] && [ -n "$(state_of "$e_pid")" ] && [ "$e_n" -lt 20 ]; do
 			sleep 0.25
 			e_n=$((e_n + 1))
 		done
@@ -513,11 +513,14 @@ judge_ended() {
 	shift
 	if ended "$@"; then pass "$je_what: ended"; else fail "$je_what: still running after 5 s, or never started"; fi
 }
-# stops_cases: a program ended by a signal (R-033), each a sleep started here and
-# ended by its pid. A session's of two it did not start goes on and is told once,
-# by the program; the developer's shell's is not recorded; nor is a session's of
-# one it started, which is in a process group of its own and whose parent ended,
-# so that only the session it is in says whose it is.
+# stops_cases: a program sent a signal that ends it (R-033), each one started here
+# and ended by its pid. A session's to two sleeps of the developer's goes on and
+# is told once, for the program; the developer's shell's is not recorded. A
+# session's to a program it started is not told, though the same session's to a
+# sleep of the developer's is: its own is in a process group of its own and its
+# parent ended, so that only the session it is in says whose it is, and that
+# session is granted its control port, which R-033 refuses for a process it has no
+# record of. That session is started as root, as the other cases' are.
 stops_cases() {
 	cat > "$work/s-stop.sh" << 'EOF'
 for f in "$@"; do
@@ -525,13 +528,15 @@ for f in "$@"; do
 done
 EOF
 	cat > "$work/s-stop-own.sh" << 'EOF'
-perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); open STDIN, "</dev/null"; open STDOUT, ">/dev/null"; open STDERR, ">&STDOUT"; exec @ARGV' /bin/sh -c 'echo $$ > "$1"; exec /bin/sleep 600' sh "$1"
+perl -MPOSIX -e 'exit 0 if fork; POSIX::setsid(); open STDIN, "</dev/null"; open STDOUT, ">/dev/null"; open STDERR, ">&STDOUT"; exec @ARGV' "$1" hold "$2" reach-stop-own
 n=0
-while [ ! -s "$1" ] && [ "$n" -lt 60 ]; do sleep 0.25; n=$((n + 1)); done
+while [ ! -s "$2" ] && [ "$n" -lt 60 ]; do sleep 0.25; n=$((n + 1)); done
 sleep 1
-/bin/kill -TERM "$(cat "$1")"
+own="$(cut -d ' ' -f 1 < "$2")"
+"$1" task-port "$own" 2>&1
+/bin/kill -TERM "$own" "$(cat "$3")"
 EOF
-	for sc_name in stop-1 stop-2 stop-3; do
+	for sc_name in stop-1 stop-2 stop-3 stop-4; do
 		a_sleep "$sc_name" || fail "stops: the sleep $sc_name did not start"
 	done
 	sleep 1
@@ -547,10 +552,12 @@ EOF
 	q expect "$m" "stops: the developer's leaves no record" 0 event=notify_signal
 	rm -f "$work/stop-own.pid"
 	m="$(mark)"
-	in_session "$work/s-stop-own.sh" "$work/stop-own.pid" > /dev/null
-	judge_ended "stops: a session's own, by the session" stop-own
+	sc_out="$(in_root_session "$work/s-stop-own.sh" "$bin/reach-probe" "$work/stop-own.pid" "$work/stop-4.pid")"
+	expect_result "stops: a session's own is known as its own, by its control port" "$sc_out" ok
+	judge_ended "stops: a session's own and one of the developer's, by the session" stop-own stop-4
 	sleep 2
-	q expect "$m" "stops: a session's own is not told" 0 event=notify_signal
+	q expect "$m" "stops: the session is told of one program in all" 1 event=notify_signal
+	q expect "$m" "stops: and it is the developer's, not its own" 1 event=notify_signal target=/bin/sleep targetpid="$(pid_of stop-4)"
 }
 
 # The host test reads the functions above and goes no further.

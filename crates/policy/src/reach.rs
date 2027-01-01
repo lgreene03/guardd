@@ -22,10 +22,11 @@ use crate::{Credential, Decision, Protected, Tier};
 
 pub const RULE: &str = "R-033";
 
-/// The signals that end or freeze a program on macOS, by its numbers, where the
-/// program does not handle them: `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGABRT`,
-/// `SIGKILL`, `SIGTERM` and `SIGSTOP`.
-pub const STOP_SIGNALS: [i32; 7] = [1, 2, 3, 6, 9, 15, 17];
+/// The signals that end or pause a program on macOS, by its numbers, where the
+/// program does not handle them: `SIGINT`, `SIGABRT`, `SIGKILL`, `SIGTERM` and
+/// `SIGSTOP`. `SIGHUP` has many a server read its settings again and `SIGQUIT`
+/// has Java print its threads, both ordinary work, so neither is one.
+pub const STOP_SIGNALS: [i32; 5] = [2, 6, 9, 15, 17];
 
 /// Whether `sig` is one of [`STOP_SIGNALS`].
 pub fn stops(sig: i32) -> bool {
@@ -371,7 +372,7 @@ mod tests {
             let agent = tag(kind, 700, None);
             for sig in 0..=64 {
                 let d = decide_stop(sig, Some(&agent), false);
-                let want = if [1, 2, 3, 6, 9, 15, 17].contains(&sig) { (Verdict::Log, Some("R-033")) } else { (Verdict::Allow, None) };
+                let want = if [2, 6, 9, 15, 17].contains(&sig) { (Verdict::Log, Some("R-033")) } else { (Verdict::Allow, None) };
                 assert_eq!((d.would, d.rule), want, "{kind:?} {sig}");
                 assert_eq!(decide_stop(sig, Some(&agent), true), Decision::ALLOW, "its own: {sig}");
                 assert_eq!(decide_stop(sig, None, false), Decision::ALLOW, "the developer's: {sig}");

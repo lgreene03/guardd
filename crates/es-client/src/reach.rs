@@ -42,9 +42,10 @@
 //! they cannot be refused, only told, each once for a session and a target:
 //! the header says one attach can fire several times.
 //!
-//! A signal that ends or freezes a program outside the session is told too, and
-//! not refused, since a developer asks an agent to stop a program as ordinary
-//! work ([`stopped`]): once in a session for each program, and so many in all.
+//! A signal that ends or pauses a program shown to be outside the session is
+//! told too, and not refused, since a developer asks an agent to stop a program
+//! as ordinary work ([`stopped`]): once in a session for each program, and so
+//! many in all.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
@@ -55,7 +56,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use endpoint_sec::sys::es_event_type_t;
 use endpoint_sec::{Event, EventSignal, Message, Process};
-use lineage::{Recent, Tracker};
+use lineage::Tracker;
 use model::{AgentTag, Answer, EventKind, Mode, ProcessToken, Record, Target, Verdict};
 use policy::footholds::{Setting, Switches};
 use policy::reach::Route;
@@ -73,7 +74,7 @@ const _: () = assert!(!record::CACHE);
 
 /// The events the rule subscribes to for `settings`: the task control port
 /// and suspension while the rule is on, the task read port while its own
-/// setting is, then, with the rule, the two notices. None for an event whose
+/// setting is, then, with the rule, the three notices. None for an event whose
 /// setting is off, so it costs nothing.
 pub(super) fn subscribed(settings: OtherProcess) -> Vec<es_event_type_t> {
     let mut events = Vec::new();
@@ -84,7 +85,7 @@ pub(super) fn subscribed(settings: OtherProcess) -> Vec<es_event_type_t> {
         events.push(es_event_type_t::ES_EVENT_TYPE_AUTH_GET_TASK_READ);
     }
     if settings.setting.on() {
-        events.extend([es_event_type_t::ES_EVENT_TYPE_NOTIFY_TRACE, es_event_type_t::ES_EVENT_TYPE_NOTIFY_REMOTE_THREAD_CREATE]);
+        events.extend([es_event_type_t::ES_EVENT_TYPE_NOTIFY_TRACE, es_event_type_t::ES_EVENT_TYPE_NOTIFY_REMOTE_THREAD_CREATE, es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL]);
     }
     events
 }
@@ -107,7 +108,7 @@ pub(super) struct State {
     /// The notices already told.
     told: Mutex<Once>,
     /// The programs each session was told to have stopped.
-    stopped: Mutex<crate::settings::ToldOnce>,
+    stopped: Mutex<crate::told_once::ToldOnce>,
     /// The told requests already told on a record of their own.
     told_each: Mutex<Once>,
     /// The told requests of a burst, not yet written.
@@ -786,33 +787,30 @@ fn on_notice(ctx: &Ctx, msg: &Message, entry: Instant, (route, event): (Route, E
 }
 
 /// The session a signal `sig` came from and what it is told as, where it stops a
-/// program outside that session; none from outside every session, to the same
-/// root session, whatever became of the parent of what it started, or to a
-/// process lineage has no record of, which may be the session's own.
-fn stopped(tracker: &Tracker, now: Instant, sig: i32, from: Proc, to: Proc) -> Option<(AgentTag, Decision)> {
+/// program shown to be outside that session: in another, or recorded in none.
+/// None for one that may be the session's own: never recorded, started by
+/// something never recorded, left running before `guardd` started, or, once
+/// any message has been `lost`, in no session, since its fork's may be one.
+fn stopped(tracker: &Tracker, lost: bool, sig: i32, from: Proc, to: Proc) -> Option<(AgentTag, Decision)> {
     let agent = tracker.attribute(from.token, from.parent)?;
-    let same = match tracker.attribute_recent(to.token, to.parent, now) {
-        Recent::Session(t) => super::root_session(&t) == super::root_session(&agent),
-        Recent::Outside => false,
-        Recent::Unknown | Recent::Doubt => return None,
+    let key = to.token.key;
+    let same = match tracker.attribute(to.token, None) {
+        Some(t) => super::root_session(&t) == super::root_session(&agent),
+        None if lost || !tracker.recorded(key) || tracker.unproven(key) || tracker.is_unplaced(key) => return None,
+        None => false,
     };
     let d = policy::reach::decide_stop(sig, Some(&agent), same);
     d.rule.is_some().then_some((agent, d))
 }
 
-/// A signal sent, told where a session stopped a program outside it. One that
-/// launchd sends for `launchctl` is the session's that ran `launchctl`. One
-/// inside the sender's process group is a job ending itself, and one to what
-/// self-protection keeps is refused and recorded there.
+/// A signal sent, told where a session stopped a program outside it. One to what
+/// self-protection keeps is refused and recorded there. One launchd sends for
+/// `launchctl` is launchd's, in no session.
 fn on_signal(ctx: &Ctx, msg: &Message, entry: Instant, s: &EventSignal<'_>) {
-    if !ctx.reach.settings.setting.on() {
-        return;
-    }
-    let launchctl = |p: &Process<'_>| policy::tamper::program("", p.signing_id().to_str(), p.is_platform_binary()) == Some(policy::tamper::Program::Launchctl);
-    let (sender, target) = (s.instigator().filter(launchctl).unwrap_or_else(|| msg.process()), s.target());
-    let Some((agent, d)) = stopped(&lock(&ctx.tracker), Instant::now(), s.sig(), proc_of(&sender), proc_of(&target)) else { return };
+    let (sender, target) = (msg.process(), s.target());
+    let Some((agent, d)) = stopped(&lock(&ctx.tracker), ctx.losses.any(), s.sig(), proc_of(&sender), proc_of(&target)) else { return };
     let (process, kept) = (process_info(&target), lock(&ctx.self_protection).0);
-    if sender.group_id() == target.group_id() || (kept && super::tamper::keeps(&process)) {
+    if kept && super::tamper::keeps(&process) {
         return;
     }
     let program = policy::reach::stopped_program(&process.path);
@@ -2309,18 +2307,18 @@ mod tests {
     }
 
     /// The events decided, and the settings that subscribe to them: the
-    /// three requests and the two notices by default, none when off, the read
+    /// three requests and the three notices by default, none when off, the read
     /// port by its own; the notices are never answered, so never decided.
     #[test]
     fn the_events_follow_the_settings() {
         let (task, suspend, read) = (es_event_type_t::ES_EVENT_TYPE_AUTH_GET_TASK, es_event_type_t::ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME, es_event_type_t::ES_EVENT_TYPE_AUTH_GET_TASK_READ);
-        let (trace, thread) = (es_event_type_t::ES_EVENT_TYPE_NOTIFY_TRACE, es_event_type_t::ES_EVENT_TYPE_NOTIFY_REMOTE_THREAD_CREATE);
-        assert_eq!(subscribed(OtherProcess::default()), [task, suspend, read, trace, thread]);
-        assert_eq!(subscribed(OtherProcess { setting: Setting::Refused, read_port: Setting::Off }), [task, suspend, trace, thread]);
-        assert_eq!(subscribed(OtherProcess { setting: Setting::Told, read_port: Setting::Told }), [task, suspend, read, trace, thread]);
+        let (trace, thread, signal) = (es_event_type_t::ES_EVENT_TYPE_NOTIFY_TRACE, es_event_type_t::ES_EVENT_TYPE_NOTIFY_REMOTE_THREAD_CREATE, es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL);
+        assert_eq!(subscribed(OtherProcess::default()), [task, suspend, read, trace, thread, signal]);
+        assert_eq!(subscribed(OtherProcess { setting: Setting::Refused, read_port: Setting::Off }), [task, suspend, trace, thread, signal]);
+        assert_eq!(subscribed(OtherProcess { setting: Setting::Told, read_port: Setting::Told }), [task, suspend, read, trace, thread, signal]);
         assert_eq!(subscribed(OtherProcess { setting: Setting::Off, read_port: Setting::Off }), []);
         assert!([task, suspend, read].into_iter().all(decides));
-        assert!(![trace, thread, es_event_type_t::ES_EVENT_TYPE_AUTH_OPEN, es_event_type_t::ES_EVENT_TYPE_AUTH_SIGNAL].into_iter().any(decides));
+        assert!(![trace, thread, signal, es_event_type_t::ES_EVENT_TYPE_AUTH_OPEN, es_event_type_t::ES_EVENT_TYPE_AUTH_SIGNAL].into_iter().any(decides));
     }
 
     /// A notice is told for a session's attach to a process outside it, or a
@@ -2353,44 +2351,93 @@ mod tests {
         }
     }
 
-    /// A signal that stops a program is told where the program is outside the
-    /// session: the developer's, or another session's. Not its own, a child's or
-    /// a script's inside it, however the child's parent ended, nor one that has
-    /// ended since; nor the agent's from the script; nor one lineage has no
-    /// record of; nor any signal the developer sends, nor one that stops nothing.
+    /// A running program, as the seed reads it.
+    fn running(pid: u32, version: u32, ppid: u32, path: &str) -> lineage::Running {
+        lineage::Running {
+            token: token(501, pid, version),
+            ppid,
+            exec: true,
+            path: path.to_owned(),
+            signing_id: None,
+            team_id: None,
+            npm_lifecycle_event: None,
+            build_env: None,
+            script: None,
+            real_script: None,
+            dyld_env: false,
+            platform: false,
+            account: None,
+            file: None,
+        }
+    }
+
+    /// A signal that stops a program is told where the program is shown to be
+    /// outside the session: the developer's, or another session's. Not its own, a
+    /// child's or a script's inside it, however the child's parent ended; nor the
+    /// agent's from the script; nor any signal the developer sends, nor one that
+    /// stops nothing.
     #[test]
     fn a_signal_is_told_where_it_stops_a_program_outside_the_session() {
         let mut tr = tracker();
-        // A child whose parent has ended, then one that has ended itself.
+        tr.seed(&[running(1, 1, 0, "/sbin/launchd")]);
+        // A child whose parent has ended.
         tr.on_fork(token(501, 711, 1), token(501, 710, 1));
         tr.on_fork(token(501, 712, 1), token(501, 711, 1));
         tr.on_exit(token(501, 711, 1).key);
-        let (orphan, ended) = (proc(712, 1, Some((1, 1))), proc(711, 1, Some((1, 1))));
-        let now = Instant::now();
-        let told = |sig, from, to| stopped(&tr, now, sig, from, to).map(|(a, d)| (a.session, d.would, d.rule));
-        for sig in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGABRT, libc::SIGKILL, libc::SIGTERM, libc::SIGSTOP] {
+        let orphan = proc(712, 1, Some((1, 1)));
+        let told = |sig, from, to| stopped(&tr, false, sig, from, to).map(|(a, d)| (a.session, d.would, d.rule));
+        for sig in [libc::SIGINT, libc::SIGABRT, libc::SIGKILL, libc::SIGTERM, libc::SIGSTOP] {
             for to in [shell(), proc(651, 1, Some((650, 1))), other_agent()] {
                 assert_eq!(told(sig, child(), to), Some(("700.2".to_owned(), Verdict::Log, Some("R-033"))), "{sig} {to:?}");
                 assert_eq!(told(sig, script(), to).map(|t| t.2), Some(Some("R-033")), "{sig}: from the script, {to:?}");
             }
-            for to in [root(), child(), script(), orphan, ended, unrecorded()] {
+            for to in [root(), child(), script(), orphan] {
                 assert_eq!(told(sig, child(), to), None, "{sig}: its own, {to:?}");
                 assert_eq!(told(sig, script(), to), None, "{sig}: the agent's, from the script, {to:?}");
                 assert_eq!(told(sig, shell(), to), None, "{sig}: the developer's");
                 assert_eq!(told(sig, unrecorded(), to), None, "{sig}: an unrecorded sender's");
             }
         }
-        for sig in [0, libc::SIGCONT, libc::SIGTSTP, libc::SIGUSR1, libc::SIGWINCH, libc::SIGCHLD, libc::SIGPIPE, libc::SIGALRM] {
-            assert_eq!(told(sig, child(), shell()), None, "{sig} stops nothing");
+        for sig in [0, libc::SIGHUP, libc::SIGQUIT, libc::SIGCONT, libc::SIGTSTP, libc::SIGUSR1, libc::SIGWINCH, libc::SIGCHLD, libc::SIGPIPE, libc::SIGALRM] {
+            assert_eq!(told(sig, child(), shell()), None, "{sig} stops nothing, or is ordinary work");
         }
-        assert_eq!(policy::reach::STOP_SIGNALS, [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGABRT, libc::SIGKILL, libc::SIGTERM, libc::SIGSTOP]);
+        assert_eq!(policy::reach::STOP_SIGNALS, [libc::SIGINT, libc::SIGABRT, libc::SIGKILL, libc::SIGTERM, libc::SIGSTOP]);
+    }
+
+    /// A program that may be the session's own is not told: one never recorded,
+    /// launchd its parent or not; one started by something never recorded; one
+    /// the seed found left running with its parent gone, and what that started;
+    /// and, once a message has been lost, any in no session. One in another
+    /// session is told all the same.
+    #[test]
+    fn a_program_that_may_be_the_sessions_own_is_not_told() {
+        let mut tr = tracker();
+        tr.note_orphans([token(501, 960, 2).key]);
+        let node = "/opt/homebrew/bin/node";
+        tr.seed(&[running(1, 1, 0, "/sbin/launchd"), running(960, 2, 1, node), running(961, 2, 1, node)]);
+        tr.on_fork(token(501, 962, 1), token(501, 960, 2));
+        tr.on_fork(token(501, 971, 1), token(501, 970, 1));
+        let told = |lost, to| stopped(&tr, lost, libc::SIGTERM, child(), to).is_some();
+        assert!(told(false, shell()) && told(false, proc(961, 2, Some((1, 1)))), "shown to be outside");
+        for (to, why) in [
+            (unrecorded(), "never recorded"),
+            (proc(980, 1, Some((1, 1))), "never recorded, launchd its parent"),
+            (proc(981, 1, Some((650, 1))), "never recorded, the developer's shell its parent"),
+            (proc(971, 1, Some((970, 1))), "started by something never recorded"),
+            (proc(960, 2, Some((1, 1))), "left running, its parent gone"),
+            (proc(962, 1, Some((960, 2))), "started by one left running"),
+        ] {
+            assert!(!told(false, to), "{why}");
+        }
+        assert!(!told(true, shell()), "a message was lost");
+        assert!(told(true, other_agent()), "another session's, a message lost or not");
     }
 
     /// A session is told once of each program it stopped, whatever its process,
     /// an application with its helpers, and of so many in all.
     #[test]
     fn a_session_is_told_once_of_each_program_it_stopped_and_of_so_many() {
-        let mut told = crate::settings::ToldOnce::default();
+        let mut told = crate::told_once::ToldOnce::default();
         let mut stop = |session: &str, path: &str| told.first(session, policy::reach::stopped_program(path), policy::reach::RULE, "programs");
         assert!(stop("700.2", "/opt/homebrew/bin/node"));
         assert!(!stop("700.2", "/opt/homebrew/bin/node"), "another process of the same program");
@@ -2467,8 +2514,7 @@ mod tests {
 
     /// The code that reads a message needs Endpoint Security, so this reads
     /// its source: the events reach `handle`, each its route, a signal is passed
-    /// over inside its own process group and where self-protection keeps its
-    /// target, and the reply is claimed through `reply_auth` after the decision.
+    /// over where self-protection keeps its target, and the reply is claimed through `reply_auth` after the decision.
     #[test]
     fn each_event_is_decided_by_its_own_route() {
         let src = include_str!("reach.rs");
@@ -2487,10 +2533,9 @@ mod tests {
         assert!(handle.contains("Event::NotifySignal(s)) => on_signal(ctx, msg, entry, &s)"), "{handle}");
         let signal = body("fn on_signal(");
         for part in [
-            "if !ctx.reach.settings.setting.on() {\n        return;",
-            "s.instigator().filter(launchctl).unwrap_or_else(|| msg.process())",
-            "stopped(&lock(&ctx.tracker), Instant::now(), s.sig(), proc_of(&sender), proc_of(&target)) else { return }",
-            "if sender.group_id() == target.group_id() || (kept && super::tamper::keeps(&process)) {\n        return;",
+            "let (sender, target) = (msg.process(), s.target());",
+            "stopped(&lock(&ctx.tracker), ctx.losses.any(), s.sig(), proc_of(&sender), proc_of(&target)) else { return }",
+            "if kept && super::tamper::keeps(&process) {\n        return;",
             ".first(super::root_session(&agent), program, policy::reach::RULE,",
             "sent: Answer::Allow, rule: d.rule",
         ] {

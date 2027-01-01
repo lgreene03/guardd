@@ -348,7 +348,7 @@ fn other_process_gaps(i: &Inputs<'_>) -> Vec<String> {
             "Another process's memory and control (R-033): a session's request for {}. A trace attach and a thread made in another process's \
              task are only told, since Endpoint Security reports them after they are made, and a thread made in a process outside the \
              session is not counted as a refusal though its control port was already obtained. A signal that ends or pauses a program \
-             outside the session is told, not refused, once in a session for each program. Whether an attach gives a session anything \
+             shown to be outside the session is told, not refused, once in a session for each program. Whether an attach gives a session anything \
              without a task port is not verified, nor which tools of Apple's a session may use against a process outside it.",
             other_process_how(o)
         ),
@@ -1921,7 +1921,7 @@ mod tests {
         assert!(by_default.read.starts_with("Enforced in part (R-033): a session's request for the task control port of a process outside it, or to suspend it, is refused; the task read port is let through and told, not refused. Let through unjudged since guardd started: 0 answered late that lineage could not judge, 0 from a process lineage had no record of, 0 from a process in no session since Endpoint Security lost a message (mostly the developer's own tools). Judged and let through, but answered late where the worker would have recorded it (told, or refused in observe mode): 0. Told since guardd started: 0 control port or suspend requests and 0 read port requests, counted apart and never towards the probing tripwire."), "{}", by_default.read);
         let gap = gap.expect("a gap while it is on");
         assert!(gap.contains("is refused; the task read port is let through and told, not refused"), "{gap}");
-        assert!(gap.contains("A signal that ends or pauses a program outside the session is told, not refused, once in a session for each program."), "{gap}");
+        assert!(gap.contains("A signal that ends or pauses a program shown to be outside the session is told, not refused, once in a session for each program."), "{gap}");
         assert!(gap.contains("A trace attach and a thread made in another process's task are only told") && gap.contains("not verified"), "{gap}");
         assert_eq!(all, 4, "the gap, how a tool asking about every process is treated, who is outside, the heap of a debuggable process");
         let gaps_of = |setting: &str, read_port: &str| view(&inputs(Some(&set(&st, setting, read_port)), &b.0, &fake_sig)).gaps;

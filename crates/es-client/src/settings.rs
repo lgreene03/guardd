@@ -13,7 +13,7 @@
 //!
 //! The removal of a downloaded file's mark is told, by the event Endpoint
 //! Security gives once it is done, once for each session and folder
-//! ([`ToldOnce`]).
+//! ([`unmarked`]).
 
 use std::sync::{Mutex, PoisonError};
 
@@ -22,41 +22,13 @@ use policy::outside::Run;
 pub use policy::settings::Tool;
 
 use crate::record::Args;
+use crate::told_once::ToldOnce;
 
 /// Whether the arguments of an exec of `tool`, or of `run`, are read to the
 /// wide bound (`record::read_args_wide`): the settings programs' options and
 /// osascript's script text are judged whole, so no padding hides one.
 pub fn wide(tool: Option<Tool>, run: Option<Run>) -> bool {
     tool.is_some() || run == Some(Run::Ask(policy::outside::Asker::Osascript))
-}
-
-/// What each session was told of by one rule: each thing once, and so many in
-/// all.
-#[derive(Default)]
-pub struct ToldOnce {
-    once: policy::persist::Told,
-    count: policy::disguise::Told,
-}
-
-impl ToldOnce {
-    /// Whether `session` is told of `thing` now. `things` names them all, for
-    /// the line that says a session has reached its most.
-    pub fn first(&mut self, session: &str, thing: &str, rule: &str, things: &str) -> bool {
-        if self.once.seen(session, thing) {
-            return false;
-        }
-        if !self.count.room(session) {
-            self.count.over += 1;
-            return false;
-        }
-        if self.count.spend(session) {
-            model::stderr_line!(
-                "guardd: session {session} was told of {} {things} ({rule}), the most for one session; it is told of no more of them",
-                policy::disguise::MAX_TOLD
-            );
-        }
-        self.once.first(session, thing)
-    }
 }
 
 /// What the removal of the mark of the file at `path`, a `folder` or not, is

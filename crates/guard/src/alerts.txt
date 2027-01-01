@@ -394,16 +394,16 @@ R-033 attaching to another program | attached to another program | The other pro
     task, suspend, exec, trace (after, macOS) (after, Linux)
 R-033 dumping another program's memory | dumped another program's memory | The other program was not touched. | Unusual | - | -
     task, suspend, exec
-R-033 ending another program | ended another program | The other program was not touched. | Unsaid | - | If you did not ask for this, start that program again and stop the agent.
-    stop
 R-033 letting another program write its memory to disk | let another program write its memory to disk | The other program was not touched. | Unusual | - | -
     task, suspend, exec
-R-033 pausing another program | paused another program | The other program was not touched. | Unsaid | - | If you did not ask for this, start that program again and stop the agent.
-    stop
 R-033 reading another program's memory | read another program's memory | The other program was not touched. | Unsaid | - | -
     task, suspend, exec
 R-033 running code in another program | ran code in another program | The other program was not touched. | Unsaid | - | -
     thread (after, macOS) (after, Linux)
+R-033 signalling another program to end | signalled another program to end | The other program was not touched. | Unsaid | - | If you did not ask for this, stop the agent and check that program still works.
+    stop
+R-033 signalling another program to pause | signalled another program to pause | The other program was not touched. | Unsaid | - | If you did not ask for this, stop the agent and check that program still works.
+    stop
 R-033 suspending another program | suspended another program | The other program was not touched. | Unsaid | - | -
     task, suspend, exec
 R-033 taking control of another program | took control of another program | The other program was not touched. | Unsaid | - | -

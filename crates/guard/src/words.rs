@@ -1043,8 +1043,8 @@ fn reach_tried(b: &Block) -> String {
         Reached::Suspend => format!("suspend {what}"),
         Reached::Attach => format!("attach to {what}"),
         Reached::Thread => format!("run its own code inside {what}"),
-        Reached::End => format!("end {what}, which was started elsewhere"),
-        Reached::Pause => format!("pause {what}, which was started elsewhere"),
+        Reached::End => format!("send {what} a signal that ends a program"),
+        Reached::Pause => format!("send {what} a signal that pauses a program"),
         Reached::Dump => format!("make {what} dump its memory"),
         Reached::CoreLimit => format!("let {what} write more of its memory to disk if it crashes"),
     }
@@ -2947,8 +2947,8 @@ fn reach_act(b: &Block) -> Act {
         Reached::Suspend => ("suspending another program", "suspended another program"),
         Reached::Attach => ("attaching to another program", "attached to another program"),
         Reached::Thread => ("running code in another program", "ran code in another program"),
-        Reached::End => ("ending another program", "ended another program"),
-        Reached::Pause => ("pausing another program", "paused another program"),
+        Reached::End => ("signalling another program to end", "signalled another program to end"),
+        Reached::Pause => ("signalling another program to pause", "signalled another program to pause"),
         Reached::Dump => ("dumping another program's memory", "dumped another program's memory"),
         Reached::CoreLimit => ("letting another program write its memory to disk", "let another program write its memory to disk"),
     };
@@ -2960,7 +2960,7 @@ fn reach_act(b: &Block) -> Act {
     };
     let act = Act::new(doing, did, "The other program was not touched.").worry(worry);
     match reached(b) {
-        Reached::End | Reached::Pause => act.if_allowed("If you did not ask for this, start that program again and stop the agent."),
+        Reached::End | Reached::Pause => act.if_allowed("If you did not ask for this, stop the agent and check that program still works."),
         _ => act,
     }
 }
@@ -6357,30 +6357,31 @@ pub(crate) mod tests {
         }
     }
 
-    /// A program ended or paused from a session is told by its name, as one started
-    /// elsewhere, with what to do where no one asked for it; the log says why it
-    /// was let through, which is that agents are asked to do it.
+    /// A signal that ends or pauses a program is told as a signal sent to that
+    /// program, by its name, with what to do where no one asked for it. That it
+    /// ended, and where it was started, is not said, since neither is known. The
+    /// log says why it was let through, which is that agents are asked to do it.
     #[test]
     fn a_program_ended_from_a_session_is_told_in_plain_words() {
         let told = |kind| Block { kind, process: "/bin/kill".into(), file: "/opt/homebrew/bin/node".into(), ..reaching("stop", "signal TERM", Outcome::Told) };
         let agents = told(AgentKind::ClaudeCode);
         let (title, body) = notification(&agents, None);
-        assert_eq!(title, "Claude Code ended another program");
+        assert_eq!(title, "Claude Code signalled another program to end");
         assert_eq!(
             body,
-            "Guard allowed it. It used “kill” to end “node”, which was started elsewhere. If you did not ask for this, start that program again and stop the agent. guard log shows what it did."
+            "Guard allowed it. It used “kill” to send “node” a signal that ends a program. If you did not ask for this, stop the agent and check that program still works. guard log shows what it did."
         );
         let line = log_line(&agents, None);
-        assert!(line.ends_with("Allowed “kill” to end “node”, which was started elsewhere (another process, rule R-033). Started by Claude Code, session 800.2."), "{line}");
+        assert!(line.ends_with("Allowed “kill” to send “node” a signal that ends a program (another process, rule R-033). Started by Claude Code, session 800.2."), "{line}");
         let entry = log_entry(&agents, None, Platform::MacOs, false);
         assert!(entry.contains("agents are asked to end programs as ordinary work, so Guard tells you and does not stop it"), "{entry}");
         assert!(!reported_after(&agents, Platform::MacOs), "Guard chooses to tell this one");
         let (title, body) = notification(&told(AgentKind::InstallScript), None);
-        assert_eq!(title, "A package ended another program");
+        assert_eq!(title, "A package signalled another program to end");
         assert!(body.contains("Check the package before you use it."), "{body}");
         let (title, body) = notification(&Block { detail: Some("signal STOP".into()), ..agents }, None);
-        assert_eq!(title, "Claude Code paused another program");
-        assert!(body.contains("to pause “node”, which was started elsewhere."), "{body}");
+        assert_eq!(title, "Claude Code signalled another program to pause");
+        assert!(body.contains("to send “node” a signal that pauses a program."), "{body}");
     }
 
     /// A told record of a tool that asked about many processes at once says

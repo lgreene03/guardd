@@ -699,21 +699,32 @@ fi
 
 # The stops step, over stand-ins for what needs a Mac with Guard: its sleeps are
 # real, started and ended by its own pids, and its three questions are as
-# written. A mutant whose session ends nothing must fail its two rounds.
+# written. A session that ends nothing must fail its two rounds, and one whose own
+# program Guard has no record of, so refuses its control port, the third.
 mkdir -p "$T/stops"
+cat > "$T/stops/reach-probe" << 'EOF'
+#!/bin/sh
+case $1 in
+hold) echo "$$ 0x1" > "$2"; exec /bin/sleep 600 ;;
+task-port) echo "reach-probe: task-port pid=$2 result=${STOPS_PORT:-ok} kr=0" ;;
+esac
+EOF
+chmod 755 "$T/stops/reach-probe"
 cat > "$T/stops/guest.sh" << 'EOF'
 REACH_FUNCTIONS_ONLY=yes
 . "$STOPS_REACH"
 work=$STOPS_WORK
+bin=${STOPS_WORK%/*}
 res=$work/results
 : > "$res"
 mark() { echo 7; }
 q() { shift 2; echo "asked: $*"; }
 in_session() { [ -n "${STOPS_IDLE:-}" ] || /bin/sh "$@"; }
+in_root_session() { in_session "$@"; }
 stops_cases
 echo "status=$status"
 for f in "$work"/stop-*.pid; do
-	kill "$(cat "$f")" 2> /dev/null && echo "left: $f"
+	kill "$(cut -d ' ' -f 1 < "$f")" 2> /dev/null && echo "left: $f"
 done
 EOF
 stops_run() { # stops_run TAG [ENV=VALUE]
@@ -723,12 +734,15 @@ stops_run() { # stops_run TAG [ENV=VALUE]
 stops_run good
 want_asked="asked: stops: told once for the program, let through 1 event=notify_signal would=log sent=allow kind=claude_code actor=/kill target=/bin/sleep
 asked: stops: the developer's leaves no record 0 event=notify_signal
-asked: stops: a session's own is not told 0 event=notify_signal"
-if [ "$(grep '^asked: ' "$T/stops/good.txt")" = "$want_asked" ] && [ "$(grep -c '^pass: stops: .*: ended$' "$T/stops/good.txt")" = 3 ] && ! grep -q '^FAIL\|^left' "$T/stops/good.txt" && grep -q '^status=0$' "$T/stops/good.txt"; then
-	pass "stops: each round ends the sleeps it started, by pid, and asks for one record, none and none"
+asked: stops: the session is told of one program in all 1 event=notify_signal
+asked: stops: and it is the developer's, not its own 1 event=notify_signal target=/bin/sleep targetpid=$(cat "$T/stops/good/stop-4.pid")"
+if [ "$(grep '^asked: ' "$T/stops/good.txt")" = "$want_asked" ] && [ "$(grep -c '^pass: stops: .*: ended$' "$T/stops/good.txt")" = 3 ] && [ "$(grep -c "^pass: stops: a session's own is known as its own" "$T/stops/good.txt")" = 1 ] && ! grep -q '^FAIL\|^left' "$T/stops/good.txt" && grep -q '^status=0$' "$T/stops/good.txt"; then
+	pass "stops: each round ends what it started, by pid, and asks for one record, none and one, the developer's"
 else
 	fail "stops: $(tr '\n' '|' < "$T/stops/good.txt" | cut -c 1-500)"
 fi
+stops_run unknown STOPS_PORT=failed
+[ "$(grep -c '^FAIL: ' "$T/stops/unknown.txt")" = 1 ] && grep -q "^FAIL: stops: a session's own is known as its own" "$T/stops/unknown.txt" && grep -q '^status=1$' "$T/stops/unknown.txt" && pass "stops: a session's own program that Guard has no record of fails the case" || fail "stops, unknown program: $(tr '\n' '|' < "$T/stops/unknown.txt" | cut -c 1-500)"
 stops_run idle STOPS_IDLE=yes
 [ "$(grep -c '^FAIL: stops: .*still running' "$T/stops/idle.txt")" = 2 ] && grep -q '^status=1$' "$T/stops/idle.txt" && pass "stops: a session whose signal ends nothing fails its two rounds" || fail "stops, idle session: $(tr '\n' '|' < "$T/stops/idle.txt" | cut -c 1-500)"
 
@@ -953,15 +967,14 @@ floor=$(sed -n 's/^FLOOR=\([0-9]*\)$/\1/p' "$driver")
 # The one case that may be missing is the stop line's count of what was let through,
 # which guardd says only where a count is not 0 at its stop: it differs by run,
 # not by version.
-# Both Macs passed 179 with every step but stops, that case among them, and
-# stops has six.
-[ "${floor:-0}" -eq 184 ] && pass "the floor is the two runs' 179 less the case that depends on the run, and the six of the stops step" || fail "the floor is ${floor:-none}, not 184"
+# A whole run has 187, that case among them, eight of them the stops step's.
+[ "${floor:-0}" -eq 186 ] && pass "the floor is a whole run's 187 less the case that depends on the run" || fail "the floor is ${floor:-none}, not 186"
 # The release check says it too, in the line of its own that names the check.
 grep -q -F "at least $floor cases" "$here/release-check.sh" && pass "the release check's own words for the reach check name the floor" || fail "the release check names another floor than $floor for the reach check"
 grep -q '^# "stop: guardd says the let-through counts it had": guardd writes its count line' "$driver" && grep -q 'depends on the run and not on the$' "$driver" && ! grep -q 'differs by version' "$driver" && grep -q 'one run counted 143 requests' "$driver" && pass "the floor's comment names the case that differs, and that it differs by run, not by version" || fail "the floor's comment does not name the case that differs, or says it differs by version"
 # What the VM runs showed is said in the driver's header,
 # and the late step is not said to be unshown in a VM at all.
-if grep -q 'passed on macOS 26 and 27 with the two counts' "$driver" && grep -q 'macOS 26 and 27 both passed 179 with every step' "$driver" && ! grep -q 'counts apart have not run in a macOS VM' "$driver" && ! grep -q 'tells, so that$' "$driver" && ! grep -q 'none was let through for lack of a record (not yet shown in a macOS VM' "$driver"; then
+if grep -q 'passed on macOS 26 and 27 with the two counts' "$driver" && grep -q 'A whole run has 187, the stop line' "$driver" && ! grep -q 'counts apart have not run in a macOS VM' "$driver" && ! grep -q 'tells, so that$' "$driver" && ! grep -q 'none was let through for lack of a record (not yet shown in a macOS VM' "$driver"; then
 	pass "the driver says which macOS versions it passed on"
 else
 	fail "the driver's header does not say which macOS versions it passed on, or still says what they did not"
