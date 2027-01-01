@@ -349,6 +349,11 @@ const OPEN_DENY: u32 = 0;
 /// thread prints them, so a slow terminal never holds up the worker.
 const LINE_QUEUE: usize = 4096;
 
+/// The most signals that wait for the main client's worker at once. A session
+/// sends them in a loop at little cost, and the queue they wait in carries
+/// every fork, exec and open too.
+const SIGNALS_WAITING: usize = 256;
+
 /// What the handlers, the workers and the watchdog share.
 struct Ctx {
     /// The programs sessions ran, where their connections are read.
@@ -429,6 +434,9 @@ struct Ctx {
     watchdog: Watchdog<Pending>,
     /// Each client's queue from its handler to its worker, by lane.
     intakes: [Intake<Job>; 2],
+    /// The main client's signals waiting, and those let go past
+    /// [`SIGNALS_WAITING`].
+    signals: worker::Share,
     /// Messages a handler answered or let go itself because its queue was
     /// full (`turn_away`): AUTH messages answered from the fail-closed path,
     /// of those refused, and NOTIFY messages not processed.
@@ -620,6 +628,8 @@ struct Job {
     seq: u64,
     /// How many times the main client had lost a message when it came.
     misses: u64,
+    /// A signal's place among those waiting ([`Ctx::signals`]).
+    place: Option<worker::Place>,
 }
 
 /// An AUTH message's ticket, and where the watchdog holds it; the key's
@@ -747,6 +757,13 @@ fn take(ctx: &Ctx, lane: usize, client: &Client<'_>, msg: Message) {
     if lane == MAIN && passed_over(&msg, &ctx.root_helpers) {
         return;
     }
+    // A signal let go changes nothing lineage keeps, so it is no loss.
+    let place = if lane == MAIN && msg.event_type() == es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL {
+        let Some(place) = ctx.signals.take() else { return };
+        Some(place)
+    } else {
+        None
+    };
     let seq = if lane == MAIN { ctx.order.take() } else { 0 };
     let edge = if lane == MAIN { edge_of(&msg) } else { None };
     let watch = (msg.action_type() == es_action_type_t::ES_ACTION_TYPE_AUTH).then(|| {
@@ -755,7 +772,7 @@ fn take(ctx: &Ctx, lane: usize, client: &Client<'_>, msg: Message) {
         let key = ctx.watchdog.arm(lane, Watch { ticket: Arc::clone(&ticket), due, item: Pending { msg: msg.clone(), client, lane, seq } });
         Armed { ticket, key }
     });
-    match ctx.intakes[lane].offer(Job { msg, client, entry, watch, seq, misses: ctx.copies.misses() }) {
+    match ctx.intakes[lane].offer(Job { msg, client, entry, watch, seq, misses: ctx.copies.misses(), place }) {
         Ok(()) => {
             if let Some(edge) = edge {
                 ctx.edges.publish(seq, ctx.order.floor(), edge);
@@ -765,13 +782,13 @@ fn take(ctx: &Ctx, lane: usize, client: &Client<'_>, msg: Message) {
     }
 }
 
-/// Whether `msg` is a connection to a service, a driver opened or an extended
-/// attribute removed that no rule tells: every one on the Mac comes, so these
-/// are never queued.
+/// Whether `msg` is a connection to a service, a driver opened, an extended
+/// attribute removed or a signal that no rule tells: every one on the Mac
+/// comes, so these are never queued.
 fn passed_over(msg: &Message, helpers: &crate::root_helpers::Installed) -> bool {
     if !matches!(
         msg.event_type(),
-        es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT | es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN | es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR
+        es_event_type_t::ES_EVENT_TYPE_NOTIFY_XPC_CONNECT | es_event_type_t::ES_EVENT_TYPE_NOTIFY_IOKIT_OPEN | es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR | es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL
     ) {
         return false;
     }
@@ -779,6 +796,8 @@ fn passed_over(msg: &Message, helpers: &crate::root_helpers::Installed) -> bool 
         Some(Event::NotifyXpcConnect(c)) => policy::outside::service(c.service_name().as_encoded_bytes(), |n| helpers.holds(n)).is_none(),
         Some(Event::NotifyIoKitOpen(o)) => policy::input::device(o.user_client_class().as_encoded_bytes()).is_none(),
         Some(Event::NotifyDeleteExtAttr(d)) => d.extattr() != policy::settings::DOWNLOAD_MARK,
+        // One inside the sender's process group is a job ending itself.
+        Some(Event::NotifySignal(s)) => !policy::reach::stops(s.sig()) || msg.process().group_id() == s.target().group_id(),
         _ => true,
     }
 }
@@ -977,7 +996,7 @@ struct Layers {
     saved: Mutex<crate::saved::State>,
     /// Where sessions were told to have removed a downloaded file's mark
     /// (R-037).
-    unmarked: Mutex<crate::settings::Unmarked>,
+    unmarked: Mutex<crate::told_once::ToldOnce>,
 }
 
 impl Layers {
@@ -1571,6 +1590,7 @@ pub fn run(config: Config) -> ExitCode {
         unrecorded: Mutex::new(HashMap::new()),
         watchdog: Watchdog::new(2),
         intakes: [main_intake, self_intake],
+        signals: worker::Share::new(SIGNALS_WAITING),
         turned_auth: AtomicU64::new(0),
         turned_refused: AtomicU64::new(0),
         turned_notify: AtomicU64::new(0),
@@ -1818,7 +1838,7 @@ fn work(ctx: &Ctx, lane: usize, job: Job) {
 
 fn work_message(ctx: &Ctx, lane: usize, job: Job) {
     let taken = Instant::now();
-    let Job { msg, client, entry, watch, seq, misses } = job;
+    let Job { msg, client, entry, watch, seq, misses, place: _place } = job;
     let auth = watch.is_some();
     let turn = Turn::begin(ctx, lane, watch, taken);
     if lane == SELF_PROTECTION {
@@ -2277,11 +2297,16 @@ fn shutdown(ctx: Ctx, printer: JoinHandle<()>, served: bool) -> ExitCode {
         turned_notify,
         helper: fs_helper,
         reach,
+        signals,
         ..
     } = ctx;
     model::stderr_line!("guardd: timing: {}.", timing.summary());
     if let Some(line) = reach.summary() {
         model::stderr_line!("{line}");
+    }
+    let signals_over = signals.over.into_inner();
+    if signals_over > 0 {
+        model::stderr_line!("guardd: {signals_over} signal(s) were let go unread, {SIGNALS_WAITING} others waiting; a program a session stopped by one was not told.");
     }
     let (timed_out, turned_away) = (fs_helper.timed_out.into_inner(), fs_helper.turned_away.into_inner());
     if timed_out + turned_away > 0 {
@@ -2525,7 +2550,8 @@ fn handle(ctx: &Ctx, client: RawClient, msg: &Message, entry: Instant) {
             | Event::AuthGetTaskRead(_)
             | Event::AuthProcSuspendResume(_)
             | Event::NotifyTrace(_)
-            | Event::NotifyRemoteThreadCreate(_),
+            | Event::NotifyRemoteThreadCreate(_)
+            | Event::NotifySignal(_),
         ) => reach::handle(ctx, client, msg, entry),
         Some(Event::NotifyOpensshLogin(l)) => {
             let seen = (l.success(), Some(l.result_type().0), l.source_address_type().0, l.source_address(), l.username(), l.uid());

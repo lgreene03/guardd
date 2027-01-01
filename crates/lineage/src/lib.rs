@@ -2131,7 +2131,10 @@ impl Tracker {
         }
     }
 
-    fn is_unplaced(&self, k: ProcessKey) -> bool {
+    /// Whether the image `k` is recorded in no session only because nothing it
+    /// came from is known: what forked it, or the image it replaced and its
+    /// parent, was never recorded.
+    pub fn is_unplaced(&self, k: ProcessKey) -> bool {
         let noted = self.unplaced.contains(&k) || self.pending.get(&k.pid).is_some_and(|p| p.image == k && p.unplaced);
         noted && matches!(self.lookup(k), Some(None))
     }

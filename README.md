@@ -42,7 +42,7 @@ Measured against the MITRE ATT&CK techniques that apply to each system, **most o
 
 | Techniques | Refused | Told | Partial | Nothing |
 |---|---|---|---|---|
-| macOS, of 357 | 37 | 24 | 239 | 57 |
+| macOS, of 357 | 37 | 25 | 238 | 57 |
 | Linux, of 356 | 22 | 34 | 261 | 39 |
 
 Refused and told mean that the usual ways to do it are, and each row names what is left. Partial means that only some of them are. The counts take in a technique with anything built against it, however little, and with settings that are off by default. They are not a share of attacks stopped. [Where each system stands](docs/where-each-os-stands.md) says what the counts hold, what is built in each area, and what has run in a virtual machine or on the host alone.

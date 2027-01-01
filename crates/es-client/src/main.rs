@@ -57,6 +57,7 @@ mod settings;
 mod shadow;
 #[cfg(test)]
 mod stderr_gone;
+mod told_once;
 #[cfg(target_os = "macos")]
 mod tripwire;
 mod watchdog;

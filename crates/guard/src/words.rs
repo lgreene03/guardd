@@ -399,6 +399,7 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
     }
     let agents = b.kind.class() == model::OriginClass::Agent;
     Some(match layer(b) {
+        Some(Layer::Reach) if b.event == "stop" => reach_why(b),
         Some(l @ (Layer::OtherApp | Layer::SignIn | Layer::Evade | Layer::Program | Layer::Device)) => layer_why(b, l),
         Some(Layer::Planting) if agents && (on_path(b) || installed(b)) => "agents install programs and packages as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Planting) if agents && application(b) => "agents install and update applications as ordinary work, so Guard tells you and does not stop it",
@@ -984,6 +985,8 @@ enum Reached {
     Suspend,
     Attach,
     Thread,
+    End,
+    Pause,
     Dump,
     CoreLimit,
 }
@@ -992,6 +995,8 @@ fn reached(b: &Block) -> Reached {
     use policy::reach::Route;
     match (b.event.as_str(), asked_about(b).map(|(route, _)| route)) {
         ("thread", _) => Reached::Thread,
+        ("stop", _) if b.detail.as_deref() == Some("signal STOP") => Reached::Pause,
+        ("stop", _) => Reached::End,
         ("trace", _) | (_, Some(Route::Attach)) => Reached::Attach,
         (_, Some(Route::ReadPort)) => Reached::Read,
         (_, Some(Route::Suspend)) => Reached::Suspend,
@@ -1041,6 +1046,8 @@ fn reach_tried(b: &Block) -> String {
         Reached::Suspend => format!("suspend {what}"),
         Reached::Attach => format!("attach to {what}"),
         Reached::Thread => format!("run its own code inside {what}"),
+        Reached::End => format!("send {what} a signal that ends a program"),
+        Reached::Pause => format!("send {what} a signal that pauses a program"),
         Reached::Dump => format!("make {what} dump its memory"),
         Reached::CoreLimit => format!("let {what} write more of its memory to disk if it crashes"),
     }
@@ -1078,6 +1085,7 @@ fn connect_why(b: &Block) -> &'static str {
 fn reach_why(b: &Block) -> &'static str {
     match b.event.as_str() {
         "trace" | "thread" => "Guard cannot refuse this one, since the system only reports it after it is made, so it let this one through",
+        "stop" => "agents are asked to end programs as ordinary work, so Guard tells you and does not stop it",
         _ => {
             "a session may not take the memory or control of a process outside itself, which can hold what the developer has open and would let \
              the session run code in a program Guard does not judge"
@@ -2962,16 +2970,22 @@ fn reach_act(b: &Block) -> Act {
         Reached::Suspend => ("suspending another program", "suspended another program"),
         Reached::Attach => ("attaching to another program", "attached to another program"),
         Reached::Thread => ("running code in another program", "ran code in another program"),
+        Reached::End => ("signalling another program to end", "signalled another program to end"),
+        Reached::Pause => ("signalling another program to pause", "signalled another program to pause"),
         Reached::Dump => ("dumping another program's memory", "dumped another program's memory"),
         Reached::CoreLimit => ("letting another program write its memory to disk", "let another program write its memory to disk"),
     };
     let many = asked_about(b).is_some_and(|(_, n)| n > 1);
     let worry = match reached(b) {
         Reached::Control | Reached::Read if many => Worry::Same("A tool that lists processes does this too."),
-        Reached::Control | Reached::Read | Reached::Attach | Reached::Thread | Reached::Suspend => Worry::Unsaid,
+        Reached::Control | Reached::Read | Reached::Attach | Reached::Thread | Reached::Suspend | Reached::End | Reached::Pause => Worry::Unsaid,
         Reached::Dump | Reached::CoreLimit => Worry::Unusual,
     };
-    Act::new(doing, did, "The other program was not touched.").worry(worry)
+    let act = Act::new(doing, did, "The other program was not touched.").worry(worry);
+    match reached(b) {
+        Reached::End | Reached::Pause => act.if_allowed("If you did not ask for this, stop the agent and check that program still works."),
+        _ => act,
+    }
 }
 
 /// What a session on Linux asked of a service outside itself.
@@ -3641,7 +3655,7 @@ pub fn identity_keys_line(k: &control::protocol::IdentityKeysStatus) -> String {
 pub fn messages_lost_line(since_unix: u64) -> Option<String> {
     (since_unix != 0).then(|| {
         format!(
-            "Messages lost: since {} guardd's Endpoint Security client has lost a message, of any kind and from any cause, heavy load included. Until guardd starts again, the network filter, where it runs, drops the flows of a process Guard has no record of unless its parent is in a session, and an answer given late does not clear it. On the control socket such a process is placed outside every session only if its parent is recorded outside every session, is not launchd, is not one started below a process left running before guardd restarted, and started before the first loss; otherwise it is shown what a session is shown for as long as it runs, and running the command again, which starts a new process, places it. Restarting guardd clears this.",
+            "Messages lost: since {} guardd's Endpoint Security client has lost a message, of any kind and from any cause, heavy load included. Until guardd starts again, the network filter, where it runs, drops the flows of a process Guard has no record of unless its parent is in a session, and an answer given late does not clear it. A session's signal that stops a program in no session is not told. On the control socket such a process is placed outside every session only if its parent is recorded outside every session, is not launchd, is not one started below a process left running before guardd restarted, and started before the first loss; otherwise it is shown what a session is shown for as long as it runs, and running the command again, which starts a new process, places it. Restarting guardd clears this.",
             crate::time::stamp(since_unix)
         )
     })
@@ -4600,7 +4614,7 @@ pub(crate) mod tests {
         let line = messages_lost_line(1_794_259_925).expect("said once one is lost");
         assert!(line.contains(&format!("since {} ", crate::time::stamp(1_794_259_925))), "{line}");
         assert!(line.contains("heavy load included") && line.contains("Restarting guardd clears this."), "{line}");
-        assert!(line.contains("drops the flows") && line.contains("an answer given late"), "{line}");
+        assert!(line.contains("drops the flows") && line.contains("an answer given late") && line.contains("in no session is not told"), "{line}");
         assert!(
             line.contains("On the control socket") && line.contains("started before the first loss") && line.contains("left running before guardd restarted") && line.contains("running the command again"),
             "{line}"
@@ -6365,6 +6379,33 @@ pub(crate) mod tests {
             bare.detail = None;
             assert!(notification(&bare, None).1.contains(&format!("It used “sample” to {tried}.")), "{event}");
         }
+    }
+
+    /// A signal that ends or pauses a program is told as a signal sent to that
+    /// program, by its name, with what to do where no one asked for it. That it
+    /// ended, and where it was started, is not said, since neither is known. The
+    /// log says why it was let through, which is that agents are asked to do it.
+    #[test]
+    fn a_program_ended_from_a_session_is_told_in_plain_words() {
+        let told = |kind| Block { kind, process: "/bin/kill".into(), file: "/opt/homebrew/bin/node".into(), ..reaching("stop", "signal TERM", Outcome::Told) };
+        let agents = told(AgentKind::ClaudeCode);
+        let (title, body) = notification(&agents, None);
+        assert_eq!(title, "Claude Code signalled another program to end");
+        assert_eq!(
+            body,
+            "Guard allowed it. It used “kill” to send “node” a signal that ends a program. If you did not ask for this, stop the agent and check that program still works. guard log shows what it did."
+        );
+        let line = log_line(&agents, None);
+        assert!(line.ends_with("Allowed “kill” to send “node” a signal that ends a program (another process, rule R-033). Started by Claude Code, session 800.2."), "{line}");
+        let entry = log_entry(&agents, None, Platform::MacOs, false);
+        assert!(entry.contains("agents are asked to end programs as ordinary work, so Guard tells you and does not stop it"), "{entry}");
+        assert!(!reported_after(&agents, Platform::MacOs), "Guard chooses to tell this one");
+        let (title, body) = notification(&told(AgentKind::InstallScript), None);
+        assert_eq!(title, "A package signalled another program to end");
+        assert!(body.contains("Check the package before you use it."), "{body}");
+        let (title, body) = notification(&Block { detail: Some("signal STOP".into()), ..agents }, None);
+        assert_eq!(title, "Claude Code signalled another program to pause");
+        assert!(body.contains("to send “node” a signal that pauses a program."), "{body}");
     }
 
     /// A told record of a tool that asked about many processes at once says

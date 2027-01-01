@@ -178,6 +178,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &[net::SENT]), net::POTS.map(|pot| net::Amount { pot, bytes: 12_600_000 }.args().join(" "))));
     out.push(with(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["task", "suspend", "exec"]), reach::ROUTES.iter().map(|r| r.name().to_owned())));
     out.push(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["trace", "thread"]));
+    out.push(with(set(reach::PROTECTED, &["/opt/homebrew/bin/node"], &["stop"]), ["signal TERM".to_owned(), "signal STOP".to_owned()]));
     out.push(set(input::WATCHED, &["/usr/sbin/screencapture"], &["screencapture", "pbpaste", "screen service", "clipboard service", "input device"]));
     out.push(set(volume::VOLUME, &["/Volumes/Backup/x"], &["open", "write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]));
     out.push(set(volume::SYNCED, &["/Users/e2/Library/Mobile Documents/x"], &["write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]));
