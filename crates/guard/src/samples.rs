@@ -156,6 +156,7 @@ pub fn sets() -> Vec<Set> {
         (packaged::Kind::LoginScreen, "/etc/login.defs"),
         (packaged::Kind::Service, "/etc/default/ssh"),
         (packaged::Kind::BrowserProfile, "/home/dev/.config/google-chrome/Default/Preferences"),
+        (packaged::Kind::Mail, "/home/dev/Mail/inbox"),
     ] {
         out.push(set(kind.protected(), &[file], &["open", "create", "delete", "rename"]));
     }

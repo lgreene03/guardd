@@ -692,7 +692,7 @@ pub fn history_write(
 /// matched, and one that cannot be told is taken as a write; `browser`, whether
 /// the writer is the browser itself, only for a browser profile's settings; and
 /// `project`, the session's, whose own files are none of these, only for an
-/// application.
+/// application or mail.
 pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, access: impl FnOnce() -> Access, browser: impl FnOnce() -> bool, project: Option<&str>) -> Option<(Decision, String)> {
     let path = path?;
     let text = String::from_utf8_lossy(path.strip_suffix(b" (deleted)").unwrap_or(path));
@@ -704,11 +704,12 @@ pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Op
 }
 
 /// Whether a change of `path` is the writer's own to make: a browser's of its
-/// profile, or a session's of an application that is its project.
+/// profile, or a session's of an application or a `mail` folder that is its
+/// project.
 fn its_own(kind: policy::packaged::Kind, path: &str, browser: impl FnOnce() -> bool, project: Option<&str>) -> bool {
     match kind {
         policy::packaged::Kind::BrowserProfile => browser(),
-        policy::packaged::Kind::Application => project.and_then(|p| path.strip_prefix(p.trim_end_matches('/'))).is_some_and(|rest| rest.starts_with('/')),
+        policy::packaged::Kind::Application | policy::packaged::Kind::Mail => project.and_then(|p| path.strip_prefix(p.trim_end_matches('/'))).is_some_and(|rest| rest.starts_with('/')),
         _ => false,
     }
 }
@@ -4852,9 +4853,10 @@ mod home_tests {
         assert!(tell(FAN_DELETE, "/timeshift/snapshots/1/info.json"));
     }
 
-    /// An application in `/opt` is told of, but for one a session works in.
+    /// An application in `/opt` and the mail in `~/mail` are told of, but for a
+    /// folder there that a session works in.
     #[test]
-    fn a_sessions_own_project_in_opt_is_not_an_application() {
+    fn a_sessions_own_project_is_no_application_and_no_mail() {
         use crate::notes::FAN_MOVED_TO;
         use crate::procs::Writer;
         use policy::persist::Projects;
@@ -4863,8 +4865,10 @@ mod home_tests {
         projects.note_on(Platform::Linux, &session().session, "/opt/app", std::time::SystemTime::now());
         let mut note = |path| packaged_note(told, FAN_MOVED_TO, path, || Writer::Session(session()), || false, &projects).is_some();
         assert!(!note("/opt/app/src/main.rs") && note("/opt/app2/bin/x"));
+        assert!(note("/home/dev/mail/src/main.rs"), "a folder of mail, in another's session");
         let write = |path, project| packaged_write(&mut policy::persist::Told::default(), &session(), name(path), || Access::Write, || false, project).is_some();
         assert!(!write("/opt/app/src/main.rs", Some("/opt/app")) && write("/opt/app/src/main.rs", Some("/opt/ap")) && write("/opt/app/src/main.rs", None));
+        assert!(!write("/home/dev/mail/src/main.rs", Some("/home/dev/mail")) && write("/home/dev/mail/inbox", Some("/home/dev/app")));
     }
 
     const HISTORY_NAMES: [&str; 15] = [

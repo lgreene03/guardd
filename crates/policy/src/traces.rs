@@ -137,15 +137,13 @@ const SHELL_HISTORY_FILES: [&[u8]; 4] = [b".bash_history", b".zsh_history", b".s
 const TOOL_HISTORY_FILES: [&[u8]; 7] = [b".python_history", b".node_repl_history", b".psql_history", b".mysql_history", b".irb_history", b".rediscli_history", b".sqlite_history"];
 
 /// The folders that hold mail in a home, each for the clients that keep it
-/// there: Maildir's two usual names; `Mail` and `mail`, mutt's, Claws Mail's,
-/// Sylpheed's, Alpine's and Balsa's; KMail's local folders and what Akonadi
+/// there: Maildir's two usual names; KMail's local folders and what Akonadi
 /// keeps of every account; the mail Claws Mail and Sylpheed copy from a
-/// server; and older Evolution's.
-const MAIL_FOLDERS: [&[&[u8]]; 10] = [
+/// server; and older Evolution's. `~/Mail` and `~/mail` are told of by R-013
+/// and not refused ([`crate::packaged`]), since a project can have the name.
+const MAIL_FOLDERS: [&[&[u8]]; 8] = [
     &[b"Maildir"],
     &[b".maildir"],
-    &[b"Mail"],
-    &[b"mail"],
     &[b".local", b"share", b"local-mail"],
     &[b".local", b"share", b".local-mail.directory"],
     &[b".local", b"share", b"akonadi", b"file_db_data"],
@@ -225,7 +223,7 @@ fn home_place(rel: &[&[u8]], last: &[u8]) -> Option<Kind> {
         [b".mongodb", b"mongosh", b"mongosh_repl_history"] | [b".cassandra", b"cql_history"] => Some(Kind::ToolHistory),
         [b".ssh", b"known_hosts" | b"known_hosts.old"] => Some(Kind::KnownHosts),
         [b"mbox" | b".mbox"] | [b"Maildir", ..] => Some(Kind::MailSpool),
-        [b".procmailrc" | b".forward" | b".qmail" | b".mailfilter" | b".dovecot.sieve"] | [b".sieve" | b"sieve", ..] => Some(Kind::MailRule),
+        [b".procmailrc" | b".forward" | b".qmail" | b".mailfilter" | b".dovecot.sieve"] | [b".sieve", ..] => Some(Kind::MailRule),
         [name] if name.strip_prefix(b".qmail-").is_some_and(|rest| !rest.is_empty()) => Some(Kind::MailRule),
         _ => mail_client(rel, last),
     }
@@ -457,8 +455,6 @@ mod tests {
         ("/home/dev/.thunderbird/abc.default/ImapMail/imap.example.com/INBOX", Kind::MailSpool),
         ("/home/dev/.mbox", Kind::MailSpool),
         ("/home/dev/.maildir/cur/1", Kind::MailSpool),
-        ("/home/dev/Mail/inbox/12", Kind::MailSpool),
-        ("/home/dev/mail/sent-mail", Kind::MailSpool),
         ("/home/dev/.local/share/local-mail/inbox/cur/1.host", Kind::MailSpool),
         ("/home/dev/.local/share/.local-mail.directory/lists/cur/1.host", Kind::MailSpool),
         ("/home/dev/.local/share/akonadi_maildir_resource_0/inbox/cur/1", Kind::MailSpool),
@@ -480,7 +476,6 @@ mod tests {
         ("/home/dev/.sylpheed-2.0/filter.xml", Kind::MailRule),
         ("/home/dev/.config/akonadi_mailfilter_agentrc", Kind::MailRule),
         ("/home/dev/.config/evolution/mail/vfolders.xml", Kind::MailRule),
-        ("/home/dev/sieve/filters.sieve", Kind::MailRule),
         ("/home/dev/.var/app/org.mozilla.Thunderbird/.thunderbird/abc.default/ImapMail/imap.example.com/msgFilterRules.dat", Kind::MailRule),
         ("/home/dev/.procmailrc", Kind::MailRule),
         ("/home/dev/.forward", Kind::MailRule),
@@ -619,7 +614,8 @@ mod tests {
             "/var/spool/cron/dev",
             "/home/dev/mbox2",
             "/home/dev/Maildirs/new/x",
-            "/home/dev/MAIL/x",
+            "/home/dev/Mail/x",
+            "/home/dev/sieve/src/main.c",
             "/home/dev/app/Mail/x",
             "/home/dev/app/mail/templates/welcome.html",
             "/home/dev/mailer/index.js",

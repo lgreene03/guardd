@@ -160,6 +160,10 @@ R-013 changing a login screen's settings | changed a login screen's settings | N
     delete
 R-013 changing a login screen's settings | changed a login screen's settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     open, create, rename
+R-013 changing a mail folder | changed a mail folder | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a mail folder | changed a mail folder | Nothing was changed. | Unsaid | - | If you did not expect it, look at that file.
+    open, create, rename
 R-013 changing a mail reader's handlers for file types | changed a mail reader's handlers for file types | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a package manager's hooks or settings | changed a package manager's hooks or settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.

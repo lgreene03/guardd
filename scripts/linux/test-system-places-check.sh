@@ -236,8 +236,8 @@ if [ "$(count "$screen" 'for made in "\$SCREEN" "\$WATCH" "\$FILTER"')" = 1 ] &&
 else
 	fail "the login screen section's cases"
 fi
-if [ "$(count "$profile" 'rule=R-013 would=log kind=claude_code')" = 1 ] && [ "$(count "$profile" 'told_times "\$from"')" = 1 ] && [ "$(count "$profile" 'no_record ')" = 1 ] && [ "$(count "$profile" 'for folder in \$TESTS')" = 1 ] && [ "$(count "$profile" 'rule=R-044 would=deny kind=claude_code')" = 1 ]; then
-	pass "the browser section tells of a profile changed once, not of a test's own, and refuses a write into a mail folder"
+if [ "$(count "$profile" 'rule=R-013 would=log kind=claude_code')" = 2 ] && [ "$(count "$profile" 'told_times "\$from"')" = 1 ] && [ "$(count "$profile" 'no_record ')" = 2 ] && [ "$(count "$profile" 'for folder in \$TESTS')" = 1 ] && [ "$(count "$profile" 'rule=R-044 would=deny kind=claude_code')" = 1 ]; then
+	pass "the browser section tells of a profile changed once, not of a test's own, refuses a write into KMail's folder, and tells of ~/Mail but for a session's own"
 else
 	fail "the browser section's cases"
 fi

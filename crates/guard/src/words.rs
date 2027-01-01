@@ -417,6 +417,7 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
         Some(Layer::Planting) if agents && application(b) => "agents install and update applications as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Planting) if application(b) && matches!(b.kind, AgentKind::Exposed | AgentKind::Content) => "an application may update itself through a program it starts, so Guard tells you and does not stop it",
         Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::BrowserProfile) => "this file holds a browser's ordinary settings as well, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::Mail) => "a project can be kept in a folder of this name as well, so Guard tells you and does not stop it",
         Some(Layer::Planting) if packaged(b, platform).is_some() => "installing a package can change this file as well, so Guard tells you and does not stop it",
         Some(Layer::Planting) if in_its_project(b) => "an agent may change these inside its own project, so Guard tells you and does not stop it",
         None if b.rule == policy::reads::RULE => "an agent may be asked what was run before, so Guard tells you the first time in a session and does not stop it",
@@ -2813,6 +2814,7 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             let what = planting_noun(b);
             Act::new(format!("changing {what}"), format!("changed {what}"), "Nothing was changed.").worry(planting_worry(&b.what)).if_allowed(match b.event.as_str() {
                 "delete" => "If you did not expect it, check what is missing.",
+                _ if policy::packaged::of_what(&b.what) == Some(policy::packaged::Kind::Mail) => "If you did not expect it, look at that file.",
                 _ => "Such a file can change what runs or what this computer trusts, so look at the change.",
             })
         }
@@ -6690,6 +6692,9 @@ pub(crate) mod tests {
         let (title, line) = entry("rename", "/home/dev/.config/google-chrome/Default/Preferences", policy::packaged::Kind::BrowserProfile);
         assert_eq!(title, "Claude Code changed a browser profile's settings");
         assert!(line.ends_with("Why: this file holds a browser's ordinary settings as well, so Guard tells you and does not stop it."), "{line}");
+        let (title, line) = entry("open", "/home/dev/Mail/inbox", policy::packaged::Kind::Mail);
+        assert_eq!(title, "Claude Code changed a mail folder");
+        assert!(line.ends_with("Why: a project can be kept in a folder of this name as well, so Guard tells you and does not stop it."), "{line}");
         for (file, kind, title) in [
             ("/etc/audit/rules.d/audit.rules", policy::packaged::Kind::Watcher, "Claude Code removed a security tool's or firewall's settings"),
             ("/var/backups/x", policy::packaged::Kind::Backup, "Claude Code removed a backup or snapshot"),

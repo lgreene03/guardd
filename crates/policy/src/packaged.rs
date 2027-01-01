@@ -6,7 +6,8 @@
 //! and its programs, libraries, applications and their settings. One is a
 //! browser profile's own settings, which the browser saves itself. And a
 //! removal of a security tool's settings or of a backup is told
-//! ([`removed_on`]). Each is told once for each session and kind, so an install
+//! ([`removed_on`]), and so is a change of the mail in `~/Mail`, which can be
+//! a project's name. Each is told once for each session and kind, so an install
 //! is a line for each kind and no more.
 
 use model::{AgentTag, Verdict};
@@ -47,6 +48,9 @@ pub enum Kind {
     /// A browser profile's own settings, which can name an extension kept
     /// anywhere.
     BrowserProfile,
+    /// The mail in `~/Mail` or `~/mail`, where mutt, Claws Mail, Sylpheed,
+    /// Alpine and Balsa keep it.
+    Mail,
     /// The settings of a security tool or firewall, removed.
     Watcher,
     /// A backup or a snapshot, removed.
@@ -54,7 +58,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 15] = [
+    pub const ALL: [Kind; 16] = [
         Kind::Accounts,
         Kind::LoginModule,
         Kind::Trusted,
@@ -68,6 +72,7 @@ impl Kind {
         Kind::LoginScreen,
         Kind::Service,
         Kind::BrowserProfile,
+        Kind::Mail,
         Kind::Watcher,
         Kind::Backup,
     ];
@@ -89,6 +94,7 @@ impl Kind {
                 Kind::LoginScreen => "login screen's settings",
                 Kind::Service => "installed service's settings",
                 Kind::BrowserProfile => "browser profile's settings",
+                Kind::Mail => "mail folder",
                 Kind::Watcher => "security tool's or firewall's settings",
                 Kind::Backup => "backup or snapshot",
             },
@@ -111,6 +117,7 @@ impl Kind {
             Kind::LoginScreen => "what the login screen shows changed from a session",
             Kind::Service => "the settings an installed service starts with changed from a session",
             Kind::BrowserProfile => "a browser profile's settings changed from a session by a program that is not the browser",
+            Kind::Mail => "a folder mail programs keep mail in changed from a session",
             Kind::Watcher => "the settings of a security tool or firewall removed from a session",
             Kind::Backup => "a backup or snapshot removed from a session",
         }
@@ -123,9 +130,10 @@ const ROOTS: [&str; 14] = [
 ];
 
 /// The names of the files below in a home, and the folders applications are
-/// kept in there: Flatpak's, JetBrains Toolbox's and the one for AppImages.
+/// kept in there, Flatpak's, JetBrains Toolbox's and the one for AppImages, and
+/// mail.
 const HOME_NAMES: [&str; 5] = ["preferences", "secure preferences", "extensions.json", "addonstartup.json.lz4", "prefs.js"];
-const HOME_APPS: [&str; 3] = ["/.local/share/flatpak/", "/.local/share/JetBrains/Toolbox/apps/", "/Applications/"];
+const HOME_FOLDERS: [&str; 5] = ["/.local/share/flatpak/", "/.local/share/JetBrains/Toolbox/apps/", "/Applications/", "/Mail/", "/mail/"];
 
 /// The folders in `/usr/share` that desktop applications' own packages put
 /// their code in.
@@ -141,7 +149,7 @@ pub fn of_what(what: &str) -> Option<Kind> {
 fn may_be(path: &str) -> bool {
     if path.starts_with("/home/") || path.starts_with("/root/") {
         let name = path.rsplit('/').next().unwrap_or_default();
-        return HOME_APPS.iter().any(|a| path.contains(a)) || HOME_NAMES.iter().any(|n| name.eq_ignore_ascii_case(n));
+        return HOME_FOLDERS.iter().any(|a| path.contains(a)) || HOME_NAMES.iter().any(|n| name.eq_ignore_ascii_case(n));
     }
     ROOTS.iter().any(|r| path.starts_with(r))
 }
@@ -156,6 +164,7 @@ pub fn kind_on(platform: Platform, path: &str) -> Option<Kind> {
     let all: Vec<&str> = parts.iter().map(String::as_str).collect();
     let kind = match crate::below_home(platform, &all) {
         Some([".local", "share", "flatpak", "app" | "runtime" | "exports", _, ..] | [".local", "share", "jetbrains", "toolbox", "apps", _, ..] | ["applications", _]) => Kind::Application,
+        Some(["mail", _, ..]) => Kind::Mail,
         Some(rest) if crate::browsers::linux_profile_settings(rest) => Kind::BrowserProfile,
         Some(_) => return None,
         None => system_kind(&all)?,
@@ -378,6 +387,14 @@ mod tests {
             "/etc/hostname",
             "/etc/default",
         ] {
+            assert_eq!(kind_on(Platform::Linux, path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn mail_kept_in_a_folder_a_project_could_be_named_is_known() {
+        each_is(Kind::Mail, &["/home/dev/Mail/inbox/12", "/home/dev/mail/sent-mail", "/root/mail/x"]);
+        for path in ["/home/dev/mail", "/home/dev/app/mail/welcome.html", "/home/dev/mailer/index.js"] {
             assert_eq!(kind_on(Platform::Linux, path), None, "{path}");
         }
     }

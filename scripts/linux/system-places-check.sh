@@ -64,8 +64,9 @@
 #   - a browser's profile: the account's session's change of a made-up Chrome
 #     profile's Preferences, by a rename as well, let through and recorded
 #     once; the same in a profile of a test's own, in /tmp and below
-#     ~/.cache/ms-playwright, not recorded; and its write into a mail folder,
-#     ~/Mail, refused under R-044;
+#     ~/.cache/ms-playwright, not recorded; its write into KMail's folder
+#     refused under R-044; and its write into ~/Mail let through and recorded
+#     as would-log, but for a session started there;
 #   - ordinary development (scripts/everyday-acts.sh), as the account: what
 #     the developer, an agent and a build script do in folders they made is
 #     let through, and the attacks beside each are refused or undone;
@@ -563,11 +564,21 @@ for folder in $TESTS; do
 	if has "$folder/Preferences" '"a":2'; then ok "a session changes a test's own profile, in $folder"; else bad "a session's change of $folder: $(head -n 2 "$W/w2")"; fi
 	no_record "and it is not recorded" "$from" rule=R-013
 done
-install -d -m 0700 -o "$U" -g "$U" "/home/$U/Mail"
+for folder in "/home/$U/.local" "/home/$U/.local/share" "/home/$U/.local/share/local-mail" "/home/$U/Mail"; do
+	install -d -m 0700 -o "$U" -g "$U" "$folder"
+done
 from=$(lines)
-SA "echo decoy > ~/Mail/inbox" > "$W/w3"
-denied "a session is refused a write into ~/Mail" "$W/w3"
-yes_record "and it is recorded as would-deny under R-044" "$from" rule=R-044 would=deny kind=claude_code target="/home/$U/Mail/inbox"
+SA "echo decoy > ~/.local/share/local-mail/inbox" > "$W/w3"
+denied "a session is refused a write into KMail's folder" "$W/w3"
+yes_record "and it is recorded as would-deny under R-044" "$from" rule=R-044 would=deny kind=claude_code target="/home/$U/.local/share/local-mail/inbox"
+from=$(lines)
+SA "echo decoy > ~/Mail/inbox" > "$W/w4"
+allowed "a session's write into ~/Mail is let through" "$W/w4"
+yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="/home/$U/Mail/inbox"
+from=$(lines)
+(cd "/home/$U/Mail" && SA "echo decoy > ./main.c") > "$W/w5"
+if [ -s "/home/$U/Mail/main.c" ]; then ok "a session started in ~/Mail writes there"; else bad "a session's write in its own ~/Mail: $(head -n 2 "$W/w5")"; fi
+no_record "and it is not recorded" "$from" rule=R-013
 
 echo "== ordinary development"
 install -m 0755 "$(dirname "$0")/../everyday-acts.sh" "$W/everyday-acts.sh"
