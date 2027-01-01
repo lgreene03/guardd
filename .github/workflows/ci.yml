@@ -54,17 +54,17 @@ jobs:
         run: python3 -I scripts/third-party-notices.py --check
 
       - name: The app's tests
-        run: app/test.sh
+        run: sh app/test.sh
 
       - name: The network filter's tests
-        run: filter/test.sh
+        run: sh filter/test.sh
 
       # With the Node.js the runner's image has.
       - name: The action's and its harness's tests
-        run: action/test.sh
+        run: sh action/test.sh
 
       - name: The installer's tests
-        run: packaging/test-setup.sh
+        run: sh packaging/test-setup.sh
 
       - name: The payload build's tests
         run: sh packaging/test-make-payload.sh
