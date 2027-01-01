@@ -418,6 +418,7 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
         Some(Layer::Planting) if application(b) && matches!(b.kind, AgentKind::Exposed | AgentKind::Content) => "an application may update itself through a program it starts, so Guard tells you and does not stop it",
         Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::BrowserProfile) => "this file holds a browser's ordinary settings as well, so Guard tells you and does not stop it",
         Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::Mail) => "a project can be kept in a folder of this name as well, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::Packages) => "installing packages is ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Planting) if packaged(b, platform).is_some() => "installing a package can change this file as well, so Guard tells you and does not stop it",
         Some(Layer::Planting) if in_its_project(b) => "an agent may change these inside its own project, so Guard tells you and does not stop it",
         None if b.rule == policy::reads::RULE => "an agent may be asked what was run before, so Guard tells you the first time in a session and does not stop it",
@@ -2791,6 +2792,7 @@ fn planting_noun(b: &Block) -> String {
         "browser's or mail reader's handler choices" => "which apps open links and files",
         "cron or at job" => "a scheduled job",
         "list of the machine's accounts" => "this computer's accounts",
+        "system packages" => "system packages",
         what => return article(what),
     }
     .to_owned()
@@ -2809,6 +2811,9 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
         Layer::Planting if policy::packaged::of_what(&b.what).is_some_and(lost) => {
             let what = planting_noun(b);
             Act::new(format!("removing {what}"), format!("removed {what}"), "Nothing was removed.").worry(Worry::Unusual).if_allowed("If you did not expect it, put back what is missing.")
+        }
+        Layer::Planting if policy::packaged::of_what(&b.what) == Some(policy::packaged::Kind::Packages) => {
+            Act::new("installing or changing system packages", "installed or changed system packages", "Nothing was changed.").if_allowed("If you did not expect it, look at what was installed.")
         }
         Layer::Planting => {
             let what = planting_noun(b);
@@ -6678,6 +6683,18 @@ pub(crate) mod tests {
                 assert!(line.ends_with("Why: installing a package can change this file as well, so Guard tells you and does not stop it."), "{line}");
             }
         }
+    }
+
+    /// What a package manager puts in place is one line, in words of its own.
+    #[test]
+    fn a_package_managers_install_is_told_as_one() {
+        let mut told = planted("create", "/usr/bin/ssh.dpkg-new", policy::packaged::Kind::Packages.protected().what);
+        told.outcome = Outcome::Told;
+        let (title, body) = notification_on(&told, None, Platform::Linux);
+        assert_eq!(title, "Claude Code installed or changed system packages");
+        assert!(body.contains("If you did not expect it, look at what was installed."), "{body}");
+        let line = log_entry(&told, None, Platform::Linux, false);
+        assert!(line.ends_with("Why: installing packages is ordinary work, so Guard tells you and does not stop it."), "{line}");
     }
 
     /// A browser profile's settings, and a security tool's settings or a backup

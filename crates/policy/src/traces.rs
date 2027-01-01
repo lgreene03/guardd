@@ -20,9 +20,8 @@
 //! copy of a log, its name and then `.` or `-` and more, is the same place.
 //! The package managers' logs are no place: a build as root runs `apt-get` and
 //! writes them. The mail clients' folders are the ones each uses unless it is
-//! told of another: KMail's by its handbook, Claws Mail's by its manual page,
-//! Evolution's by GNOME's help, Thunderbird's in a snap or a Flatpak by its
-//! users' reports, and the rest unverified here.
+//! told of another, each as its maker documents it, as recalled and
+//! unverified here.
 //!
 //! The kernel gives an open's path resolved, so a path is read byte for byte
 //! and part by part, as [`crate::tamper::is_guard_linux`] reads Guard's own,
@@ -165,9 +164,10 @@ fn inner<'a, 'b>(rel: &'b [&'a [u8]]) -> &'b [&'a [u8]] {
     }
 }
 
-/// What a path in a mail client's own folder below a home is.
+/// What a path in a mail client's own folder below a home, or that folder,
+/// which a session may move away whole, is.
 fn mail_client(rel: &[&[u8]], last: &[u8]) -> Option<Kind> {
-    let starts = |folders: &[&[&[u8]]], at: &[&[u8]]| folders.iter().any(|f| at.len() > f.len() && at[..f.len()] == **f);
+    let starts = |folders: &[&[&[u8]]], at: &[&[u8]]| folders.iter().any(|f| at.starts_with(f));
     let rel = inner(rel);
     match rel {
         [b".thunderbird" | b".mozilla-thunderbird", profile, tail @ ..] if !profile.is_empty() && !tail.is_empty() => {
@@ -180,7 +180,7 @@ fn mail_client(rel: &[&[u8]], last: &[u8]) -> Option<Kind> {
         [b".config" | b"config", b"evolution", b"mail", b"filters.xml" | b"vfolders.xml"] | [b".evolution", b"mail", b"filters.xml"] => return Some(Kind::MailRule),
         [b".claws-mail", b"matcherrc"] | [b".sylpheed-2.0", b"filter.xml"] | [b".config", b"akonadi_mailfilter_agentrc"] => return Some(Kind::MailRule),
         [b".config" | b"config", b"Mailspring", name] if name.starts_with(b"edgehill.db") => return Some(Kind::MailSpool),
-        [b".local", b"share", name, _, ..] if name.starts_with(b"akonadi_maildir_resource_") => return Some(Kind::MailSpool),
+        [b".local", b"share", name, ..] if name.starts_with(b"akonadi_maildir_resource_") => return Some(Kind::MailSpool),
         _ => {}
     }
     let data = match rel {
@@ -240,7 +240,7 @@ fn place_of(parts: &[&[u8]], last: &[u8]) -> Option<Kind> {
         [b"var", b"mail", name, ..] | [b"var", b"spool", b"mail", name, ..] if !name.is_empty() => Some(Kind::MailSpool),
         // Where mail servers keep the mail of accounts that are none of the
         // machine's: Dovecot's and Postfix's guides' and Cyrus's.
-        [b"var" | b"srv", b"vmail", name, ..] | [b"var", b"spool", b"imap", name, ..] if !name.is_empty() => Some(Kind::MailSpool),
+        [b"var" | b"srv", b"vmail", name, ..] | [b"var", b"spool", b"imap" | b"cyrus", name, ..] if !name.is_empty() => Some(Kind::MailSpool),
         [b"etc", b"ssh", b"ssh_known_hosts" | b"ssh_known_hosts2"] => Some(Kind::KnownHosts),
         [b"home", name, rel @ ..] if !name.is_empty() => home_place(rel, last),
         [b"root", rel @ ..] => home_place(rel, last),
@@ -472,6 +472,12 @@ mod tests {
         ("/var/mail/vhosts/example.com/dev/cur/1", Kind::MailSpool),
         ("/var/vmail/example.com/dev/Maildir/cur/1", Kind::MailSpool),
         ("/var/spool/imap/d/user/dev/1.", Kind::MailSpool),
+        ("/var/spool/cyrus/mail/d/user/dev/1.", Kind::MailSpool),
+        ("/home/dev/.maildir", Kind::MailSpool),
+        ("/home/dev/.local/share/local-mail", Kind::MailSpool),
+        ("/home/dev/.claws-mail/imapcache", Kind::MailSpool),
+        ("/home/dev/.local/share/geary", Kind::MailSpool),
+        ("/home/dev/.local/share/evolution/mail", Kind::MailSpool),
         ("/home/dev/.claws-mail/matcherrc", Kind::MailRule),
         ("/home/dev/.sylpheed-2.0/filter.xml", Kind::MailRule),
         ("/home/dev/.config/akonadi_mailfilter_agentrc", Kind::MailRule),

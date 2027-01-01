@@ -845,6 +845,11 @@ impl Trees {
             && self.nearest(s, n).is_some_and(|(m, _)| if is_script(tag) { m.session == tag.session } else { m.owner == whose(tag) })
     }
 
+    /// Whether the session made the folder at `path`, or one it is in.
+    pub fn made_by(&self, tag: &AgentTag, path: &str) -> bool {
+        Spelt::of(path).is_some_and(|s| self.is_own(tag, &s, s.len()))
+    }
+
     /// The same, while what became of its folders is known.
     fn is_own(&self, tag: &AgentTag, s: &Spelt, n: usize) -> bool {
         !self.has(tag, LOST) && self.is_made_by(tag, s, n)

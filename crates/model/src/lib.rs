@@ -695,7 +695,8 @@ pub struct Record {
     /// flags in hexadecimal and, for an APFS volume alone, what it is
     /// mounted from. For a refusal `guard-broker` reported (R-031), the
     /// policy's name for it. For a refusal of R-014 that is not the
-    /// one that passed the limit, `cooling` or `uncounted`; for a record of it
+    /// one that passed the limit, `cooling` or `uncounted`; for a record of R-013
+    /// on Linux of what a package manager changed, `system packages`; for a record of it
     /// that tells of a session started in a home folder, one line: how fast it
     /// changed files. Empty for every other record, R-021's among them, since
     /// dscl's carry a password, and absent from older records.

@@ -157,6 +157,7 @@ pub fn sets() -> Vec<Set> {
         (packaged::Kind::Service, "/etc/default/ssh"),
         (packaged::Kind::BrowserProfile, "/home/dev/.config/google-chrome/Default/Preferences"),
         (packaged::Kind::Mail, "/home/dev/Mail/inbox"),
+        (packaged::Kind::Packages, "/usr/bin/ssh"),
     ] {
         out.push(set(kind.protected(), &[file], &["open", "create", "delete", "rename"]));
     }
@@ -1612,7 +1613,7 @@ fn kept_at(path: &str) -> Vec<(&'static str, &'static str)> {
             out.extend(files.into_iter().flatten().map(|k| (k.rule, k.what)));
             out.extend([persist::planted_on(p, &path), persist::holds_planted_on(p, &path)].into_iter().flatten().map(|k| (persist::RULE, k.what)));
             out.extend(bundles::of_on(p, &path).map(|_| (persist::RULE, bundles::APPLICATION.what)));
-            out.extend(packaged::removed_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
+            out.extend(packaged::removed_on(p, &path).into_iter().flat_map(|k| [k, k.installed()]).map(|k| (persist::RULE, k.protected().what)));
         }
     }
     out

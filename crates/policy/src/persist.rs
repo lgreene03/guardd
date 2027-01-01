@@ -280,6 +280,10 @@ file_kinds! {
     BACKUP_SETTINGS = "backup or snapshot settings", Runs;
 }
 
+/// Postfix's tables of where mail goes and what is done to it, by their usual
+/// names in `/etc/postfix`.
+const POSTFIX_TABLES: [&str; 10] = ["transport", "access", "virtual", "canonical", "relocated", "generic", "header_checks", "body_checks", "milter_header_checks", "mime_header_checks"];
+
 /// The files depmod makes beside the modules of one kernel (depmod(8)),
 /// named exactly, so that a kernel module whose name begins `modules.` is
 /// not taken for one.
@@ -1049,7 +1053,12 @@ fn linux_system_planted(all: &[&str]) -> Option<Planted> {
         ["etc", "ufw", _] | ["etc", "nftables.conf"] | ["etc", "iptables", _] | ["etc", "firewalld", _, ..] | ["etc", "sysconfig", "iptables"] => {
             Some(late_session(global(FIREWALL)))
         }
-        ["etc", "aliases"] | ["etc", "postfix", "main.cf" | "master.cf" | "transport" | "access" | "virtual" | "header_checks" | "body_checks" | "milter_header_checks" | "mime_header_checks"] | ["etc", "exim4", "conf.d", _, ..] => Some(late_session(global(MAIL_TRANSPORT))),
+        ["etc", "aliases"] | ["etc", "postfix", "main.cf" | "master.cf"] | ["etc", "exim4", "conf.d", _, ..] => Some(late_session(global(MAIL_TRANSPORT))),
+        // Each of Postfix's tables, and what `postmap` makes of it beside it,
+        // which is the one Postfix reads.
+        ["etc", "postfix", name] if POSTFIX_TABLES.contains(&["db", "lmdb", "cdb", "dir", "pag"].iter().find_map(|end| name.strip_suffix(end)?.strip_suffix('.')).unwrap_or(name)) => {
+            Some(late_session(global(MAIL_TRANSPORT)))
+        }
         ["etc", "exim4", name] if name.starts_with("exim4.conf") => Some(late_session(global(MAIL_TRANSPORT))),
         // A web server's code: a file with a code extension below the folders
         // the common servers serve from. A webroot inside a project is
@@ -6085,6 +6094,25 @@ mod tests {
         "/home/dev/project/www/index.php",
         "/usr/local/etc/sudoers",
     ];
+
+    /// What a Linux mail server runs or hands mail to is refused to a session
+    /// that is root and left to the developer: Postfix's settings, each of its
+    /// tables and what `postmap` makes of one, Exim's and the aliases.
+    #[test]
+    fn a_mail_servers_settings_and_tables_are_refused_to_a_session() {
+        let tables = POSTFIX_TABLES.iter().flat_map(|t| ["", ".db", ".lmdb", ".cdb", ".dir", ".pag"].map(|end| format!("/etc/postfix/{t}{end}")));
+        for path in ["/etc/postfix/main.cf", "/etc/postfix/master.cf", "/etc/aliases", "/etc/exim4/conf.d/router/01_x", "/etc/exim4/exim4.conf.template"].map(String::from).into_iter().chain(tables) {
+            assert_eq!(planted_on(Platform::Linux, &path).map(|p| p.what), Some(MAIL_TRANSPORT), "{path}");
+            for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript] {
+                let tag = AgentTag { kind, session: "7.1".into(), root_token: model::ProcessToken::for_test(7, 1), outer: None };
+                let would = |who| decide_on(Platform::Linux, &path, who, &Code::UNKNOWN, Some("/work/app")).would;
+                assert_eq!((would(Some(&tag)), would(None)), (Verdict::Deny, Verdict::Allow), "{path} {kind:?}");
+            }
+        }
+        for path in ["/etc/postfix/transport.bak", "/etc/postfix/transportdb", "/etc/postfix/db", "/etc/postfix/main.cf.db", "/etc/postfix/transport/db"] {
+            assert_eq!(planted_on(Platform::Linux, path), None, "{path}");
+        }
+    }
 
     #[test]
     fn the_administrators_settings_are_places_of_their_kinds() {

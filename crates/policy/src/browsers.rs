@@ -87,10 +87,10 @@ pub(crate) const LINUX_GECKO: [&str; 4] = [".mozilla", ".librewolf", ".waterfox"
 /// The Gecko browsers' folders of profiles in a Linux home, each holding a
 /// folder for each profile: Firefox's `~/.mozilla/firefox` (Firefox's
 /// source documentation on profiles) and, for newer builds,
-/// `~/.config/mozilla/firefox` (unverified), and LibreWolf's, Waterfox's and
-/// Zen's own, as their users report.
-pub(crate) const LINUX_GECKO_PROFILES: [&[&str]; 5] =
-    [&[".mozilla", "firefox"], &[".config", "mozilla", "firefox"], &[".librewolf"], &[".waterfox"], &[".zen"]];
+/// `~/.config/mozilla/firefox`, which a Flatpak names `config` (unverified),
+/// and LibreWolf's, Waterfox's and Zen's own, as their users report.
+pub(crate) const LINUX_GECKO_PROFILES: [&[&str]; 6] =
+    [&[".mozilla", "firefox"], &[".config", "mozilla", "firefox"], &["config", "mozilla", "firefox"], &[".librewolf"], &[".waterfox"], &[".zen"]];
 
 /// How many of `app`'s names, a path below `~/.config` on Linux, name a
 /// Chromium browser's user data folder ([`LINUX_CHROMIUM`]): one, or two

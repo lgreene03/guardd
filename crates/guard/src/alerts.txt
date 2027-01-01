@@ -280,6 +280,8 @@ R-013 changing which apps open links and files | changed which apps open links a
     write
 R-013 changing your login items | changed your login items | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 installing or changing system packages | installed or changed system packages | Nothing was changed. | Unsaid | - | If you did not expect it, look at what was installed.
+    open, create, delete, rename
 R-013 mounting a drive | mounted a drive | Nothing was mounted. | Unusual | - | -
     mount, remount
 R-013 putting a program on your PATH | put a program on your PATH | The program was not added. | Unsaid | - | If you did not expect it, look at that file.

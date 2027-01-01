@@ -229,6 +229,7 @@ const HOME: &[Start] = &[
     at(LINUX, &[".config", "uwsm", "env"], PROFILE, PROFILE_FOLDER),
     at(LINUX, &[".config", "uwsm", "env-hyprland"], PROFILE, PROFILE_FOLDER),
     at(LINUX, &[".config", "uwsm", "env-sway"], PROFILE, PROFILE_FOLDER),
+    at(LINUX, &[".config", "uwsm", "env.d", "*"], PROFILE, PROFILE_FOLDER),
     at(LINUX, &[".ssh", "environment"], SSH_LOGIN, SSH_FOLDER),
     at(LINUX, &[".config", "labwc", "autostart"], AUTOSTART, AUTOSTART_FOLDER),
     at(LINUX, &[".config", "labwc", "environment"], AUTOSTART, AUTOSTART_FOLDER),
@@ -374,7 +375,6 @@ const SYSTEM: &[Start] = &[
     // Which accounts the login screen shows: GDM reads the account service's
     // files and `dconf`'s keys.
     at(LINUX, &["var", "lib", "accountsservice", "users", "*"], SYSTEM_START, SYSTEM_START_FOLDER),
-    at(LINUX, &["etc", "dconf", "profile", "*"], SYSTEM_START, SYSTEM_START_FOLDER),
     at(LINUX, &["etc", "dconf", "db", "gdm.d", "*"], SYSTEM_START, SYSTEM_START_FOLDER),
     at(LINUX, &["etc", "dconf", "db", "local.d", "*"], SYSTEM_START, SYSTEM_START_FOLDER),
     at(LINUX, &["etc", "dconf", "db", "site.d", "*"], SYSTEM_START, SYSTEM_START_FOLDER),
@@ -384,23 +384,22 @@ const SYSTEM: &[Start] = &[
     // Each can name a library that programs of every account load.
     at(LINUX, &["etc", "pkcs11", "pkcs11.conf"], SYSTEM_START, SYSTEM_START_FOLDER),
     at(LINUX, &["etc", "pkcs11", "modules", "*"], SYSTEM_START, SYSTEM_START_FOLDER),
-    at(LINUX, &["etc", "asound.conf"], SYSTEM_START, SYSTEM_START_FOLDER),
     at(LINUX, &["etc", "vulkan", "implicit_layer.d", "*"], SYSTEM_START, SYSTEM_START_FOLDER),
-    // The security products' own settings: Falco's, osquery's, Wazuh's,
-    // ClamAV's and Defender's from their documents, the rest unverified here.
+    // The security products' own settings.
     below(LINUX, &["etc", "falco"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "falcoctl"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "osquery"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["var", "ossec", "etc"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["var", "ossec", "active-response"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "wazuh-manager"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
+    below(LINUX, &["var", "wazuh-manager", "etc"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "clamav"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "clamd.d"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "clamd.conf"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
-    at(LINUX, &["etc", "freshclam.conf"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "opt", "microsoft", "mdatp"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "aide"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "aide.conf"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
+    at(LINUX, &["etc", "aide.d", "*"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "tripwire"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "rkhunter.conf"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "rkhunter.conf.local"], SECURITY_TOOL, SYSTEM_SETTINGS_FOLDER),
@@ -416,7 +415,8 @@ const SYSTEM: &[Start] = &[
     // What a mail server runs or hands mail to: Sendmail's settings, which
     // name its filters; Exim's and Dovecot's, with their filter scripts; other
     // servers'; and the filters' own.
-    below(LINUX, &["etc", "mail"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
+    at(LINUX, &["etc", "mail", "*"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
+    at(LINUX, &["etc", "mail", "smrsh", "*"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "exim"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "exim.conf"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "exim4", "system.filter"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
@@ -428,20 +428,14 @@ const SYSTEM: &[Start] = &[
     below(LINUX, &["var", "qmail", "alias"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "courier"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "procmailrc"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
-    at(LINUX, &["etc", "maildroprc"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
-    at(LINUX, &["etc", "opendkim.conf"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     at(LINUX, &["etc", "opendmarc.conf"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "amavis"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "amavisd"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
-    below(LINUX, &["etc", "spamassassin"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "rspamd"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "mimedefang"], MAIL_TRANSPORT, SYSTEM_SETTINGS_FOLDER),
     // What takes snapshots and backups, and how long they are kept.
     below(LINUX, &["etc", "snapper"], BACKUP_SETTINGS, SYSTEM_SETTINGS_FOLDER),
-    below(LINUX, &["etc", "timeshift"], BACKUP_SETTINGS, SYSTEM_SETTINGS_FOLDER),
-    at(LINUX, &["etc", "timeshift.json"], BACKUP_SETTINGS, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "sanoid"], BACKUP_SETTINGS, SYSTEM_SETTINGS_FOLDER),
-    below(LINUX, &["etc", "btrbk"], BACKUP_SETTINGS, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "borgmatic"], BACKUP_SETTINGS, SYSTEM_SETTINGS_FOLDER),
     below(LINUX, &["etc", "borgmatic.d"], BACKUP_SETTINGS, SYSTEM_SETTINGS_FOLDER),
     // Extensions a policy or the system's list adds to every profile.
