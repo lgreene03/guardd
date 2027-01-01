@@ -146,8 +146,8 @@ pub const ATTACH_ROUTES: &str = "ptrace, /proc/PID/mem, process_vm_readv, proces
 /// `check_kill_permission` and so the hook (`kernel/signal.c`); or any signal routed
 /// through a file's owner, `F_SETOWN` with `F_SETSIG`, which
 /// `send_sigio_to_task` (`fs/fcntl.c`, 6.8) sends past `security_task_kill`,
-/// asking `security_file_send_sigiotask` alone. Neither is judged until the
-/// programs for them are built, after the lock order is shown.
+/// asking `security_file_send_sigiotask` alone. Guard has no program on
+/// either, so neither is judged.
 pub const DUMP_UNSEEN: &str = "by lowering its CPU or file-size limit, which makes the kernel raise SIGXCPU or SIGXFSZ in it when it passes the limit, or by \
      routing a signal through the owner of a file, F_SETOWN with F_SETSIG, which another kernel hook judges";
 

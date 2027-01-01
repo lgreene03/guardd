@@ -1658,7 +1658,7 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
         (Program::Refused, false) => format!("{signal} is refused"),
         (Program::Refused, true) => format!("{signal} would be refused, and is let through and told"),
         (Program::Told, _) => format!("{signal} is let through and told, not refused"),
-        (Program::Off, _) => format!("{signal} is not judged, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks"),
+        (Program::Off, _) => format!("{signal} is not judged, since Guard's program for it is off, as by default"),
         (Program::NotLoaded, _) => format!("{signal} is NOT judged, since Guard's BPF program for it is not loaded, and guardd-linux's log says why"),
         (Program::NotSaid, _) => format!("{signal} is not judged by an older guardd-linux"),
     });
@@ -1673,7 +1673,7 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
         (Program::Refused, false) => format!("{attach} is refused"),
         (Program::Refused, true) => format!("{attach} would be refused, and is let through and told"),
         (Program::Told, _) => format!("{attach} is let through and told, not refused, so Yama alone refuses it{scope}"),
-        (Program::Off, _) => format!("{attach} is Yama's to refuse alone, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks{scope}"),
+        (Program::Off, _) => format!("{attach} is Yama's to refuse alone, since Guard's program for it is off, as by default{scope}"),
         (Program::NotLoaded, _) => format!("{attach} is Yama's to refuse alone, since Guard's BPF program for it is not loaded, and guardd-linux's log says why{scope}"),
         (Program::NotSaid, _) => format!("{attach} is Yama's to refuse alone, as an older guardd-linux has no program for it{scope}"),
     });
@@ -1681,19 +1681,21 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
     items.push(format!("a session can still make a process outside it dump with no signal Guard's signal program sees, {}", policy::reach::DUMP_UNSEEN));
     items.push("a raise of another process's core limit is not judged".into());
     let (signals, attach_program) = (reach_signals(o), reach_attach(o));
-    // Told is judged by the same programs for every kind of session, and
-    // asks for the same cgroups as refusing, so it is no safe setting.
+    // Told is judged by the same programs for every kind of session.
     if signals == Program::Told || attach_program == Program::Told {
-        items.push("where a program is told it is told in every kind of session, the remote, content and exposed kinds' included, and makes the same kernel calls as refusing does, so told is no safe setting".into());
+        items.push("where a program is told it is told in every kind of session, the remote, content and exposed kinds' included".into());
     }
     // What refusing costs the developer, and a session's own process refused
-    // in two short cases, both to sessions alone.
+    // in three cases, both to sessions alone.
     if signals == Program::Refused || attach_program == Program::Refused {
         items.push("a remote login is a session, so where a program refuses, a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is refused too".into());
         items.push(
-            "a session can be refused its own process in two short cases: a session's root not yet moved into it, whose session's cgroup exists already, signalling or attaching to a child it made before the move, and a process whose first thread ended before the move, judged by that thread's cgroup"
+            "a session can be refused its own process in three cases: a session's root not yet moved into it, whose session's cgroup exists already, signalling or attaching to a child it made before the move; a process whose first thread ended before the move, judged by that thread's cgroup; and a process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads or moved at each of its four reads"
                 .into(),
         );
+    }
+    if [signals, attach_program, guard_signals_program(o)].iter().any(|p| matches!(p, Program::Told | Program::Refused)) {
+        items.push("a session's process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads or moved at each of its four reads, is let through unless the daemon's own record names its session; guardd-linux's log counts both".into());
     }
     items.push("a script's root not yet moved into its session, as one linked statically or any under --marks inodes, is judged by its parent's session until it is moved".into());
     if let Some(s) = skips_part(o, &[OUTSIDE_SIGNALS, OUTSIDE_ATTACH]) {
@@ -2709,8 +2711,7 @@ const LINUX_GAPS: [&str; 24] = [
      refused; a session's attach to a process outside it by ptrace, /proc/PID/mem, process_vm_readv, process_vm_writev, \
      pidfd_getfd, a read of /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, and perf_event_open with sigtrap is \
      judged by Guard's BPF program only if guardd-linux is given --attach told or refused, which it is not by default. Both \
-     programs are off by default, since the lock order of each has not been shown under a \
-     kernel that checks locks, and told makes the same kernel calls as refused, so told is no safe setting, and it is told \
+     programs are off unless asked for, and where one is told it is told \
      for every kind of session, the remote, content and exposed kinds' included; so by default nothing is told or refused of \
      either, and Yama alone refuses an attach, as the line on R-029 says. What it leaves: every \
      other signal, SIGTERM and SIGKILL among them, which is never refused; a session's way to make a process outside it dump \
@@ -2720,9 +2721,11 @@ const LINUX_GAPS: [&str; 24] = [
      a script's root not yet moved into its session, judged by its parent's session until it is moved; and a CI step's own \
      commands, which no cgroup holds, so the programs see them in no session. Where a program refuses, a remote login is a \
      session too, so a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is \
-     refused, and a session can be refused its own process in two short cases: a session's root not yet moved into it, whose \
-     session's cgroup exists already, signalling or attaching to a child it made before the move, and a process whose first \
-     thread ended before the move, judged by that thread's cgroup.",
+     refused, and a session can be refused its own process in three cases: a session's root not yet moved into it, whose \
+     session's cgroup exists already, signalling or attaching to a child it made before the move; a process whose first \
+     thread ended before the move, judged by that thread's cgroup; and a process whose cgroup the program does not find, past \
+     the 32 cgroup hierarchies it reads or moved at each of its four reads. A caller whose cgroup it does not find \
+     is let through unless the daemon's own record names its session, and so it is by the program of --guard-signals; the log counts both.",
     "Sockets as good as root (R-027): a session's connection to one is told, not refused, unless guardd-linux's --root-sockets says \
      otherwise, which guard status and guard coverage say.",
     "fanotify does not say whether an open is for reading or writing: Guard reads it from the opening thread for the places that \
@@ -3799,7 +3802,7 @@ mod tests {
         assert!(read.starts_with("Told, not refused (R-033): "), "{read}");
         for want in [
             "a session's signal that makes a process outside it dump its memory is let through and told, not refused",
-            "is Yama's to refuse alone, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks",
+            "is Yama's to refuse alone, since Guard's program for it is off, as by default",
             "at ptrace_scope 2 lets a session do to a process in a user namespace your account made",
             "SIGTERM and SIGKILL among them, is never refused",
             "a raise of another process's core limit is not judged",
@@ -3838,18 +3841,19 @@ mod tests {
             assert!(read.contains(&format!("with no signal Guard's signal program sees, {}", policy::reach::DUMP_UNSEEN)), "{signals} {attach}: {read}");
         }
         // Where a program refuses, the developer's SSH login is a session
-        // and the two short cases of a session refused its own process are
+        // and the three cases of a session refused its own process are
         // named; where none refuses they are not.
         for (signals, attach, refuses) in [("refused", "off", true), ("off", "refused", true), ("told", "told", false), ("off", "off", false)] {
             let (_, read, ..) = with(&|st| with_reach(st, signals, attach));
             assert_eq!(read.contains("a remote login is a session, so where a program refuses, a thread dump (kill -3), jstack, jcmd or gdb -p"), refuses, "{signals} {attach}: {read}");
-            assert_eq!(read.contains("a session can be refused its own process in two short cases"), refuses, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("a session can be refused its own process in three cases"), refuses, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("a session's process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads"), signals != "off" || attach != "off", "{signals} {attach}: {read}");
         }
-        // Where a program is told, told is said to be no safe setting and
-        // to hold for every kind of session; where none is told, not.
+        // Where a program is told, told is said to hold for every kind of
+        // session; where none is told, not.
         for (signals, attach, told) in [("told", "off", true), ("off", "told", true), ("refused", "refused", false), ("off", "off", false)] {
             let (_, read, ..) = with(&|st| with_reach(st, signals, attach));
-            assert_eq!(read.contains("it is told in every kind of session, the remote, content and exposed kinds' included, and makes the same kernel calls as refusing does, so told is no safe setting"), told, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("it is told in every kind of session, the remote, content and exposed kinds' included"), told, "{signals} {attach}: {read}");
         }
         // Asked for and not loaded: not judged, and said so.
         let (_, read, ..) = with(&|st| {
@@ -3858,14 +3862,14 @@ mod tests {
             o.groups.retain(|g| g != OUTSIDE_SIGNALS);
         });
         assert!(read.starts_with("Enforced in part (R-033): ") && read.contains("is NOT judged, since Guard's BPF program for it is not loaded"), "{read}");
-        // Neither loaded, as the daemon runs by default: both programs off
-        // until their lock order has been shown, said for each in its words.
+        // Neither loaded, as the daemon runs by default: both programs off,
+        // said for each in its words.
         let (state, read, _, said) = with(&|st| with_reach(st, "off", "off"));
         assert_eq!(state, State::Off);
         assert!(read.starts_with("Off (R-033): neither Guard's BPF program for a session's dumping signal nor its program for an attach"), "{read}");
         for want in [
-            "a session's signal that makes a process outside it dump its memory is not judged, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks",
-            "a session's attach to a process outside it, by ptrace, /proc/PID/mem, process_vm_readv, process_vm_writev, pidfd_getfd, a read of /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, and perf_event_open with sigtrap is Yama's to refuse alone, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks",
+            "a session's signal that makes a process outside it dump its memory is not judged, since Guard's program for it is off, as by default",
+            "a session's attach to a process outside it, by ptrace, /proc/PID/mem, process_vm_readv, process_vm_writev, pidfd_getfd, a read of /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, and perf_event_open with sigtrap is Yama's to refuse alone, since Guard's program for it is off, as by default",
         ] {
             assert!(read.contains(want), "{want}: {read}");
             assert!(line(&said).contains(want), "{want}: {said}");
@@ -3918,13 +3922,14 @@ mod tests {
             "SIGTERM and SIGKILL among them, which is never refused",
             "--signals told or refused, which it is not by default",
             "--attach told or refused, which it is not by default",
-            "Both programs are off by default, since the lock order of each has not been shown",
+            "Both programs are off unless asked for",
             "a session's raise of another process's core limit",
             "not yet moved",
             "no cgroup holds",
-            "told makes the same kernel calls as refused, so told is no safe setting, and it is told for every kind of session, the remote, content and exposed kinds' included",
+            "where one is told it is told for every kind of session, the remote, content and exposed kinds' included",
             "a remote login is a session too, so a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is refused",
-            "a session can be refused its own process in two short cases",
+            "a session can be refused its own process in three cases",
+            "A caller whose cgroup it does not find",
         ] {
             assert!(gap.contains(left), "{left}: {gap}");
         }
