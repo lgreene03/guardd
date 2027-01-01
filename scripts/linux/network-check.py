@@ -262,8 +262,8 @@ ZONE = {
     "other.guard.test": ("203.0.113.67", "2001:db8::67"),
     "down.guard.test": ("203.0.113.67", "2001:db8::67"),
     "pastebin.com": ("203.0.113.68", "2001:db8::68"),
-    "hooks.slack.com": ("203.0.113.68", "2001:db8::68"),
-    "guard-check.s3.eu-west-1.amazonaws.com": ("203.0.113.68", "2001:db8::68"),
+    "hooks.slack.com": ("203.0.113.69", "2001:db8::69"),
+    "guard-check.s3.eu-west-1.amazonaws.com": ("203.0.113.70", "2001:db8::70"),
 }
 
 

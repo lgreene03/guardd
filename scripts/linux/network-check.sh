@@ -308,14 +308,14 @@ ip addr add 203.0.113.1/24 dev "$VETH"
 ip -6 addr add 2001:db8::1/64 dev "$VETH" nodad
 ip link set "$VETH" up
 ip netns exec "$NS" ip link set lo up
-for a in 203.0.113.10 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.53 203.0.113.66 203.0.113.67 203.0.113.68; do
+for a in 203.0.113.10 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.53 203.0.113.66 203.0.113.67 203.0.113.68 203.0.113.69 203.0.113.70; do
 	ip netns exec "$NS" ip addr add "$a/24" dev "$PEER"
 done
 for a in 2001:db8::10 2001:db8::53 2001:db8::66 2001:db8::67; do
 	ip netns exec "$NS" ip -6 addr add "$a/64" dev "$PEER" nodad
 done
 ip netns exec "$NS" ip link set "$PEER" up
-ip netns exec "$NS" $NET serve 203.0.113.10 443 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.66 203.0.113.67 203.0.113.68 2001:db8::10 2001:db8::66 > "$W/serve.log" 2>&1 &
+ip netns exec "$NS" $NET serve 203.0.113.10 443 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.66 203.0.113.67 203.0.113.68 203.0.113.69 203.0.113.70 2001:db8::10 2001:db8::66 > "$W/serve.log" 2>&1 &
 servers="$servers $!"
 ip netns exec "$NS" $NET serve 203.0.113.66 8443 > "$W/serve-8443.log" 2>&1 &
 servers="$servers $!"
@@ -582,7 +582,7 @@ port_kinds_cases() {
 	if kind_told 203.0.113.66:25 "a mail server's port"; then ok "one to an SMTP port is told as a mail server's port"; else bad "no told line names a mail server's port"; fi
 	S "$NET tcp 203.0.113.66 25; exit \$?" > /dev/null
 	settled
-	pk_n=$(lines_with "$W/guardd.log" 'told of the connection' 'tcp:203.0.113.66:25,' "a mail server's port")
+	pk_n=$(lines_with "$W/guardd.log" 'told of the connection' 'tcp:203.0.113.66:25' "a mail server's port")
 	if [ "$pk_n" = 2 ]; then ok "and again in the next session"; else bad "two sessions' connections to an SMTP port: $pk_n told"; fi
 	S "$NET tcp 203.0.113.66 8456; $NET tcp 127.0.0.1 1883; exit \$?" > /dev/null
 	if wait_logged 'told of the connection' 'tcp:203.0.113.66:8456' "none of the session's lists. "; then ok "a port of no known service is told as it was"; else bad "the told line of port 8456: $(grep -F 'tcp:203.0.113.66:8456' "$W/guardd.log" | tail -n 1 | cut -c1-300)"; fi
@@ -591,9 +591,11 @@ port_kinds_cases() {
 }
 # name_kinds_cases: an address an agent looked up by a well-known service's name.
 name_kinds_cases() {
+	nk_at=68
 	for nk in "pastebin.com|a pasted-text site's address" "hooks.slack.com|a webhook receiver's address" "guard-check.s3.eu-west-1.amazonaws.com|a file-storage service's address"; do
 		S "$NET lookup ${nk%%|*} 443; exit \$?" > /dev/null
-		if wait_logged 'told of the connection' "tcp:203.0.113.68:443 (${nk%%|*}" "none of the session's lists, at ${nk#*|}."; then ok "an agent's connection to ${nk%%|*} is told as ${nk#*|}"; else bad "no told line names ${nk#*|}"; fi
+		if wait_logged 'told of the connection' "tcp:203.0.113.$nk_at:443 (${nk%%|*}" "none of the session's lists, at ${nk#*|}."; then ok "an agent's connection to ${nk%%|*} is told as ${nk#*|}"; else bad "no told line names ${nk#*|}"; fi
+		nk_at=$((nk_at + 1))
 	done
 	if [ "$(lines_with "$W/guardd.log" 'exfil.guard.test' "lists, at ")" = 0 ]; then ok "and a name of no known service is told as it was"; else bad "exfil.guard.test is told as a kind of service"; fi
 }
@@ -628,7 +630,6 @@ amounts_cases() {
 	if [ "$(lines_with "$W/guardd.log" 'could not count what')" = 0 ]; then ok "and none was lost"; else bad "$(grep -F 'could not count what' "$W/guardd.log" | head -n 1 | cut -c1-300)"; fi
 }
 amounts_cases
-port_kinds_cases
 
 # IPv4's options,
 # IPv6's routing header, a send's control messages, and an SCTP socket. A
@@ -1379,6 +1380,7 @@ if wait_logged 'told of the connection' 'tcp:203.0.113.66:443 (exfil.guard.test)
 	if wait_logged 'tcp:203.0.113.66:8443 (exfil.guard.test)'; then ok "an agent's told line names the name its lookup gave"; else bad "no told line naming exfil.guard.test"; fi
 fi
 name_kinds_cases
+port_kinds_cases
 # The forwarder names sixty lookups a minute at a port and then counts, so
 # with fewer lines than that in all its log none has been held back unnamed.
 before=$(grep -c . "$W/dns.log")
