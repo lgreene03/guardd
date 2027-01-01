@@ -306,6 +306,10 @@ R-018 mounting a drive | mounted a drive | Nothing was mounted. | Unusual | - | 
     mount, remount
 R-018 moving another program's socket | moved another program's socket | The socket was not moved. | Unsaid | - | -
     rename [rename to /tmp/a.sock], exchangedata [rename to /tmp/a.sock]
+R-018 opening a file server | had an app open a file server | Nothing was opened. | Unsaid | - | -
+    open [open smb://192.0.2.1/share]
+R-018 opening another computer's screen | had an app open another computer's screen | Nothing was opened. | Unsaid | - | -
+    open [open vnc://192.0.2.1]
 R-018 opening something in another app | had another app open something | Nothing was opened. | Unsaid | - | -
     open [open -a Terminal x.command], open [osascript -e x]
 R-018 removing another program's socket | removed another program's socket | The socket was not removed. | Unsaid | - | -

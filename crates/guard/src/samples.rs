@@ -165,6 +165,7 @@ pub fn sets() -> Vec<Set> {
     out.push(set(outside::LAUNCHD, &["org.freedesktop.systemd1"], &["connect_out"]));
     out.push(set(outside::SCHEDULED, &["/usr/bin/crontab"], &["crontab", "at", "batch"]));
     out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open", "osascript"]), ["open -a Terminal x.command".to_owned(), "osascript -e x".to_owned()]));
+    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open"]), ["open vnc://192.0.2.1".to_owned(), "open smb://192.0.2.1/share".to_owned()]));
     out.push(set(outside::OTHER_APP, &["/run/user/1000/bus"], &["connect_out"]));
     out.push(set(outside::OTHER_APP, &["/Users/e2/.docker/run/docker.sock"], &["connect"]));
     out.push(set(outside::PLACE, &["/Users/e2/x/app.sock"], &["delete", "bind", "create", "copy", "clone", "mount", "remount"]));

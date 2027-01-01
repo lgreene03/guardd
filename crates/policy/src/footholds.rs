@@ -90,7 +90,8 @@ pub struct Switches {
 ///   where the session is.
 /// - R-018, another application asked to act: what it runs has launchd or
 ///   the application as its parent. In these kinds it is a refusal, not a
-///   notice (`model::Profile::asking_refused`).
+///   notice (`model::Profile::asking_refused`), but for an `open` that only
+///   connects to another machine, which runs nothing outside the session.
 /// - R-033, another process's memory or control: a session that holds its
 ///   task port or attaches to it runs code in a program nothing judges.
 /// - R-042, becoming root: a session that runs `sudo`, `su` or a set-ID

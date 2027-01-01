@@ -1195,8 +1195,11 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
             let asked = decide_ask(asker, args, whole, agent);
             // Code from outside asking another application to act is
             // refused, under R-018 itself, before R-021 is asked, since
-            // R-018 is a rule no foothold setting tells.
-            if asked.would != Verdict::Allow && agent.is_some_and(|t| t.profile().asking_refused) {
+            // R-018 is a rule no foothold setting tells. An open that only
+            // connects to another machine runs nothing outside the session, so
+            // it is told of here too.
+            let only_reaches = asker == Asker::Open && whole && matches!(opens(args), Some(Opens::Screen | Opens::Files));
+            if asked.would != Verdict::Allow && !only_reaches && agent.is_some_and(|t| t.profile().asking_refused) {
                 return Decision {
                     would: Verdict::Deny,
                     rule: Some(OTHER_APP_RULE),
@@ -1299,44 +1302,85 @@ const RUNS_URLS: [&str; 2] = ["ssh:", "x-man-page:"];
 /// connects to another machine for: Screen Sharing, and Finder for a file
 /// server. The connection is that application's and not the session's, so
 /// the network layer does not tell it.
-const REACHES_URLS: [&str; 7] = ["vnc:", "smb:", "cifs:", "afp:", "nfs:", "ftp:", "ftps:"];
+const REACHES_URLS: [(&str, Opens); 7] = [
+    ("vnc:", Opens::Screen),
+    ("smb:", Opens::Files),
+    ("cifs:", Opens::Files),
+    ("afp:", Opens::Files),
+    ("nfs:", Opens::Files),
+    ("ftp:", Opens::Files),
+    ("ftps:", Opens::Files),
+];
 
-/// Whether `open`'s arguments, argv[0] first, name an application, by `-a` or
-/// `-b` alone or in a cluster of options such as `-na`, or open something
-/// that runs commands ([`RUNS_COMMANDS`], [`RUNS_URLS`]), an application
-/// bundle among them, or that connects elsewhere ([`REACHES_URLS`]). Every
-/// argument is judged, an option's value and those after `--args` included,
-/// so no spelling of the options can hide one; the cost is the odd needless
-/// notice.
-fn names_an_app(args: &[String]) -> bool {
-    args.iter().skip(1).any(|a| {
-        let cluster = a.strip_prefix('-').filter(|flags| !flags.starts_with('-'));
-        let lower = model::name::fold(a.trim_end_matches('/'));
-        cluster.is_some_and(|flags| flags.contains(['a', 'b']))
-            || RUNS_COMMANDS.iter().any(|ext| lower.ends_with(ext))
-            || RUNS_URLS.iter().chain(&REACHES_URLS).any(|scheme| lower.trim_start().starts_with(scheme))
-    })
+/// The location files that hold such a URL, which the same applications open.
+const REACHES_FILES: [(&str, Opens); 3] = [(".vncloc", Opens::Screen), (".afploc", Opens::Files), (".ftploc", Opens::Files)];
+
+/// What an `open` that is told of asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// An application, or something that runs commands, and so what can run
+    /// them outside the session, whatever else it opens.
+    Runs,
+    /// Another computer's screen alone.
+    Screen,
+    /// A file server alone.
+    Files,
+}
+
+/// What `open` is asked for by its arguments, argv[0] first, if it is told of:
+/// an application, by `-a` or `-b` alone or in a cluster of options such as
+/// `-na`; something that runs commands ([`RUNS_COMMANDS`], [`RUNS_URLS`]), an
+/// application bundle among them; or what connects elsewhere
+/// ([`REACHES_URLS`], [`REACHES_FILES`]). Every argument is judged, an
+/// option's value and those after `--args` included, and a URL is known alone,
+/// joined to an option's letters, as in `-uvnc://host`, and after an option's
+/// `=`; the cost is the odd needless notice.
+pub fn opens<S: AsRef<str>>(args: &[S]) -> Option<Opens> {
+    let found = args.iter().skip(1).filter_map(|a| opens_by(a.as_ref()));
+    found.reduce(|first, next| if next == Opens::Runs { next } else { first })
+}
+
+/// [`opens`] for one argument.
+fn opens_by(arg: &str) -> Option<Opens> {
+    let names_an_app = |letters: &str| letters.contains(['a', 'b']);
+    let cluster = arg.strip_prefix('-').filter(|flags| !flags.starts_with('-'));
+    let lower = model::name::fold(arg.trim_end_matches('/'));
+    // The letters of the options before the URL of `scheme`, none for one alone.
+    let before = |scheme: &str| {
+        let Some(option) = lower.strip_prefix('-') else { return lower.trim_start().starts_with(scheme).then_some("") };
+        let joined = option.split_once(scheme).map(|(letters, _)| letters).filter(|l| l.bytes().all(|c| c.is_ascii_alphabetic()));
+        let named = |name: &str| name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
+        joined.or_else(|| option.split_once('=').is_some_and(|(name, value)| named(name) && value.starts_with(scheme)).then_some(""))
+    };
+    if RUNS_COMMANDS.iter().any(|ext| lower.ends_with(ext)) || RUNS_URLS.iter().any(|scheme| before(scheme).is_some()) {
+        return Some(Opens::Runs);
+    }
+    if let Some((letters, kind)) = REACHES_URLS.iter().find_map(|(scheme, kind)| Some((before(scheme)?, *kind))) {
+        return Some(if names_an_app(letters) { Opens::Runs } else { kind });
+    }
+    if cluster.is_some_and(names_an_app) {
+        return Some(Opens::Runs);
+    }
+    REACHES_FILES.iter().find(|(ext, _)| lower.ends_with(ext)).map(|(_, kind)| *kind)
 }
 
 /// The decision for a session's run of an asker: told for every osascript,
 /// and for an open that names an application, or opens something that runs
-/// commands or a URL of another machine's screen or files; an ordinary
-/// document or URL is not told. `whole` says `args` are all its arguments,
-/// uncut; an open whose arguments were too many or too long to read whole is
-/// told too.
+/// commands or connects to another machine's screen or files ([`opens`]); an
+/// ordinary document or URL is not told. `whole` says `args` are all its
+/// arguments, uncut; an open whose arguments were too many or too long to read
+/// whole is told too.
 pub fn decide_ask(asker: Asker, args: &[String], whole: bool, agent: Option<&AgentTag>) -> Decision {
     let asks = match asker {
-        Asker::Osascript => true,
-        Asker::Open => !whole || names_an_app(args),
+        Asker::Open if whole => opens(args),
+        Asker::Osascript | Asker::Open => Some(Opens::Runs),
     };
-    match agent {
-        Some(_) if asks => Decision {
-            would: Verdict::Log,
-            rule: Some(OTHER_APP_RULE),
-            reason: "another application asked to act from an agent session, which may run commands outside it",
-        },
-        _ => NOT_OURS,
-    }
+    let reason = match asks {
+        Some(Opens::Runs) => "another application asked to act from an agent session, which may run commands outside it",
+        Some(Opens::Screen | Opens::Files) => "another application asked to connect to another machine from an agent session, a connection that is not the session's",
+        None => return NOT_OURS,
+    };
+    if agent.is_some() { Decision { would: Verdict::Log, rule: Some(OTHER_APP_RULE), reason } } else { NOT_OURS }
 }
 
 #[cfg(test)]
@@ -2180,28 +2224,106 @@ mod tests {
         assert_eq!(decide_ask(Asker::Open, &args(&["open", "ssh://host"]), true, None), NOT_OURS, "the developer's own");
     }
 
-    /// T1021.005: `open` hands a screen-sharing URL to Screen Sharing and a
-    /// file server's to Finder, which connect outside the session, so each is
-    /// told here; a web page, a mail draft and a folder are not.
+    /// T1021.005 and T1071.002: `open` hands a screen-sharing URL or location
+    /// file to Screen Sharing and a file server's to Finder, which connect
+    /// outside the session, so each is told here, however the option before it
+    /// is written; a web page, a mail draft and a folder are not.
     #[test]
     fn an_open_of_a_url_that_connects_to_another_machine_is_told() {
         let s = session("800.2");
-        for a in [
-            &["open", "vnc://192.168.1.20"][..],
-            &["open", "VNC://dev@host:5901"],
-            &["open", "-g", "vnc://host"],
-            &["open", "smb://host/share"],
-            &["open", "cifs://host/share"],
-            &["open", "afp://host/share"],
-            &["open", "nfs://host/share"],
-            &["open", "ftp://host/file"],
+        for (kind, opened) in [
+            (
+                Opens::Screen,
+                &[
+                    &["open", "vnc://192.168.1.20"][..],
+                    &["open", "VNC://dev@host:5901"],
+                    &["open", "-g", "vnc://host"],
+                    &["open", "-u", "vnc://host"],
+                    &["open", "-uvnc://lab"],
+                    &["open", "-guVNC://lab"],
+                    &["open", "--url=vnc://lab"],
+                    &["open", "/tmp/Desk.vncloc"],
+                    &["open", "-g", "/tmp/Desk.VNCLOC"],
+                ][..],
+            ),
+            (
+                Opens::Files,
+                &[
+                    &["open", "smb://host/share"],
+                    &["open", "-usmb://host/share"],
+                    &["open", "--url=smb://host/share"],
+                    &["open", "cifs://host/share"],
+                    &["open", "-ucifs://host/share"],
+                    &["open", "afp://host/share"],
+                    &["open", "-uafp://host/share"],
+                    &["open", "nfs://host/share"],
+                    &["open", "-unfs://host/share"],
+                    &["open", "ftp://host/file"],
+                    &["open", "-uftp://host/file"],
+                    &["open", "ftps://host/file"],
+                    &["open", "-uftps://host/file"],
+                    &["open", "/tmp/Share.afploc"],
+                    &["open", "/tmp/Site.ftploc"],
+                ],
+            ),
+            // Whatever else it opens, it can run commands.
+            (
+                Opens::Runs,
+                &[
+                    &["open", "-ussh://host"],
+                    &["open", "--url=ssh://host"],
+                    &["open", "-ux-man-page://ls"],
+                    &["open", "vnc://host", "/tmp/x.command"],
+                    &["open", "-a", "Terminal", "vnc://host"],
+                    &["open", "-navnc://host"],
+                    &["open", "smb://host/share/x.app"],
+                ],
+            ),
         ] {
-            let d = decide_ask(Asker::Open, &args(a), true, Some(&s));
-            assert_eq!((d.would, d.rule), (Verdict::Log, Some(OTHER_APP_RULE)), "{a:?}");
-            assert_eq!(decide_ask(Asker::Open, &args(a), true, None), NOT_OURS, "the developer's own: {a:?}");
+            for a in opened {
+                assert_eq!(opens(a), Some(kind), "{a:?}");
+                let d = decide_ask(Asker::Open, &args(a), true, Some(&s));
+                assert_eq!((d.would, d.rule), (Verdict::Log, Some(OTHER_APP_RULE)), "{a:?}");
+                assert_eq!(d.reason.contains("run commands"), kind == Opens::Runs, "{a:?}");
+                assert_eq!(decide_ask(Asker::Open, &args(a), true, None), NOT_OURS, "the developer's own: {a:?}");
+            }
         }
-        for a in [&["open", "https://example.com/vnc://x"][..], &["open", "http://localhost:3000"], &["open", "mailto:x@example.com"], &["open", "vnc"], &["open", "./smb"], &["open", "."]] {
+        for a in [
+            &["open", "https://example.com/vnc://x"][..],
+            &["open", "https://example.com/?next=vnc://x"],
+            &["open", "-uhttps://test.org/?next=vnc://x"],
+            &["open", "http://localhost:3000"],
+            &["open", "mailto:x@example.com"],
+            &["open", "vnc"],
+            &["open", "./smb"],
+            &["open", "x.vncloc.txt"],
+            &["open", "."],
+        ] {
             assert_eq!(decide_ask(Asker::Open, &args(a), true, Some(&s)), NOT_OURS, "{a:?}");
+        }
+    }
+
+    /// A session of code from outside is told of an open that only connects to
+    /// another machine, as any session is, and refused one that can run
+    /// commands outside it, a URL beside it or not.
+    #[test]
+    fn code_from_outside_is_told_of_a_url_that_connects_and_refused_what_runs_commands() {
+        for kind in [AgentKind::Remote, AgentKind::Exposed, AgentKind::Content] {
+            let tag = AgentTag { kind, ..session("800.2") };
+            assert!(tag.profile().asking_refused, "{kind:?}");
+            let would = |a: &[&str], whole| {
+                let d = decide_run(Run::Ask(Asker::Open), &args(a), whole, Some(&tag));
+                assert!(d == NOT_OURS || d.rule == Some(OTHER_APP_RULE), "{a:?}");
+                d.would
+            };
+            for a in [&["open", "vnc://host"][..], &["open", "-uvnc://host"], &["open", "/tmp/Desk.vncloc"], &["open", "smb://host/share"], &["open", "ftps://host/x"]] {
+                assert_eq!(would(a, true), Verdict::Log, "{kind:?} {a:?}");
+                assert_eq!(would(a, false), Verdict::Deny, "{kind:?}, not read whole: {a:?}");
+            }
+            for a in [&["open", "ssh://host"][..], &["open", "-ussh://host"], &["open", "x-man-page://ls"], &["open", "-a", "Terminal"], &["open", "vnc://host", "/tmp/x.command"], &["open", "/tmp/x.sh"]] {
+                assert_eq!(would(a, true), Verdict::Deny, "{kind:?} {a:?}");
+            }
+            assert_eq!(would(&["open", "https://example.com"], true), Verdict::Allow, "{kind:?}");
         }
     }
 
