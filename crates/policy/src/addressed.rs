@@ -80,7 +80,7 @@ const PORTS: [(u16, u16, Kind); 27] = [
 /// Names of well-known services, each whole, or, with a dot first, every name
 /// under it. A name that also serves much else, such as www.googleapis.com or
 /// graph.microsoft.com, is left out.
-const HOSTS: [(&str, Kind); 34] = [
+const HOSTS: [(&str, Kind); 33] = [
     ("pastebin.com", Kind::Pasted),
     ("gist.github.com", Kind::Pasted),
     ("dpaste.com", Kind::Pasted),
@@ -96,7 +96,8 @@ const HOSTS: [(&str, Kind); 34] = [
     ("chat.googleapis.com", Kind::Webhook),
     ("hooks.zapier.com", Kind::Webhook),
     ("webhook.site", Kind::Webhook),
-    ("storage.googleapis.com", Kind::Stored),
+    // Not storage.googleapis.com itself: a browser driver's ordinary download
+    // comes from a bucket named in its path.
     (".storage.googleapis.com", Kind::Stored),
     (".blob.core.windows.net", Kind::Stored),
     (".dfs.core.windows.net", Kind::Stored),
@@ -258,7 +259,6 @@ mod tests {
                     "s3.wasabisys.com",
                     "s3.eu-central-1.wasabisys.com",
                     "bucket.oss-cn-hangzhou.aliyuncs.com",
-                    "storage.googleapis.com",
                     "bucket.storage.googleapis.com",
                     "account.blob.core.windows.net",
                     "0123.r2.cloudflarestorage.com",
@@ -317,12 +317,12 @@ mod tests {
         }
     }
 
-    /// Of the hosts told once for an account, one alone has a kind, and no
-    /// list of a session's own holds one that does.
+    /// No host told once for an account has a kind, nor does any on a list of
+    /// a session's own.
     #[test]
-    fn the_hosts_work_needs_have_no_kind_but_one() {
+    fn the_hosts_work_needs_have_no_kind() {
         let kinded: Vec<&str> = crate::often::HOSTS.into_iter().filter(|h| named(h).is_some()).collect();
-        assert_eq!(kinded, ["storage.googleapis.com"]);
+        assert!(kinded.is_empty(), "{kinded:?}");
         for h in crate::net::LISTS.iter().flat_map(|l| l.hosts()) {
             assert_eq!(named(h), None, "{h}");
         }

@@ -302,7 +302,7 @@ mod tests {
         }
         assert_eq!(apart("tcp:127.0.0.1:5432", None), None);
         for k in crate::addressed::KINDS {
-            for t in ["203.0.113.9:25", "tcp:203.0.113.9:443 (storage.googleapis.com)"] {
+            for t in ["203.0.113.9:25", "tcp:203.0.113.9:443 (bucket.storage.googleapis.com)"] {
                 assert_eq!(apart(t, Some(k.reason())), Some(k.at()), "{t}");
             }
         }

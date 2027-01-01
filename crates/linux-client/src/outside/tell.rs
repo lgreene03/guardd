@@ -1366,7 +1366,7 @@ mod tests {
             (443, 1, &["pastebin.com"], Service::Pasted),
             (443, 1, &["example.com", "hooks.slack.com"], Service::Webhook),
             (443, 1, &["bucket.s3.eu-west-1.amazonaws.com"], Service::Stored),
-            (443, 1, &["storage.googleapis.com"], Service::Stored),
+            (443, 1, &["bucket.storage.googleapis.com"], Service::Stored),
         ] {
             for verdict in [Verdict::Told, Verdict::WouldRefuse, Verdict::Refused] {
                 let e = e(verdict, Class::Other, port, kind);
