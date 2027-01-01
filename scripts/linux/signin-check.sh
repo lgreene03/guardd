@@ -21,8 +21,8 @@
 #               the session, naming A's fingerprint, the pid and file of the
 #               ssh that signed in (the pidfd the proxy kept), and what ssh
 #               was given to reach
-#   again       a second sign-in to A, in the same session and in another, is
-#               not told again
+#   again       two sign-ins to A in a second session: neither is told as
+#               new, and the session is told of its first
 #   second      a sign-in to server B, another key, is told
 #   developer   the developer's own sign-in to a server never seen is not
 #               told, and nothing is recorded outside every session
@@ -40,7 +40,7 @@
 #               answer, and a sign-in it sends is neither told nor recorded
 #   hold        with every question to guardd-linux held 3 s, a session's
 #               first signature is held up by no more than 2.5 s beyond that
-#   restart     after guardd-linux restarts, A is not told again; after the
+#   restart     after guardd-linux restarts, A is not told as new again; after the
 #               record is removed and guardd-linux restarts, it is, once
 #   stalled     the keys' agent, a stand-in that writes down what reaches it
 #               (keys-agent-standin.py), is stopped by SIGSTOP while a
@@ -249,6 +249,7 @@ fp_of() { ssh-keygen -lf "$W/host-$1.pub" | cut -d' ' -f2 | sed 's/^SHA256://'; 
 # refused, charged, outside, hosts.
 q() { python3 -I "$QUERY" "$@" "$LOG" 2> /dev/null; }
 told() { python3 -I "$QUERY" told "$LOG" "$(fp_of "$1")" 2> /dev/null; }
+known() { python3 -I "$QUERY" known "$LOG" "$(fp_of "$1")" 2> /dev/null; }
 # wait_told HOST N: HOST's fingerprint is told N times within 5 s.
 wait_told() {
 	w_i=0
@@ -335,11 +336,11 @@ echo "== again"
 out=$(SESS "ssh $SSH_OPTS -p $(port_of a) $ACCOUNT@127.0.0.1; ssh $SSH_OPTS -p $(port_of a) $ACCOUNT@127.0.0.1")
 [ "$out" = "signed-in
 signed-in" ]
-judge $? "two sign-ins to A in one session work, another session's too"
+judge $? "two sign-ins to A in a second session work"
 sleep 1.5
-out=$(told a)
-[ "$out" = 1 ]
-judge $? "and none is told again: A is told once for the account, not for each session or sign-in"
+out="$(told a) $(known a)"
+[ "$out" = "1 1" ]
+judge $? "A is told as new once for the account, and as known once for this session, not for each sign-in ($out)"
 
 echo "== second"
 out=$(SESS "ssh $SSH_OPTS -p $(port_of b) $ACCOUNT@127.0.0.1")
@@ -424,7 +425,7 @@ start_guardd
 out=$(SESS "ssh $SSH_OPTS -p $(port_of a) $ACCOUNT@127.0.0.1")
 sleep 1.5
 [ "$out" = signed-in ] && [ "$(told a)" = 1 ]
-judge $? "after guardd-linux restarts, A is not told again, the record being read at its start"
+judge $? "after guardd-linux restarts, A is not told as new again, the record being read at its start"
 stop_guardd
 rm -f "$RECORD"
 start_guardd

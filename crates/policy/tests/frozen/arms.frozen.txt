@@ -48,7 +48,7 @@
 /.claude/settings.local.json	macos: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /.codex	macos: - | - | - | - | - | folder of agent skills, commands, subagents or plugins/pl/None | *A-.ae5ef7	linux: - | - | - | - | - | folder of agent skills, commands, subagents or plugins/pl/None | *A-.ae5ef7
 /.codex/auth.json	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/.codex/config.toml	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/.codex/config.toml	macos: - | - | - | - | agent or editor settings/p/Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings/p/Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /.config	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /.config/1password	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /.config/@trezor	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
@@ -446,7 +446,7 @@
 /Users/e2/.claude/settings.local.json	macos: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /Users/e2/.codex	macos: - | R-011/CodexLogin/1/Codex login token | R-011/CodexLogin/1/Codex login token | - | - | folder of agent or editor settings//Some(Signed(CodexLogin)) | *A-.ae5ef7	linux: - | - | - | - | - | folder of agent skills, commands, subagents or plugins/pl/None | *A-.ae5ef7
 /Users/e2/.codex/auth.json	macos: R-011/CodexLogin/1/Codex login token | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.codex/config.toml	macos: - | - | - | - | agent or editor settings//Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.codex/config.toml	macos: - | - | - | - | agent or editor settings//Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings/p/Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /Users/e2/.config	macos: - | R-006/Folder/0/folder holding protected files | - | - | - | folder holding startup or settings files//None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.config/1password	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.config/@trezor	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
@@ -484,7 +484,7 @@
 /Users/e2/.config/gh	macos: - | R-004/GhHosts/1/GitHub CLI token file | R-004/GhHosts/1/GitHub CLI token file | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.config/gh/hosts.yml	macos: R-004/GhHosts/1/GitHub CLI token file | R-004/GhHosts/1/GitHub CLI token file | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.config/gh/zq	macos: - | R-004/GhHosts/1/GitHub CLI token file | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.config/git	macos: - | - | - | - | - | folder of git configuration//None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.config/git	macos: - | R-004/GitCredentials/1/git credential store | R-004/GitCredentials/1/git credential store | - | - | folder of git configuration//None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.config/git/config	macos: - | - | - | - | git configuration//None | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.config/github-copilot	macos: - | R-011/CopilotLogin/1/GitHub Copilot token | R-011/CopilotLogin/1/GitHub Copilot token | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.config/github-copilot/apps.json	macos: R-011/CopilotLogin/1/GitHub Copilot token | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
@@ -547,13 +547,13 @@
 /Users/e2/.electrum	macos: - | R-019/Wallet/0/cryptocurrency wallet | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.electrum/wallets	macos: - | R-019/Wallet/0/cryptocurrency wallet | R-019/Wallet/0/cryptocurrency wallet | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.electrum/wallets/zq	macos: R-019/Wallet/0/cryptocurrency wallet | R-019/Wallet/0/cryptocurrency wallet | R-019/Wallet/0/cryptocurrency wallet | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.fnm	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.fnm/node-versions	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.fnm/node-versions/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.fnm/node-versions/zq/installation	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.fnm/node-versions/zq/installation/bin	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.fnm/node-versions/zq/installation/bin/node	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.fnm/node-versions/zq/installation/bin/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.fnm	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.fnm/node-versions	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.fnm/node-versions/zq	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.fnm/node-versions/zq/installation	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.fnm/node-versions/zq/installation/bin	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.fnm/node-versions/zq/installation/bin/node	macos: - | - | - | - | program on the PATH/b/None | - | L013.2d761a,D013.a28af8,L013.2d761a	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.fnm/node-versions/zq/installation/bin/zq	macos: - | - | - | - | program on the PATH/b/None | - | L013.2d761a,D013.a28af8,L013.2d761a	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.fnm/node-versions/zq/installation/lib	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.gdbinit	macos: - | - | - | - | tool settings//None | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.gem	macos: - | R-010/RegistryToken/1/package registry token | R-010/RegistryToken/1/package registry token | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
@@ -617,13 +617,13 @@
 /Users/e2/.local/share/fish/vendor_functions.d/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.local/share/flatpak/overrides	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.local/share/flatpak/overrides/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.local/share/fnm	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.local/share/fnm/node-versions	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.local/share/fnm/node-versions/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.local/share/fnm/node-versions/zq/installation	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.local/share/fnm/node-versions/zq/installation/bin	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.local/share/fnm/node-versions/zq/installation/bin/node	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.local/share/fnm/node-versions/zq/installation/bin/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.local/share/fnm	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.local/share/fnm/node-versions	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.local/share/fnm/node-versions/zq	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.local/share/fnm/node-versions/zq/installation	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.local/share/fnm/node-versions/zq/installation/bin	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.local/share/fnm/node-versions/zq/installation/bin/node	macos: - | - | - | - | program on the PATH/b/None | - | L013.2d761a,D013.a28af8,L013.2d761a	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.local/share/fnm/node-versions/zq/installation/bin/zq	macos: - | - | - | - | program on the PATH/b/None | - | L013.2d761a,D013.a28af8,L013.2d761a	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.local/share/fnm/node-versions/zq/installation/lib	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.local/share/keyrings	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.local/share/keyrings/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
@@ -688,13 +688,13 @@
 /Users/e2/.npm-global/lib	macos: - | - | - | - | - | folder of installed program code/i/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.npm-global/lib/node_modules	macos: - | - | - | - | - | folder of installed program code/i/None | *A-.ae5ef7	linux: - | - | - | - | - | folder of an agent's own npm package//None | *A-.ae5ef7
 /Users/e2/.npmrc	macos: R-003/Npmrc/1/npm token file | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | tool settings/p/None | - | D013.19fc6a,D013.73db08,D013.19fc6a
-/Users/e2/.nvm	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.nvm/versions	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.nvm/versions/node	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.nvm/versions/node/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.nvm/versions/node/zq/bin	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.nvm/versions/node/zq/bin/node	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
-/Users/e2/.nvm/versions/node/zq/bin/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.nvm	macos: - | - | - | - | - | folder of shell profiles/x/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.nvm/versions	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.nvm/versions/node	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.nvm/versions/node/zq	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.nvm/versions/node/zq/bin	macos: - | - | - | - | - | folder of programs on the PATH/b/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.nvm/versions/node/zq/bin/node	macos: - | - | - | - | program on the PATH/b/None | - | L013.2d761a,D013.a28af8,L013.2d761a	linux: - | - | - | - | - | - | *A-.ae5ef7
+/Users/e2/.nvm/versions/node/zq/bin/zq	macos: - | - | - | - | program on the PATH/b/None | - | L013.2d761a,D013.a28af8,L013.2d761a	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.nvm/versions/node/zq/lib	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.oh-my-zsh	macos: - | - | - | - | - | folder holding startup or settings files/x/None | *A-.ae5ef7	linux: - | - | - | - | - | - | *A-.ae5ef7
 /Users/e2/.oh-my-zsh/custom/zq	macos: - | - | - | - | shell profile/x/None | folder of shell profiles/x/None | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | - | - | *A-.ae5ef7
@@ -2055,7 +2055,7 @@
 /home/e2/.claude/settings.local.json	macos: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /home/e2/.codex	macos: - | - | - | - | - | folder of agent skills, commands, subagents or plugins/pl/None | *A-.ae5ef7	linux: - | R-011/CodexLogin/1/Codex login token | R-011/CodexLogin/1/Codex login token | - | - | folder of agent or editor settings//None | *A-.ae5ef7
 /home/e2/.codex/auth.json	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: R-011/CodexLogin/1/Codex login token | - | - | - | - | - | *A-.ae5ef7
-/home/e2/.codex/config.toml	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | agent or editor settings//Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
+/home/e2/.codex/config.toml	macos: - | - | - | - | agent or editor settings/p/Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings//Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /home/e2/.config	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-006/Folder/0/folder holding protected files | - | - | - | folder holding startup or settings files//None | *A-.ae5ef7
 /home/e2/.config/1password	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-019/PasswordStore/0/password manager store | R-019/PasswordStore/0/password manager store | - | - | - | *A-.ae5ef7
 /home/e2/.config/@trezor	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-019/Wallet/0/cryptocurrency wallet | - | - | - | - | *A-.ae5ef7
@@ -2093,7 +2093,7 @@
 /home/e2/.config/gh	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-004/GhHosts/1/GitHub CLI token file | R-004/GhHosts/1/GitHub CLI token file | - | - | - | *A-.ae5ef7
 /home/e2/.config/gh/hosts.yml	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: R-004/GhHosts/1/GitHub CLI token file | R-004/GhHosts/1/GitHub CLI token file | - | - | - | - | *A-.ae5ef7
 /home/e2/.config/gh/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-004/GhHosts/1/GitHub CLI token file | - | - | - | - | *A-.ae5ef7
-/home/e2/.config/git	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | folder of git configuration//None | *A-.ae5ef7
+/home/e2/.config/git	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-004/GitCredentials/1/git credential store | R-004/GitCredentials/1/git credential store | - | - | folder of git configuration//None | *A-.ae5ef7
 /home/e2/.config/git/config	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | git configuration//None | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /home/e2/.config/github-copilot	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-011/CopilotLogin/1/GitHub Copilot token | R-011/CopilotLogin/1/GitHub Copilot token | - | - | - | *A-.ae5ef7
 /home/e2/.config/github-copilot/apps.json	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: R-011/CopilotLogin/1/GitHub Copilot token | - | - | - | - | - | *A-.ae5ef7
@@ -3940,7 +3940,7 @@
 /root/.claude/settings.local.json	macos: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings/p/Some(Signed(ClaudeLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /root/.codex	macos: - | - | - | - | - | folder of agent skills, commands, subagents or plugins/pl/None | *A-.ae5ef7	linux: - | R-011/CodexLogin/1/Codex login token | R-011/CodexLogin/1/Codex login token | - | - | folder of agent or editor settings//None | *A-.ae5ef7
 /root/.codex/auth.json	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: R-011/CodexLogin/1/Codex login token | - | - | - | - | - | *A-.ae5ef7
-/root/.codex/config.toml	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | agent or editor settings//Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
+/root/.codex/config.toml	macos: - | - | - | - | agent or editor settings/p/Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a	linux: - | - | - | - | agent or editor settings//Some(Signed(CodexLogin)) | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /root/.config	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-006/Folder/0/folder holding protected files | - | - | - | folder holding startup or settings files//None | *A-.ae5ef7
 /root/.config/1password	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-019/PasswordStore/0/password manager store | R-019/PasswordStore/0/password manager store | - | - | - | *A-.ae5ef7
 /root/.config/@trezor	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-019/Wallet/0/cryptocurrency wallet | - | - | - | - | *A-.ae5ef7
@@ -3978,7 +3978,7 @@
 /root/.config/gh	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-004/GhHosts/1/GitHub CLI token file | R-004/GhHosts/1/GitHub CLI token file | - | - | - | *A-.ae5ef7
 /root/.config/gh/hosts.yml	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: R-004/GhHosts/1/GitHub CLI token file | R-004/GhHosts/1/GitHub CLI token file | - | - | - | - | *A-.ae5ef7
 /root/.config/gh/zq	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-004/GhHosts/1/GitHub CLI token file | - | - | - | - | *A-.ae5ef7
-/root/.config/git	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | - | folder of git configuration//None | *A-.ae5ef7
+/root/.config/git	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-004/GitCredentials/1/git credential store | R-004/GitCredentials/1/git credential store | - | - | folder of git configuration//None | *A-.ae5ef7
 /root/.config/git/config	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | - | - | - | git configuration//None | - | D013.19fc6a,D013.73db08,D013.19fc6a
 /root/.config/github-copilot	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: - | R-011/CopilotLogin/1/GitHub Copilot token | R-011/CopilotLogin/1/GitHub Copilot token | - | - | - | *A-.ae5ef7
 /root/.config/github-copilot/apps.json	macos: - | - | - | - | - | - | *A-.ae5ef7	linux: R-011/CopilotLogin/1/GitHub Copilot token | - | - | - | - | - | *A-.ae5ef7

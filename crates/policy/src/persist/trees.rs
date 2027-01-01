@@ -322,6 +322,11 @@ fn cache(platform: Platform, all: &[&str]) -> Option<usize> {
     Some(all.len() - rest.len() + of.len())
 }
 
+/// Whether `all` is in a package manager's cache.
+pub(super) fn in_a_cache(platform: Platform, all: &[&str]) -> bool {
+    cache(platform, all).is_some()
+}
+
 /// Whether `all` is a package manager's cache, or is in one or above one.
 fn about_caches(platform: Platform, all: &[&str]) -> bool {
     crate::below_home(platform, all).is_some_and(|rest| CACHES.iter().any(|c| c.iter().zip(rest).all(|(c, r)| *c == "*" || c == r)))
@@ -345,7 +350,7 @@ fn yarded(platform: Platform, all: &[&str], project: Option<&str>) -> Option<usi
 
 /// The names a project's settings lie under, or are, which end the path of
 /// the folder they are the settings of.
-const SETTINGS_NAMES: [&str; 13] = [
+const SETTINGS_NAMES: [&str; 24] = [
     ".git",
     ".github",
     ".vscode",
@@ -357,8 +362,19 @@ const SETTINGS_NAMES: [&str; 13] = [
     ".cursor",
     ".gemini",
     ".codex",
+    ".kiro",
     ".agents",
     ".opencode",
+    "claude.md",
+    "claude.local.md",
+    "agents.md",
+    "agents.override.md",
+    "gemini.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".amazonq",
+    ".cline",
+    ".clinerules",
 ];
 
 /// What a refused file or folder is, by whose ground decides it.
@@ -1448,6 +1464,22 @@ mod tests {
     fn put_at(trees: &mut Trees, platform: Platform, t: &AgentTag, path: &str, folder: bool) -> Settled {
         let d = decide_put_on(platform, path, folder, Some(t), &Code::UNKNOWN, is_agent(t).then_some(APP));
         trees.settle(platform, path, folder, t, Some(APP), d)
+    }
+
+    /// pip's checkout of a repository that brings its own instructions for
+    /// agents, in a temporary folder the build made, goes on.
+    #[test]
+    fn a_builds_own_checkout_may_bring_instructions_for_agents() {
+        let s = script("7.1");
+        for platform in BOTH {
+            let mut trees = seen(&[&s]);
+            trees.made(Some(&s), "/tmp/pip-req-build-ab12", None);
+            for path in ["/tmp/pip-req-build-ab12/AGENTS.md", "/tmp/pip-req-build-ab12/lib/CLAUDE.md"] {
+                let d = decide_put_on(platform, path, false, Some(&s), &Code::UNKNOWN, None);
+                assert_eq!(d.would, Verdict::Deny, "{platform:?} {path}: alone");
+                assert_eq!(trees.settle(platform, path, false, &s, None, d).decision.would, Verdict::Allow, "{platform:?} {path}");
+            }
+        }
     }
 
     fn refused(trees: &mut Trees, t: &AgentTag, path: &str) {

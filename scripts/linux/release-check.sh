@@ -69,10 +69,10 @@
 #               developer, near misses let through
 #   attackpersist
 #               daemon-check.sh setup, attackpersist and cleanup: the
-#               browsers' native messaging hosts in a home, a session's writes
-#               refused under R-013 and recorded by the place, the
-#               developer's let through; a Chromium profile's settings and
-#               extensions, no places for now, let through
+#               browsers' native messaging hosts and installed extensions, and
+#               two editors' extensions, in a home, a session's writes refused under R-013 and recorded by
+#               the place, the developer's let through; a Chromium profile's
+#               settings, no places for now, let through
 #   rootsession daemon-check.sh setup, rootsession and cleanup: ATT&CK's
 #               places outside the homes, refused to sessions started as
 #               root and recorded by the place, root's own writes outside
@@ -201,7 +201,8 @@
 #   signin      signin-check.sh, the SSH new-host tell (R-039): a stand-in
 #               agent's sign-in through Guard's proxy to stand-in sshds on
 #               127.0.0.1, each with a host key of its own, told once with the
-#               key's fingerprint and not again, another server's told, the
+#               key's fingerprint and not again, another server's told, a
+#               known one's told once in each later session, the
 #               developer's own never, nine new hosts in an hour told eight
 #               and one line for the rest, the record of hosts root's, mode
 #               600 and kept from a session and from the proxy's account, no
@@ -224,7 +225,8 @@
 #               --volume, one mounted before the daemon starts and one after,
 #               a write told once for a session and a read told, forgotten at
 #               its unmount, an image its disk calls fixed not judged,
-#               --volume-own, --volumes off, and --volumes refused refused at
+#               --volume-own, a loopback NFS share under the default,
+#               --volumes off, and --volumes refused refused at
 #               the start; it stops unless the guest holds the marker
 #               scripts/vm/start-contained.sh leaves, so the VM is started
 #               contained; a disposable account, losetup and mkfs.ext4,
@@ -365,7 +367,7 @@ sshagent:46
 persist:181
 reads:66
 attackcred:85
-attackpersist:36
+attackpersist:44
 rootsession:127
 outside:430
 install:60
@@ -385,26 +387,26 @@ remote:67
 exposed:59
 content:65
 canaries:20
-network:232
+network:239
 tripwire:48
 signin:39
 netdefault:35
-volume:25
+volume:36
 input:51
 rootsock:56
 guardfiles:134
 phrase:87
-traces:48
+traces:50
 disguise:40
 credplaces:85
 foldermoves:190
-sysplaces:49
+sysplaces:64
 evasion:56
 traceprogs:45
-programs:85
+programs:90
 devices:60
 behave:50
-agentsfound:82
+agentsfound:110
 deb:35
 deb-life:113
 left:227

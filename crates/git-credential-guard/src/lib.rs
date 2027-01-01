@@ -1,8 +1,9 @@
 //! Guard's own credential helper for git on Linux, `git-credential-guard`.
 //!
-//! It speaks git's credential-helper protocol (`git-credential(1)`) for one
-//! file, the developer's `~/.git-credentials`, in the format
-//! `git-credential-store(1)` gives it, and for nothing else: `get` prints
+//! It speaks git's credential-helper protocol (`git-credential(1)`) for the
+//! two files `git-credential-store(1)` keeps logins in, the developer's
+//! `~/.git-credentials` and `~/.config/git/credentials`, in the format it
+//! gives them, and for nothing else: `get` prints
 //! the first stored credential that matches git's request, `store` puts a
 //! credential first and drops the line it replaces, and `erase` removes
 //! the lines that match. It runs no other program and reads no git
@@ -20,7 +21,7 @@
 use std::fmt::Write as _;
 use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -494,4 +495,33 @@ pub fn run(op: &str, input: &[u8], store: &Path, wait: Duration) -> Result<Vec<u
         }
         _ => Ok(Vec::new()),
     }
+}
+
+/// git's two stores in `home`, in the order git looks in them. The second is
+/// where `XDG_CONFIG_HOME` puts it when unset: a caller's setting is not
+/// followed.
+pub fn stores_in(home: &Path) -> [PathBuf; 2] {
+    [home.join(".git-credentials"), home.join(".config/git/credentials")]
+}
+
+/// [`run`] over `stores`, as git-credential-store runs over its own: the first
+/// answer is given, a login is erased from each, and is stored in the first
+/// store there is, or the first of all with none.
+pub fn run_in(op: &str, input: &[u8], stores: &[PathBuf], wait: Duration) -> Result<Vec<u8>, String> {
+    let there = |s: &&PathBuf| s.symlink_metadata().is_ok();
+    let used = match op {
+        "store" => stores.iter().find(there).or(stores.first()).into_iter().collect::<Vec<_>>(),
+        _ => stores.iter().collect(),
+    };
+    let mut failed = None;
+    for store in used {
+        match run(op, input, store, wait) {
+            Ok(out) if !out.is_empty() => return Ok(out),
+            Ok(_) => {}
+            // A store that cannot be read hides no login in the next, nor
+            // keeps one there from being erased.
+            Err(e) => failed = Some(failed.map_or(e.clone(), |f: String| format!("{f}; {e}"))),
+        }
+    }
+    failed.map_or(Ok(Vec::new()), Err)
 }

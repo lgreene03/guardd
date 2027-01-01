@@ -31,7 +31,7 @@
 #     of the table's and is not told; and a stand-in under another name, a
 #     copy of a stand-in the table names, is not told, which is the stated gap
 #     shown rather than hidden;
-#   - told, by what a command does and not its name: each of thirty-one commands in a
+#   - told, by what a command does and not its name: each of thirty-six commands in a
 #     session (a pipe from base64 -d into sh, from curl of a local file into sh
 #     and into python3, code that decodes more, a source file named in /tmp given
 #     to a compiler, a cron table cleared, a program of a shared folder under
@@ -42,7 +42,7 @@
 #     the compiler, crontab and sleep being stand-ins that do nothing; so are a
 #     shell whose environment turns its history off and a shell given what a
 #     fetch writes with no pipe; the same kind twice in a session is one record;
-#     and the developer's own run of all thirty-one leaves none;
+#     and the developer's own run of all thirty-six leaves none;
 #   - recorded, not judged: where insmod, modprobe, rmmod, lsmod, depmod and
 #     mail resolve on this machine, which is the fact the module class and the
 #     name family rest on;
@@ -56,7 +56,8 @@
 # no stand-in has a record, so every told case fails, and its help does not
 # name --session-tools, so the run stops at the freshness check.
 #
-# All of them passed in the Ubuntu VM, on 7.0, 85 of 85.
+# The commands from audit-changed on have no recorded run; all the rest passed
+# in the Ubuntu VM, on 7.0.
 set -u
 SRC=${SRC:-/home/admin/guard-src}
 OUT=${OUT:-/tmp/guard-programs-check}
@@ -65,18 +66,18 @@ W=/tmp/guard-programs-check-work
 S=/tmp/guard-programs-check-share
 AGENT=.local/share/claude/versions/9.9.9-guard-programs-check
 # PROVISIONAL: the passing cases a whole run has, counted by hand from the
-# cases below and confirmed on kernel 7.0 alone: the told arm's 78 (the install, the
+# cases below and confirmed on kernel 7.0 alone: the told arm's 83 (the install, the
 # unit, status, coverage, sixteen told, guard log's words twice, three runs of
 # one program in a new session told once, another program in a session, the
-# developer's runs, mail.mailutils, four lookalikes, the renamed copy, thirty-one
+# developer's runs, mail.mailutils, four lookalikes, the renamed copy, thirty-six
 # commands, a history off by the environment, a name written over a program's
 # own, a fetch with no pipe, a page written within an eval, seven more with no
 # pipe, one only printed, one kind
-# twice in a session and the developer's own of all thirty-one), the
+# twice in a session and the developer's own of all thirty-six), the
 # refusal of refused, the off arm's 5 (the install, the unit, status,
-# coverage and none told) and the uninstall's 1, 85. After the first passing
+# coverage and none told) and the uninstall's 1, 90. After the first passing
 # run on 7.0 and on 6.8 it is set to the cases that run passed.
-FLOOR=85
+FLOOR=90
 # Off Linux, or as another user than root, nothing is read or made.
 [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ] || {
 	echo "FAIL: programs-check runs as root inside the Linux VM"
@@ -140,7 +141,7 @@ install -m 0755 -o gprog1 -g gprog1 /usr/bin/env "/home/gprog1/$AGENT"
 install -d -m 0755 -o root -g root "$S" "$S/bin"
 # A copy of /bin/true under each name, never a link: the file the kernel runs
 # is the resolved one.
-for n in $PROGRAM_NAMES $LOOKALIKES mail.mailutils xmrig-copy gcc crontab sleep gunzip gpg truncate curl psql openssl strip xdotool mv objcopy sed flock mount cp; do
+for n in $PROGRAM_NAMES $LOOKALIKES mail.mailutils xmrig-copy gcc crontab sleep gunzip gpg truncate curl psql openssl strip xdotool mv objcopy sed flock mount cp auditctl nft sysctl btrfs electron; do
 	install -m 0755 -o root -g root /bin/true "$S/bin/$n"
 done
 BIN=$S/bin
@@ -283,9 +284,14 @@ command_of() {
 	shown-over) echo "$BIN/mount --bind x /usr/bin/ps" ;;
 	front-page) echo "$BIN/cp index.html /var/www/html/" ;;
 	sign-in-page) echo "$BIN/sed -i s/a/b/ /var/www/html/login.php" ;;
+	audit-changed) echo "$BIN/auditctl -l && $BIN/auditctl -e 0" ;;
+	firewall-changed) echo "$BIN/nft list ruleset && $BIN/nft flush ruleset" ;;
+	kernel-setting) echo "$BIN/sysctl -a && $BIN/sysctl -w kernel.yama.ptrace_scope=0" ;;
+	snapshot-deleted) echo "$BIN/btrfs subvolume list / && $BIN/btrfs subvolume delete x" ;;
+	launcher-named) echo "$BIN/electron --headless . && $BIN/electron --gpu-launcher=true ." ;;
 	esac
 }
-KINDS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait tracer-check history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in kernel-name altered-tool self-rewriting single-instance home-cipher shown-over front-page sign-in-page"
+KINDS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait tracer-check history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in kernel-name altered-tool self-rewriting single-instance home-cipher shown-over front-page sign-in-page audit-changed firewall-changed kernel-setting snapshot-deleted launcher-named"
 real() { readlink -f "$(command -v "$1")"; }
 # The program each command's telling names.
 program_of() {
@@ -304,6 +310,11 @@ program_of() {
 	single-instance) echo "$BIN/flock" ;;
 	shown-over) echo "$BIN/mount" ;;
 	front-page) echo "$BIN/cp" ;;
+	audit-changed) echo "$BIN/auditctl" ;;
+	firewall-changed) echo "$BIN/nft" ;;
+	kernel-setting) echo "$BIN/sysctl" ;;
+	snapshot-deleted) echo "$BIN/btrfs" ;;
+	launcher-named) echo "$BIN/electron" ;;
 	compiled) echo "$BIN/gcc" ;;
 	unscheduled) echo "$BIN/crontab" ;;
 	hangup-ignored) echo "$BIN/xmrigx" ;;
@@ -384,7 +395,7 @@ if [ "$(records "$from" rule=R-103 arg0=long-wait)" = 1 ]; then ok "command: the
 from=$(lines)
 for k in $KINDS; do developer "sh $S/do-$k" > /dev/null 2>&1; done
 sleep 1
-if [ "$(records "$from" rule=R-103)" = 0 ]; then ok "command: the developer's own run of all thirty-one, the control, leaves no record"; else bad "command: the developer's own left $(records "$from" rule=R-103) record(s)"; fi
+if [ "$(records "$from" rule=R-103)" = 0 ]; then ok "command: the developer's own run of all thirty-six, the control, leaves no record"; else bad "command: the developer's own left $(records "$from" rule=R-103) record(s)"; fi
 
 # ---- refused is no setting ----
 if sh "$PROGRAMS/guard-setup.sh" install --programs "$PROGRAMS" --no-ssh-agent --no-git-helper --network off --session-tools refused > "$OUT/install-refused.log" 2>&1; then

@@ -6,8 +6,9 @@
 //! passwords, or a command-line tool's login or private key ([`tools`]), nor give one another name by a link, rename, clone or
 //! exchange, where it could be read. These are lists of names, not every
 //! file that can hold a secret. Agents read `.env` files as ordinary work,
-//! so agent sessions are untouched, and outside any session nothing here
-//! applies. No exception or pause uncovers this rule.
+//! so an agent's session is refused none of them; its read of a shell's
+//! history is told ([`decide_history_read_on`]). Outside any session nothing
+//! here applies. No exception or pause uncovers this rule.
 
 use model::{AgentTag, Verdict};
 
@@ -106,8 +107,8 @@ pub const SAVED_LOGIN: Protected = Protected {
 /// psql's, MySQL's, irb's, redis-cli's, mongosh's, cqlsh's and sqlite3's
 /// history; a `.mcp.json`, `.cursor/mcp.json` or
 /// `.gemini/settings.json` in any folder, `~/.claude.json`,
-/// `~/.codex/config.toml`, and Claude's desktop app's
-/// `claude_desktop_config.json`; an `.npmrc` in any folder but a home
+/// `~/.codex/config.toml`, OpenClaw's `~/.openclaw/openclaw.json`, and
+/// Claude's desktop app's `claude_desktop_config.json`; an `.npmrc` in any folder but a home
 /// folder, whose own is R-003's; and `~/.vault-token`, `~/.pgpass` and
 /// `~/.my.cnf`. Case is folded and `.` and `..` resolved, as for protected
 /// files. The homes are the host's ([`secret_on`]).
@@ -151,7 +152,7 @@ pub fn secret_on(platform: Platform, path: &str) -> Option<Protected> {
             Some(COMMAND_HISTORY)
         }
         [".vault-token" | ".pgpass" | ".my.cnf"] => Some(SAVED_LOGIN),
-        [".claude.json"] | [".codex", "config.toml"] => Some(AGENT_CONFIG),
+        [".claude.json"] | [".codex", "config.toml"] | [".openclaw", "openclaw.json"] => Some(AGENT_CONFIG),
         ["library", "application support", "claude", "claude_desktop_config.json"] => Some(AGENT_CONFIG),
         [".bash_sessions", _, ..] if platform == Platform::MacOs => Some(HISTORY),
         [".histfile"] if platform == Platform::Linux => Some(HISTORY),
@@ -165,7 +166,7 @@ pub fn secret_on(platform: Platform, path: &str) -> Option<Protected> {
 /// macOS's `~/.bash_sessions`,
 /// fish's `~/.local/share/fish`, mongosh's `~/.mongodb/mongosh` and the
 /// folder above it, cqlsh's `~/.cassandra`, a `.cursor` or `.gemini` folder
-/// anywhere and Claude's desktop app's folder, `~/.config/Claude` on Linux. Files
+/// anywhere, OpenClaw's `~/.openclaw` and Claude's desktop app's folder, `~/.config/Claude` on Linux. Files
 /// known by their own names, `.env` and `.mcp.json` among them, keep those
 /// names in any folder. The folders above, such as a home folder,
 /// `~/.local/share` and `~/Library`, hold credentials too, so R-006 refuses
@@ -177,7 +178,7 @@ fn holds_secret(platform: Platform, path: &str) -> Option<Protected> {
         (Some([".zsh_sessions"] | [".local", "share", "fish"]), _) => Some(HISTORY),
         (Some([".bash_sessions"]), _) if platform == Platform::MacOs => Some(HISTORY),
         (Some([".mongodb"] | [".mongodb", "mongosh"] | [".cassandra"]), _) => Some(COMMAND_HISTORY),
-        (_, [.., ".cursor" | ".gemini"]) => Some(AGENT_CONFIG),
+        (_, [.., ".cursor" | ".gemini"]) | (Some([".openclaw"]), _) => Some(AGENT_CONFIG),
         (Some(["library", "application support", "claude"]), _) if platform == Platform::MacOs => Some(AGENT_CONFIG),
         (Some([".config", "claude"]), _) if platform == Platform::Linux => Some(AGENT_CONFIG),
         (Some(rest), _) => tools::holds(platform, rest),
@@ -189,7 +190,7 @@ fn holds_secret(platform: Platform, path: &str) -> Option<Protected> {
 /// fixed places, to know each by its file wherever it is later moved, goes
 /// into the folder at `path`: a home itself, and each folder on the way to
 /// one of those places, `~/.local`, `~/.local/share`, fish's folder,
-/// `~/.zsh_sessions`, `~/.codex`, `~/.cursor`, `~/.gemini`, mongosh's and
+/// `~/.zsh_sessions`, `~/.codex`, `~/.cursor`, `~/.gemini`, `~/.openclaw`, mongosh's and
 /// cqlsh's folders, and Claude's
 /// desktop app's folder and those above it, by `platform`'s places.
 /// `guardd-linux` walks so at its start. A file known by its name in any
@@ -206,7 +207,7 @@ pub fn walk_enters_on(platform: Platform, path: &str) -> bool {
     }
     matches!(
         (platform, rest),
-        (_, Some([] | [".local"] | [".local", "share"] | [".local", "share", "fish"] | [".zsh_sessions"] | [".codex"] | [".cursor"] | [".gemini"]))
+        (_, Some([] | [".local"] | [".local", "share"] | [".local", "share", "fish"] | [".zsh_sessions"] | [".codex"] | [".cursor"] | [".gemini"] | [".openclaw"]))
             | (_, Some([".mongodb"] | [".mongodb", "mongosh"] | [".cassandra"]))
             | (Platform::MacOs, Some([".bash_sessions"] | ["library"] | ["library", "application support"] | ["library", "application support", "claude"]))
             | (Platform::Linux, Some([".config"] | [".config", "claude"]))
@@ -290,6 +291,21 @@ pub fn decide_open_on(platform: Platform, path: &str, fflag: i32, agent: Option<
         || reads_secret_on(platform, path, fflag),
         "a .env file, history, agent configuration or saved token read from a script's session",
     )
+}
+
+/// The decision for an agent's open of `path` to read it by `program`, asked
+/// only for a shell's history: told, never refused. A shell reads its own as it
+/// starts, so one does so unsaid; and the history of an interpreter or a
+/// database client, which that program reads as it starts too, is none of this.
+pub fn decide_history_read_on(platform: Platform, path: &str, agent: Option<&AgentTag>, program: impl FnOnce() -> Option<String>) -> Decision {
+    let shell = |p: String| {
+        let name = p.rsplit('/').next().unwrap_or_default();
+        crate::commands::is_shell(name) || crate::commands::is_shell(crate::commands::unversioned(name))
+    };
+    if !agent.is_some_and(crate::persist::is_agent) || secret_on(platform, path) != Some(HISTORY) || program().is_some_and(shell) {
+        return NOT_OURS;
+    }
+    Decision { would: Verdict::Log, rule: Some(RULE), reason: "your shell history read in an agent's session" }
 }
 
 /// [`decide_open`] of a file by its real name, `alone` if it has no other:
@@ -415,6 +431,7 @@ const FIXED_ON_LINUX: &[NameAt] = &[
     at(&[".my.cnf"], Above::Home, NameKind::File),
     at(&[".claude.json"], Above::Home, NameKind::File),
     at(&[".codex", "config.toml"], Above::Home, NameKind::File),
+    at(&[".openclaw", "openclaw.json"], Above::Home, NameKind::File),
     at(&[".config", "claude", "claude_desktop_config.json"], Above::Home, NameKind::File),
     at(&[".zsh_sessions"], Above::Home, NameKind::Within),
     at(&[".cursor"], Above::Any, NameKind::Folder),
@@ -425,6 +442,7 @@ const FIXED_ON_LINUX: &[NameAt] = &[
     at(&[".mongodb"], Above::Home, NameKind::Folder),
     at(&[".mongodb", "mongosh"], Above::Home, NameKind::Folder),
     at(&[".cassandra"], Above::Home, NameKind::Folder),
+    at(&[".openclaw"], Above::Home, NameKind::Folder),
     // The folders between a home and its fixed places.
     at(&[".local"], Above::Home, NameKind::Folder),
     at(&[".local", "share"], Above::Home, NameKind::Folder),
@@ -630,6 +648,32 @@ pub(crate) mod tests {
         }
         let script = tag(AgentKind::InstallScript);
         assert_eq!(decide_open("/Users/e2/work/app/package.json", READ, Some(&script)), NOT_OURS);
+    }
+
+    /// An agent's read of a shell's history is told, whatever reads it but a
+    /// shell; another tool's history, a file of that name elsewhere and the
+    /// developer's own read are not.
+    #[test]
+    fn an_agents_read_of_a_shells_history_is_told_and_a_shells_own_is_not() {
+        let by = |program: &'static str| move || Some(program.to_owned());
+        let told = |platform, path: &str, kind, program| decide_history_read_on(platform, path, Some(&tag(kind)), by(program)).would == Verdict::Log;
+        for (platform, home) in [(Platform::MacOs, "/Users/dev"), (Platform::Linux, "/home/dev")] {
+            for place in [".zsh_history", ".bash_history", ".zsh_sessions/x.history", ".local/share/fish/fish_history"] {
+                let path = format!("{home}/{place}");
+                for program in ["/bin/cat", "/usr/bin/python3", "/Users/dev/.local/bin/claude"] {
+                    assert!(told(platform, &path, AgentKind::ClaudeCode, program), "{program} {path}");
+                }
+                for program in ["/bin/zsh", "/opt/homebrew/bin/bash", "/usr/bin/fish", "/usr/bin/zsh-5.9"] {
+                    assert!(!told(platform, &path, AgentKind::ClaudeCode, program), "{program} {path}");
+                }
+                assert!(!told(platform, &path, AgentKind::InstallScript, "/bin/cat"), "a script's is refused");
+                assert_eq!(decide_history_read_on(platform, &path, None, by("/bin/cat")), NOT_OURS, "the developer's");
+                assert!(decide_history_read_on(platform, &path, Some(&tag(AgentKind::Codex)), || None).rule.is_some(), "a program not known");
+            }
+            for other in [".python_history", ".psql_history", ".zshrc", "work/app/.env", "work/.zsh_history"] {
+                assert_eq!(decide_history_read_on(platform, &format!("{home}/{other}"), Some(&tag(AgentKind::ClaudeCode)), || panic!("the program was read")), NOT_OURS, "{other}");
+            }
+        }
     }
 
     /// The list of a project's settings, which holds no secret by

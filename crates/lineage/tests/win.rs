@@ -223,7 +223,7 @@ fn a_creator_and_a_named_parent_that_differ_are_held_by_both() {
 }
 
 /// A profile that is any other's put together column by column is never looser
-/// in any column, for every pair of the 14 kinds, both ways, and whatever the
+/// in any column, for every pair of the 17 kinds, both ways, and whatever the
 /// tools table then makes of it is never looser either: naming a parent loosens
 /// nothing.
 #[test]
@@ -240,6 +240,9 @@ fn naming_a_parent_never_loosens_any_column_for_any_pair_of_kinds() {
         AgentKind::OpenCode,
         AgentKind::CursorAgent,
         AgentKind::Aider,
+        AgentKind::KiroCli,
+        AgentKind::Cline,
+        AgentKind::OpenClaw,
         AgentKind::CiStep,
         AgentKind::Remote,
         AgentKind::Content,
@@ -295,10 +298,10 @@ fn naming_a_parent_never_loosens_any_column_for_any_pair_of_kinds() {
             }
         }
     }
-    assert_eq!(pairs, 196);
+    assert_eq!(pairs, 289);
     assert!(lower > 0, "naming a parent makes some line stricter");
     // An SSH login naming a parent in an install script's session is still held as outside code.
-    let (login, _) = &made[11];
+    let (login, _) = &made[14];
     let (script, _) = &made[2];
     let p = profile_of(&tr, *login, Some(*script)).unwrap();
     assert!(p.asking_refused && p.counted_without_project);
@@ -475,7 +478,7 @@ fn an_options_value_is_not_the_verb() {
     assert_eq!(kind(&format!("{cli} npm install x")), Some(AgentKind::InstallScript));
 }
 
-const KINDS14: [AgentKind; 14] = [
+const EVERY_KIND: [AgentKind; 17] = [
     AgentKind::ClaudeCode,
     AgentKind::Codex,
     AgentKind::InstallScript,
@@ -486,6 +489,9 @@ const KINDS14: [AgentKind; 14] = [
     AgentKind::OpenCode,
     AgentKind::CursorAgent,
     AgentKind::Aider,
+    AgentKind::KiroCli,
+    AgentKind::Cline,
+    AgentKind::OpenClaw,
     AgentKind::CiStep,
     AgentKind::Remote,
     AgentKind::Content,
@@ -496,8 +502,8 @@ const KINDS14: [AgentKind; 14] = [
 /// dependencies, and are one order and one measure.
 #[test]
 fn lineages_order_of_profiles_is_policys() {
-    for a in KINDS14 {
-        for b in KINDS14 {
+    for a in EVERY_KIND {
+        for b in EVERY_KIND {
             let (pa, pb) = (a.profile(), b.profile());
             assert_eq!(at_least_as_strict(&pa, &pb), policy::win::subject::at_least_as_strict(&pa, &pb), "{a:?} {b:?}");
             let both = pa.stricter(pb);
@@ -519,8 +525,8 @@ fn a_child_is_held_by_both_sessions_and_its_children_by_the_same() {
     use policy::win::tools::{decide_tool, level};
     let lines = [("mshta", "mshta c:\\x\\a.hta"), ("curl", "curl -O http://h/a"), ("msbuild", "msbuild x.proj")];
     let (mut kept, mut stricter) = (0, 0);
-    for (i, c) in KINDS14.iter().enumerate() {
-        for (j, n) in KINDS14.iter().enumerate() {
+    for (i, c) in EVERY_KIND.iter().enumerate() {
+        for (j, n) in EVERY_KIND.iter().enumerate() {
             let mut tr = Tracker::new(vec![]);
             tr.seed(&[]);
             let (cr, ctag) = session(&mut tr, 1000, *c);

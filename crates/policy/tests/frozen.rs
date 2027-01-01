@@ -71,7 +71,7 @@ fn planted(p: Option<Planted>) -> String {
     match p {
         None => "-".to_owned(),
         Some(p) => {
-            let flags: String = [(p.project_relative, 'p'), (p.state, 's'), (p.loaded, 'l'), (p.on_path, 'b'), (p.installed, 'i'), (p.late_session_only, 'x')]
+            let flags: String = [(p.project_relative, 'p'), (p.state, 's'), (p.loaded, 'l'), (p.on_path, 'b'), (p.installed, 'i'), (p.late_session_only, 'x'), (p.scripts_only, 'r')]
                 .iter()
                 .filter(|(on, _)| *on)
                 .map(|(_, c)| *c)

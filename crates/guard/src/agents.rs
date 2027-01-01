@@ -102,10 +102,11 @@ impl Look<'_> {
         expand(pattern, &|dir| names_in(&self.on_disk(dir)))
     }
 
-    /// Amp and Goose share their commands' names with other programs, so
-    /// each is taken for the agent only where its own files are.
+    /// Cline, Amp and Goose share their commands' names with other programs,
+    /// so each is taken for the agent only where its own files are.
     fn is_agent(&self, kind: &str, real: &str) -> bool {
         match kind {
+            "cline" => real.contains("/node_modules/cline/") || real.contains("/node_modules/@cline/"),
             "amp" => real.contains("/.amp/") || real.contains("/@ampcode/") || real.contains("/@sourcegraph/amp/"),
             "goose" => real.contains("/block-goose-cli/") || self.on_disk(&format!("{}/.config/goose", self.home)).is_dir(),
             _ => true,
@@ -114,8 +115,10 @@ impl Look<'_> {
 
     fn judge(&self, kind: &str, path: &str, real: &str, roots: &[String]) -> Held {
         let first = first_line(&self.on_disk(real));
-        let interpreter = first.as_deref().is_some_and(|l| ["node", "bun", "deno", "python"].iter().any(|i| l.contains(i)));
-        let native = first.is_none();
+        // A launcher gives Node.js a script that need name no interpreter.
+        let given = first.is_none() && real.ends_with(".js");
+        let interpreter = given || first.as_deref().is_some_and(|l| ["node", "bun", "deno", "python"].iter().any(|i| l.contains(i)));
+        let native = first.is_none() && !given;
         let e = Exec {
             token: ProcessToken::default(),
             prior_token: None,
@@ -163,16 +166,21 @@ impl Look<'_> {
 
     /// Whether guardd-linux takes the program at `real`, or the one its
     /// script starts, for its login's own agent (`why_not_own`), as far as
-    /// its path says: Gemini CLI by its script.
+    /// its path says: an agent that is a script by its script.
     fn owns_login(&self, kind: &str, real: &str) -> bool {
         let own = match kind {
             "claude_code" => AgentKind::ClaudeCode,
             "codex" => AgentKind::Codex,
+            "copilot_cli" => AgentKind::CopilotCli,
+            "opencode" => AgentKind::OpenCode,
+            "kiro_cli" => AgentKind::KiroCli,
+            "cline" => AgentKind::Cline,
             "gemini_cli" if first_line(&self.on_disk(real)).is_none() => return (self.roots_alone)(real),
             _ => return true,
         };
         policy::persist::agent_package_on_linux(real) == Some(own)
             || policy::persist::agent_program_on_linux(real).is_some_and(|p| p.kind == own)
+            || policy::persist::agent_program_told_on_linux(own, real)
             || (self.roots_alone)(real)
     }
 }
@@ -255,6 +263,9 @@ pub fn name(kind: &str) -> &str {
         "copilot_cli" => "Copilot CLI",
         "opencode" => "OpenCode",
         "cursor_agent" => "Cursor's agent",
+        "kiro_cli" => "Kiro CLI",
+        "cline" => "Cline",
+        "openclaw" => "OpenClaw",
         "aider" => "Aider",
         "amp" => "Amp",
         "goose" => "Goose",
@@ -378,6 +389,8 @@ mod tests {
             m.put(runs, match how {
                 "native" => NATIVE,
                 "by_python" => "#!/home/dev/.local/share/uv/tools/aider-chat/bin/python\n",
+                // Cursor's launcher gives Node.js this one by its name.
+                "by_node" if agent == "cursor_agent" => "import './agent.js'\n",
                 "by_node" => "#!/usr/bin/env node\n",
                 _ => "#!/usr/bin/env bash\n",
             });
@@ -494,10 +507,11 @@ mod tests {
         m.put("~/bin/codex", "#!/bin/sh\nexec /opt/x/y \"$@\"\n");
         m.put("/usr/local/bin/goose", NATIVE);
         m.put("~/.local/bin/amp", NATIVE);
+        m.put("~/.local/bin/cline", NATIVE);
         m.put("~/.local/bin/aider/not-a-file", "");
         let got = m.found(&["/usr/local/bin", "relative", ""], &roots());
         let states: Vec<_> = got.iter().map(|f| (f.kind.as_str(), f.held)).collect();
-        assert_eq!(states, [("claude_code", Held::No), ("codex", Held::Untold)], "another goose and amp, and a folder, are no agents");
+        assert_eq!(states, [("claude_code", Held::No), ("codex", Held::Untold)], "another goose, amp and cline, and a folder, are no agents");
         assert_eq!(not_held(&got), ["Claude Code"]);
         assert!(m.found(&[], &["install_script:npm".to_owned()]).iter().all(|f| f.held == Held::No));
         let given = m.found(&[], &["claude_code:path:/opt/x/claude-linux-x64".to_owned()]);

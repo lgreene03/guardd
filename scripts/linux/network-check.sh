@@ -24,7 +24,9 @@
 #     address mapped in IPv6 on an IPv6 socket, by IPv6 and by TCP fast
 #     open; the developer's own untouched and unrecorded; R-028's SSH port
 #     still R-028's; each program in its form, LSM on 7.0 and tracing on
-#     6.8; and a stand-in Codex, Gemini CLI and OpenCode each given its own
+#     6.8; a packet and a raw socket made and closed told in one line for
+#     an agent's session and for a script's, a ping's not, nor the
+#     developer's own; and a stand-in Codex, Gemini CLI and OpenCode each given its own
 #     provider's list: an address admitted for it alone untold to that
 #     agent's session, told to Claude Code's and to the next agent's, and
 #     refused to a script's; and a stand-in Copilot CLI given none, an
@@ -623,6 +625,25 @@ for kind in rr ninth nine; do
 		bad "a script's send to an admitted address with $kind: exit $rc, $(printf '%s' "$out" | tail -n 1)"
 	fi
 done
+# A raw and a packet socket need the capability, given to a session of the
+# account alone. Each is made and closed, nothing read or sent.
+RAW() { setpriv --reuid="$U" --regid="$U" --init-groups --inh-caps=+net_raw --ambient-caps=+net_raw -- env HOME="/home/$U" USER="$U" PATH=/usr/bin:/bin LANG=C.UTF-8 "$@" < /dev/null 2>&1; }
+raw_before=$(lines_with "$W/guardd.log" 'told of the' 'a raw or packet socket' 'R-023')
+out=$(RAW /bin/sh -c "$NET raw")
+judge_rc $? 0 "the developer's own packet and raw sockets are made"
+out=$(RAW "$D/agent" -c "ping -c 1 -W 5 127.0.0.1 && $NET rawicmp")
+judge_rc $? 0 "an agent's ping of this machine is answered, and its raw ICMP socket made"
+settled
+if [ "$(lines_with "$W/guardd.log" 'told of the' 'a raw or packet socket' 'R-023')" = "$raw_before" ]; then ok "and neither is told"; else bad "told: $(grep -F 'a raw or packet socket' "$W/guardd.log" | tail -n 1 | cut -c1-300)"; fi
+out=$(RAW "$D/agent" -c "$NET raw; $NET raw")
+judge_rc $? 0 "an agent's packet and raw sockets are made"
+settled
+raw_now=$(lines_with "$W/guardd.log" 'told of the packet socket' 'R-023')
+raw_all=$(lines_with "$W/guardd.log" 'told of the' 'a raw or packet socket' 'R-023')
+if [ "$raw_now" -ge 1 ] && [ "$raw_all" = $((raw_before + 1)) ]; then ok "and are told in one line for the session"; else bad "told $((raw_all - raw_before)) times"; fi
+out=$(RAW npm_lifecycle_event=postinstall /bin/sh -c "$NET raw")
+judge_rc $? 0 "a script's are made too"
+if wait_more "$raw_now" 'told of the packet socket' 'R-023'; then ok "and told"; else bad "no told line for the script's packet socket"; fi
 out=$(O "$NET sctp")
 if [ $? = 0 ]; then
 	out=$(R "$NET sctp")

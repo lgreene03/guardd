@@ -24,9 +24,9 @@ set -eu
 
 # The passing cases a whole run has, counted from
 # guest/programs.sh by test-programs-check.sh (two for each of 13 programs and
-# 33 acts, twenty-five more, and two with the setting off) and here (the daemon runs
+# 35 acts, twenty-five more, and two with the setting off) and here (the daemon runs
 # and holds the rule, 1; the uninstall left nothing, 1).
-FLOOR=121
+FLOOR=125
 
 # shellcheck disable=SC1091 # beside this script.
 . "$(dirname "$0")/check-lib.sh"

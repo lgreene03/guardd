@@ -14,6 +14,8 @@
 #   OUT/bin/guard-broker  the credential broker's daemon, guard-setup's --broker
 #   OUT/bin/guard-cred    the helper git and AWS tools run, with it
 #   OUT/Guard.app        the menu bar app, signed ad hoc (app/build.sh)
+#   OUT/THIRD-PARTY-NOTICES, OUT/LICENSE-MIT, OUT/LICENSE-APACHE
+#                         the notices and licences of what is above
 #   OUT/VERSION           the workspace version and a hash of the programs
 #   OUT/TOOLCHAIN         the Rust, Swift, linker and SDK versions used
 #   OUT/SHA256SUMS        every other file's SHA-256; guard-setup refuses a
@@ -139,6 +141,23 @@ payload_daemon() {
 	codesign --verify --strict "$pd_app"
 }
 
+# The licences and notices a payload carries, beside its programs.
+LICENCES="THIRD-PARTY-NOTICES LICENSE-MIT LICENSE-APACHE"
+
+# payload_out_ok OUT: OUT is emptied first, so it must be new, empty or an
+# earlier payload. Leaves the shell if it is anything else.
+payload_out_ok() {
+	[ -e "$1" ] || [ -L "$1" ] || return 0
+	[ -d "$1" ] && [ ! -L "$1" ] || { echo "make-payload.sh: $1 is not a folder" >&2; exit 1; }
+	for po_f in "$1"/* "$1"/.[!.]*; do
+		[ -e "$po_f" ] || [ -L "$po_f" ] || continue
+		case " bin guardd.app Guard.app VERSION TOOLCHAIN SHA256SUMS .DS_Store $LICENCES " in
+		*" ${po_f##*/} "*) ;;
+		*) echo "make-payload.sh: $1 holds ${po_f##*/}, so it is not a payload; give a new or empty folder" >&2; exit 1 ;;
+		esac
+	done
+}
+
 # payload_sums OUT: a line for every file of OUT but SHA256SUMS itself, sorted
 # bytewise, so the same files always give the same list.
 payload_sums() {
@@ -164,17 +183,7 @@ out="${1:?usage: make-payload.sh OUT}"
 # With this set, guard would trust a test root key for updates
 # (crates/guard/src/update/mod.rs); no payload carries one.
 [ -z "${GUARD_UPDATE_TEST_ROOT_KEY:-}" ] || { echo "make-payload.sh: GUARD_UPDATE_TEST_ROOT_KEY is set; a payload never carries a test root key" >&2; exit 1; }
-# OUT is emptied first, so it must be new, empty or an earlier payload.
-if [ -e "$out" ] || [ -L "$out" ]; then
-	[ -d "$out" ] && [ ! -L "$out" ] || { echo "make-payload.sh: $out is not a folder" >&2; exit 1; }
-	for f in "$out"/* "$out"/.[!.]*; do
-		[ -e "$f" ] || [ -L "$f" ] || continue
-		case "${f##*/}" in
-		bin | guardd.app | Guard.app | VERSION | TOOLCHAIN | SHA256SUMS | .DS_Store) ;;
-		*) echo "make-payload.sh: $out holds ${f##*/}, so it is not a payload; give a new or empty folder" >&2; exit 1 ;;
-		esac
-	done
-fi
+payload_out_ok "$out"
 payload_toolchain
 # Built from Cargo.lock as committed, into the folder the programs are
 # copied from, whatever CARGO_TARGET_DIR or Cargo's configuration says.
@@ -204,6 +213,8 @@ done
 cp "$target/release/guard-ssh-agent-mac" "$out/bin/guard-ssh-agent"
 cp packaging/guard-setup.sh "$out/bin/guard-setup"
 chmod 755 "$out/bin/"*
+# shellcheck disable=SC2086
+cp $LICENCES "$out/"
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
 payload_daemon "$target/release/guardd" "$out" "$version"
 # The hardened runtime, so the kernel refuses DYLD_INSERT_LIBRARIES and the

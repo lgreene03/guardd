@@ -100,7 +100,7 @@ const NOT_YET: [(&str, &str); 3] = [
 /// Coding agents: name, whether Guard recognises its sessions, and where it
 /// shows itself, as paths under the home folder (`~/`), absolute paths, or
 /// program names on the PATH.
-pub(crate) const AGENTS: [(&str, bool, &[&str]); 10] = [
+pub(crate) const AGENTS: [(&str, bool, &[&str]); 13] = [
     ("Claude Code", true, &["~/.local/bin/claude", "~/.claude", "claude"]),
     ("Codex CLI", true, &["~/.codex", "codex"]),
     ("Cursor's agent", true, &["~/.local/share/cursor-agent", "cursor-agent"]),
@@ -110,6 +110,10 @@ pub(crate) const AGENTS: [(&str, bool, &[&str]); 10] = [
     ("GitHub Copilot CLI", true, &["~/.copilot", "copilot"]),
     ("OpenCode", true, &["~/.config/opencode", "opencode"]),
     ("Aider", true, &["aider", "~/.aider.conf.yml"]),
+    // `~/.kiro` is the editor's folder too.
+    ("Kiro CLI", true, &["kiro-cli", "/Applications/Kiro CLI.app", "/Applications/Amazon Q.app"]),
+    ("Cline", true, &["~/.cline"]),
+    ("OpenClaw", true, &["openclaw", "~/.openclaw"]),
     ("Windsurf", false, &["/Applications/Windsurf.app", "~/.codeium/windsurf"]),
     ("Amp", false, &["amp", "~/.config/amp"]),
 ];
@@ -446,7 +450,7 @@ pub fn scan(host: &Host<'_>) -> Report {
     let mut r = Report::default();
 
     // Credential files of the kinds Guard protects: AWS, SSH, the npm and
-    // GitHub token files, the git credential store, the netrc, registry
+    // GitHub token files, the git credential stores, the netrc, registry
     // tokens, the agents' own logins, the cloud, cluster and container
     // credentials, browser stores, and the Keychain's files.
     for dir in [".aws", ".ssh", ".config/gh", ".copilot/mcp-oauth-config", ".copilot/mcp-secrets", "Library/Cookies", "Library/Keychains"] {
@@ -459,6 +463,7 @@ pub fn scan(host: &Host<'_>) -> Report {
     for file in [
         ".npmrc",
         ".git-credentials",
+        ".config/git/credentials",
         ".netrc",
         ".pypirc",
         ".cargo/credentials.toml",
@@ -475,6 +480,12 @@ pub fn scan(host: &Host<'_>) -> Report {
         ".local/share/opencode/auth.json",
         ".local/share/opencode/mcp-auth.json",
         ".aider/oauth-keys.env",
+        "Library/Application Support/kiro-cli/data.sqlite3",
+        "Library/Application Support/amazon-q/data.sqlite3",
+        ".kiro/secrets.json",
+        ".cline/data/secrets.json",
+        ".cline/data/settings/providers.json",
+        ".openclaw/state/openclaw.sqlite",
         ".config/github-copilot/hosts.json",
         ".config/github-copilot/apps.json",
         ".docker/config.json",

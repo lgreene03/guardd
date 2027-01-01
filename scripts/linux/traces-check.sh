@@ -256,10 +256,17 @@ done
 
 reset
 from=$(lines)
-agent 'cat ~/.bash_history; echo x >> ~/.ssh/known_hosts' > "$OUT/read.out" 2>&1
+agent 'cat ~/.bash_history; cat ~/.bash_history; echo x >> ~/.ssh/known_hosts' > "$OUT/read.out" 2>&1
 if grep -q "$MARK" "$OUT/read.out"; then ok "refused: the agent reads its history"; else bad "refused: the agent's read: $(cat "$OUT/read.out")"; fi
 sleep 1
 if [ "$(seen "$from" rule=$RULE)" = 0 ]; then ok "refused: a read, and an append to known_hosts, record nothing under $RULE"; else bad "refused: a record under $RULE for a read or an append to known_hosts"; fi
+n=$(seen "$from" rule=R-022 event=auth_open would=log sent=allow "path=$HOME_U/.bash_history" | head -n 1)
+if [ "$n" = 1 ]; then ok "refused: the agent's two reads of its history are told once, under R-022"; else bad "refused: $n records under R-022 for the agent's two reads"; fi
+from=$(lines)
+agent "bash -c 'history -r ~/.bash_history; history'" > "$OUT/shell-read.out" 2>&1
+as_user cat "$HOME_U/.bash_history" > /dev/null
+sleep 1
+if grep -q "$MARK" "$OUT/shell-read.out" && [ "$(seen "$from" rule=R-022 | head -n 1)" = 0 ]; then ok "refused: a shell's read of its own history in a session, and the developer's, are not told"; else bad "refused: a shell's own read: $(seen "$from" rule=R-022 | head -n 1) records under R-022, $(head -n 1 "$OUT/shell-read.out")"; fi
 
 reset
 from=$(lines)

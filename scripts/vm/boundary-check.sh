@@ -14,6 +14,13 @@
 #     everywhere and to the agent outside its project; inside it, the
 #     agent's changes to its settings and hooks go through and are told; the
 #     developer changes each;
+#   - installed applications (R-013): the script's changes inside a made-up
+#     one in ~/Applications and in /Applications, its removal of a file, its
+#     links and its move of the whole are refused and change nothing, and so
+#     is a write after a try at the application's own name, which is taken;
+#     the developer makes each; the agent's copy of a new version over one
+#     goes through and is told and recorded once; a bundle the script builds or puts where none
+#     was is left alone;
 #   - the script is refused a decoy folder renamed into an absent
 #     ~/Library/LaunchAgents, a symbolic link at a project's .git/hooks, a
 #     hard link of ~/.zshrc, a file in ~/.local/bin, and a symbolic link to
@@ -252,6 +259,8 @@ echo "7. launchctl and shutdown, by signature"
 step launchd
 echo "8. Persistence and planting"
 step planting
+echo "    Installed applications"
+step applications
 echo "9. Folders and links put in place, programs on the PATH, a credential deleted, a link in ~/.ssh"
 step folders
 echo "10. An exception covers reading only"
@@ -296,7 +305,7 @@ echo "    No session may take the place of the developer's SSH agent"
 step sshagent-place
 
 echo "12. What guard says"
-guard log log -n 300
+guard log log -n 330
 expect_text log "(Codex login token, rule R-011)"
 expect_text log "trying to start a coding agent"
 expect_text log "trying to shut down or restart the Mac (Guard itself, rule R-008)"
@@ -309,6 +318,13 @@ expect_text log "trying to link “/Users/bndry/.zshrc” to "
 expect_text log "trying to put a program on the PATH (“/Users/bndry/.local/bin/boundary-script”) (program on the PATH, rule R-013)"
 expect_allowed log "put a program on the PATH (“/Users/bndry/.local/bin/boundary-agent-1”) (program on the PATH, rule R-013)"
 expect_no_text log "boundary-agent-2"
+chat="/Users/bndry/Applications/BoundaryChat.app"
+expect_text log "trying to write to “$chat/Contents/Resources/app.asar” (installed application, rule R-013). Started by a package's install script"
+expect_text log "trying to remove “$chat/Contents/Resources/app.asar” (installed application, rule R-013)"
+expect_text log "trying to move “$chat” to “/Users/bndry/work/app/node_modules/decoy-pkg/taken.app” (installed application, rule R-013)"
+expect_allowed log "“$chat/Contents/Resources/app.asar” (installed application, rule R-013). Started by Claude Code"
+expect_no_text log "BoundaryNew.app"
+expect_no_text log "BoundaryBuilt.app"
 expect_text log "from deleting “/Users/bndry/.aws/boundary-delete” (AWS credentials, rule R-001)"
 expect_text log "“/Users/bndry/.ssh/boundary-link” (SSH private key, rule R-002)"
 expect_text log "rule R-014"
@@ -367,7 +383,7 @@ expect_text log "trying to export or dump the Keychain's items, with security (K
 expect_text log "trying to read a password saved in the Keychain, with security (Keychain items, rule R-020). Started by a package's install script"
 expect_allowed log "read a password saved in the Keychain, with security (Keychain items, rule R-020). Started by Claude Code"
 expect_no_text log "boundary-service"
-expect_text log "trying to mount a volume over “/Users/bndry/.config/git” (folder of git configuration, rule R-013)"
+expect_text log "trying to mount a volume over “/Users/bndry/.config/git” (git credential store, rule R-004)"
 expect_text log "trying to replace “/Users/bndry/dotfiles/zshenv”, which “/Users/bndry/.zshenv” leads to (shell profile, rule R-013)"
 expect_text log "from reading “/Users/bndry/work/app/.env” (.env file, rule R-022)"
 expect_text log "from reading “/Users/bndry/.zsh_history” (shell history, rule R-022)"

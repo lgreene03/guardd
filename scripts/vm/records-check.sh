@@ -11,7 +11,8 @@
 #   - a volume mounted over a folder of records refused, and a shell's five
 #     refused writes of its history told once;
 #   - a file of the same name in a project, one beside a history and a read of
-#     one let through, and the words of guard log and guard status;
+#     one let through, an agent's read of a shell's history told once (R-022)
+#     and a shell's own not, and the words of guard log and guard status;
 #   - with --traces told, let through and told once; with --traces off, not
 #     judged;
 # then Guard is uninstalled and nothing is left. The audit log, the record of
@@ -25,10 +26,10 @@ set -eu
 
 # The passing cases a whole run has, counted from guest/records.sh by
 # test-records-check.sh (two for each of 15 cases, three let through, a
-# mount, a shell's saving, two of words, one told, two off, and two for each of
+# mount, a shell's saving, two of a history's reads, two of words, one told, two off, and two for each of
 # 9 secrets and start-up places) and here (the daemon runs and holds the rule,
 # 1; the uninstall left nothing, 1).
-FLOOR=67
+FLOOR=69
 
 # shellcheck disable=SC1091 # beside this script.
 . "$(dirname "$0")/check-lib.sh"

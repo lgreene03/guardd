@@ -8,7 +8,8 @@
 #            the account's own home; it stops where one is there already
 #   cases    a session's change to each record refused and the file as it was,
 #            paired at once with the developer's own, which is not; the
-#            look-alikes and a read, let through; the words of guard log and
+#            look-alikes and a read, let through, an agent's read of a
+#            shell's history told once (R-022); the words of guard log and
 #            status
 #            and the Mac's own secrets and older start-up places, refused to a
 #            session (R-101, R-013), paired with the developer's own
@@ -261,6 +262,18 @@ cases)
 	else
 		fail "mount: exit $(exit_of "$out"), $(any "$m") record(s) of R-044's"
 	fi
+	# A shell's history read: by the agent, told once; by a shell and by the
+	# developer, not.
+	m="$(log_mark)"
+	out="$(in_session "cat '$(file shell)' && cat '$(file shell)'")"
+	sleep 1
+	n="$(recorded_count "$m" R-022 log allow "$(file shell)" | tr -d ' ')"
+	[ "$(exit_of "$out")" = 0 ] && [ "$n" = 1 ] && pass "history: an agent's two reads of a shell's history are let through and told once" || fail "history: exit $(exit_of "$out"), $n record(s) of R-022's"
+	m="$(log_mark)"
+	out="$(in_session "/bin/bash -c 'read -r l < $(file shell)'")"
+	as_developer "cat '$(file shell)'" > /dev/null
+	sleep 1
+	[ "$(exit_of "$out")" = 0 ] && [ "$(any "$m" R-022)" = 0 ] && pass "history: a shell's own read of it in a session, and the developer's, are not told" || fail "history: a shell's own read: exit $(exit_of "$out"), $(any "$m" R-022) record(s) of R-022's"
 	# The five writes an interactive zsh makes as it ends, told once.
 	before="$(/usr/local/bin/guard log -n 400 2> /dev/null | grep -c 'rule R-044' || true)"
 	in_session "for n in 1 2 3 4 5; do echo x >> '$home/.sh_history'; done" > /dev/null

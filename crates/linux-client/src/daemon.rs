@@ -34,7 +34,7 @@ use crate::connector::{Connector, drain_until};
 use crate::consumers;
 use crate::control::{self, Kept, Msg, Sessions, socket};
 use crate::decide::{self, Asked};
-use crate::fanotify::{FAN_EVENT_ON_CHILD, FAN_OPEN_EXEC_PERM, FAN_OPEN_PERM, Group, dev_ino, path_of, unlinked};
+use crate::fanotify::{FAN_EVENT_ON_CHILD, FAN_OPEN_EXEC_PERM, FAN_OPEN_PERM, Group, Unopened, dev_ino, path_of, unlinked};
 use crate::feed::{self, Feed};
 use crate::logging::{self, Log, Records};
 use crate::marks;
@@ -366,6 +366,9 @@ struct Notes {
     /// the worker's opens, and the report's blocks, a removal told being one.
     trace_setting: policy::footholds::Setting,
     traces: Arc<Mutex<crate::traces::State>>,
+    /// Which sessions have been told of a file that installing a package
+    /// changes too (`policy::packaged`), shared with the worker's opens.
+    packaged: Arc<Mutex<policy::persist::Told>>,
     shared: Arc<report::Shared>,
 }
 
@@ -1632,6 +1635,7 @@ pub fn run(config: Config) -> i32 {
     // R-044's records told and counts, which the worker's opens and the
     // notes' removals share.
     let trace_counts = Arc::new(crate::traces::Counts::default());
+    let packaged_told = Arc::new(Mutex::new(policy::persist::Told::default()));
     let trace_state = Arc::new(Mutex::new(crate::traces::State::new(Arc::clone(&trace_counts))));
     let mut notes = match config.marks {
         Marks::Filesystem => {
@@ -1741,6 +1745,7 @@ pub fn run(config: Config) -> i32 {
                         creates: decide::CreateBudget::default(),
                         trace_setting: config.traces,
                         traces: Arc::clone(&trace_state),
+                        packaged: Arc::clone(&packaged_told),
                         shared: Arc::clone(&shared),
                     })
                 }
@@ -1808,8 +1813,13 @@ pub fn run(config: Config) -> i32 {
             .name("reader".into())
             .spawn(move || {
                 let mut buf = vec![0u8; 64 * 1024];
+                let mut unopened = Unopened::default();
                 loop {
-                    let events = match group.read(&mut buf) {
+                    let events = match group.read(&mut buf, &mut |e| {
+                        if let Some(n) = unopened.one(Instant::now()) {
+                            log.info(format!("refused an open of a file the kernel would not open for Guard to look at, as when another program holds a lease on it: {e} (at least {n} so far)"));
+                        }
+                    }) {
                         Ok(e) => e,
                         Err(e) => {
                             crate::watchdog::end_daemon(
@@ -3016,6 +3026,7 @@ pub fn run(config: Config) -> i32 {
     // there to share, the daemon's alone, as macOS counts.
     let mut bulk_alone = (policy::bulk::Counter::default(), policy::bulk::Slow::default());
     let mut history_told = policy::persist::Told::default();
+    let mut once_told = policy::persist::Told::default();
     // How many of the bus proxy's refusals were told, for each session and
     // name, in its minute.
     let mut bus_told = crate::bus_ask::Told::default();
@@ -3894,7 +3905,27 @@ pub fn run(config: Config) -> i32 {
                                     record = Some((EventKind::AuthOpen, Target::File { path: at, alias_of: None }, hd));
                                     hd
                                 }
-                                None => guard.unwrap_or(d),
+                                // One that installing a package writes too,
+                                // told once for each kind.
+                                None => match decide::packaged_write(&mut lock(&packaged_told), t, name, || opener.access()) {
+                                    Some((pd, at)) => {
+                                        record = Some((EventKind::AuthOpen, Target::File { path: at, alias_of: None }, pd));
+                                        pd
+                                    }
+                                    None => match decide::known_hosts_emptied(&mut once_told, t, name, || opener.empties() && decide::holds_something(fd), config.traces) {
+                                        Some((hd, at)) => {
+                                            record = Some((EventKind::AuthOpen, Target::File { path: at, alias_of: None }, hd));
+                                            hd
+                                        }
+                                        None => match decide::history_read(&reads_homes, &mut once_told, t, name, || opener.reads(), || Proc.exe(pid)) {
+                                            Some((hd, at)) => {
+                                                record = Some((EventKind::AuthOpen, Target::File { path: at, alias_of: None }, hd));
+                                                hd
+                                            }
+                                            None => guard.unwrap_or(d),
+                                        },
+                                    },
+                                },
                             },
                         };
                         // R-045: a name a session writes that tells, where nothing
@@ -3988,7 +4019,7 @@ pub fn run(config: Config) -> i32 {
         // Whether the switch turned the record's refusal into a notice, a
         // block told. Whether it refused before any told switch let it
         // through is also kept: what the probing tripwire counts. A notice the
-        // rule gave of its own is judged by `feed::told_alone` below.
+        // rule gave of its own is judged by `feed::told_of` below.
         let mut shaped = false;
         let mut refused_before = false;
         if let Some((_, _, d)) = &mut record {
@@ -4022,8 +4053,8 @@ pub fn run(config: Config) -> i32 {
         };
         // A refusal a foothold switch set to told let through is a block too,
         // and so is a notice a rule gives of its own, whose opener's users are
-        // read for it (`feed::told_block`, `feed::told_alone`).
-        let told = shaped || guard_used.is_some() || (tag.is_some() && matches!(&record, Some((event, _, d)) if d.would == Verdict::Log && d.rule.is_some_and(|r| feed::told_alone(r, *event))));
+        // read for it (`feed::told_block`, `feed::told_of`).
+        let told = shaped || guard_used.is_some() || (tag.is_some() && matches!(&record, Some((event, target, d)) if d.would == Verdict::Log && d.rule.is_some_and(|r| feed::told_of(r, *event, target))));
         let read = |who| match &kept_facts {
             Some(f) => opener::Facts::since(f, was.is_some(), &opener::ProcFs, pid, tid, who),
             None => opener::Facts::read(&opener::ProcFs, pid, tid, who),
@@ -4760,7 +4791,7 @@ fn answer_signin(
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let (reply, said) = crate::agent_ask::signin_asked(&judged, tag.as_ref(), remembered, a.ended, a.developer, pid, ask.fingerprint, hint.as_deref(), hosts, now, &|line| log.info(line));
     if let Some((said, tag)) = said {
-        log.session_line(format!("sign-in: {}", said.words()), "sign-in: a session signed in to a host key new to its developer, told under R-039");
+        log.session_line(format!("sign-in: {}", said.words()), "sign-in: a session signed in over SSH, told under R-039");
         let parent = if a.ended { None } else { procs.parent_token(pid) };
         let who = crate::agent_ask::Who { pid, token: tok, parent, exe: &exe, tag, latency_us: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX) };
         crate::agent_ask::publish(&said, who, a.developer, (run, mode, seq), now_ms(), feed, &|r| log.record(r));
@@ -5609,6 +5640,9 @@ fn on_note(n: &mut Notes, j: &mut Judging<'_>, note: notes::Note, kept: Option<(
     if note.mask & notes::REMOVALS != 0 && n.trace_setting.on() && kept.as_ref().is_none_or(|(_, unplaced)| *unplaced) {
         traced(n, j, &note);
     }
+    if kept.as_ref().is_none_or(|(_, unplaced)| *unplaced) {
+        packaged_noted(n, j, &note);
+    }
     let (deleted, folder) = (note.mask & notes::FAN_DELETE != 0, note.mask & notes::FAN_ONDIR != 0);
     let idle = n.folders.is_idle() && !n.deferred.holds_folders();
     if deleted && (!folder || (idle && j.procs.writer(note.pid as u32) == Writer::NoSession)) {
@@ -5912,7 +5946,9 @@ fn traced(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
         dirs.get(dir, &mut |f| group.path(f).map(|p| p.to_string_lossy().into_owned()))
     });
     let pid = note.pid as u32;
-    let noted = lock(&n.traces).removal(n.trace_setting, note.mask, dir.as_deref(), note.name.as_deref(), || j.procs.writer(pid), Instant::now());
+    let ssh = || note.name.as_deref().is_some_and(|name| crate::traces::hosts_kept_by_ssh(note.mask, name, pid));
+    let writer = || if ssh() { crate::procs::Writer::NoSession } else { j.procs.writer(pid) };
+    let noted = lock(&n.traces).removal(n.trace_setting, note.mask, dir.as_deref(), note.name.as_deref(), writer, Instant::now());
     if let crate::traces::Noted::Told { decision, tag, path, record, said } = noted {
         if let Some(line) = said {
             j.log.info(line);
@@ -5923,15 +5959,35 @@ fn traced(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     }
 }
 
-/// A removal told: its line in the journal, its record in the decision log,
-/// and its block for `guard log` and the notifier where the process that made
+/// R-013 on a note of a file that installing a package changes too, made,
+/// removed or renamed: told once for each session and kind, never undone.
+fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
+    let (Some(dir), Some(name)) = (&note.dir, &note.name) else { return };
+    let at = {
+        let Notes { dirs, group, .. } = &mut *n;
+        dirs.get(dir, &mut |f| group.path(f).map(|p| p.to_string_lossy().into_owned()))
+    };
+    let Some(at) = at else { return };
+    let path = format!("{}/{}", at.trim_end_matches('/'), String::from_utf8_lossy(name));
+    let told = decide::packaged_note(&mut lock(&n.packaged), &path, || j.procs.writer(note.pid as u32));
+    if let Some((decision, tag)) = told {
+        told_removal(n, j, note, tag, path, decision);
+    }
+}
+
+/// A removal, or another change known once it is made, told: its line in the
+/// journal, its record in the decision log, and its block for `guard log` and the notifier where the process that made
 /// it can still be read, which a short-lived one, `rm`, usually cannot be.
 fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: AgentTag, path: String, decision: policy::Decision) {
     let pid = note.pid as u32;
     *j.seq += 1;
     let (tok, _) = j.procs.tag(pid);
     let facts = opener::Facts::read(&opener::ProcFs, pid, pid, true);
-    let event = if note.mask & notes::FAN_DELETE != 0 { EventKind::AuthUnlink } else { EventKind::AuthRename };
+    let event = match note.mask {
+        m if m & notes::FAN_DELETE != 0 => EventKind::AuthUnlink,
+        m if m & notes::FAN_CREATE != 0 => EventKind::AuthCreate,
+        _ => EventKind::AuthRename,
+    };
     let asked = Asked {
         event,
         pid,
@@ -5946,7 +6002,7 @@ fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: Age
     let mut r = decide::record(j.run, *j.seq, j.mode, asked);
     r.tripwire = crate::tripwire::worker::charge(
         j.procs,
-        &crate::tripwire::Charge { tag: &tag, rule: policy::traces::RULE, program: &facts.exe, target: path.as_bytes(), pid, refused: false, place: None, canary: false, own_block: true, dyld_env: false, root_actor: false, root_live: false, root_cli: false },
+        &crate::tripwire::Charge { tag: &tag, rule: decision.rule.unwrap_or(policy::traces::RULE), program: &facts.exe, target: path.as_bytes(), pid, refused: false, place: None, canary: false, own_block: true, dyld_env: false, root_actor: false, root_live: false, root_cli: false },
     );
     let (full, plain) = crate::traces::removal_lines(&decision, note.mask, pid, &facts.exe, &path, &tag);
     j.log.session_line(full, plain);

@@ -19,7 +19,7 @@ flowchart TD
 
 What opens a session:
 
-- **A coding agent Guard recognises.** On macOS: Claude Code, Codex, Gemini CLI, Cursor’s command-line agent, GitHub Copilot CLI, OpenCode and Aider. On Linux, unless it is told of more: Claude Code, Codex and Gemini CLI, however each was installed.
+- **A coding agent Guard recognises.** Claude Code, Codex, Gemini CLI, Cursor’s command-line agent, GitHub Copilot CLI, OpenCode, Aider, Kiro CLI, Cline’s CLI and OpenClaw. An editor you open is not one, though it may share a name with an agent.
 - **An install or build script** that npm, Cargo or a Python installer runs, and, when `gem` or Bundler installs a Ruby gem with native code, that gem’s own build. These get a stricter session than an agent does, even when you ran the install yourself, because nobody chose what the script does.
 - **Code from outside.** This is what a program that other machines can connect to starts, for example a shell opened through a development server that listens on your whole network. On macOS it is also what runs in a login over SSH. On a new install most of what these do is only told, not refused. Linux leaves SSH logins alone unless you ask otherwise.
 

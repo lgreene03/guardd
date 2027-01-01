@@ -463,3 +463,46 @@ fn a_protocol_that_is_not_a_scheme_is_not_stored() {
     assert_eq!(stored(b"", &bad), None);
     assert!(stored(b"", &cred("git+ssh", "h", None, Some("u"), Some("p"))).is_some());
 }
+
+/// git keeps a login in `~/.config/git/credentials` too: a login is looked for
+/// in each store, erased from each, and stored in the first there is.
+#[test]
+fn both_of_gits_stores_are_used_as_git_uses_them() {
+    let dir = scratch("two");
+    std::fs::create_dir_all(dir.join(".config/git")).expect("a folder");
+    let stores = stores_in(&dir);
+    assert_eq!(stores, [dir.join(".git-credentials"), dir.join(".config/git/credentials")]);
+    let wait = Duration::from_millis(50);
+    let get = |host: &str| run_in("get", format!("protocol=https\nhost={host}\n").as_bytes(), &stores, wait).unwrap();
+    let store = |login: &str| run_in("store", format!("protocol=https\nhost=new.com\nusername=n\npassword={login}\n").as_bytes(), &stores, wait).unwrap();
+    assert_eq!(get("a.com"), b"", "no store yet");
+
+    std::fs::write(&stores[1], "https://dev:two@a.com\n").unwrap();
+    assert_eq!(get("a.com"), b"username=dev\npassword=two\n");
+    store("x");
+    assert!(!stores[0].exists(), "stored in the one there is");
+    assert_eq!(get("new.com"), b"username=n\npassword=x\n");
+
+    std::fs::write(&stores[0], "https://dev:one@a.com\n").unwrap();
+    assert_eq!(get("a.com"), b"username=dev\npassword=one\n", "the first store first");
+    run_in("erase", b"protocol=https\nhost=a.com\n", &stores, wait).unwrap();
+    assert_eq!(get("a.com"), b"", "erased from both");
+    assert_eq!(std::fs::read(&stores[1]).unwrap(), b"https://n:x@new.com\n");
+
+    // A first store that cannot be read hides no login in the second.
+    std::fs::remove_file(&stores[0]).unwrap();
+    std::fs::create_dir(&stores[0]).unwrap();
+    assert_eq!(get("new.com"), b"username=n\npassword=x\n");
+    assert!(run_in("get", b"protocol=https\nhost=none.com\n", &stores, wait).is_err(), "said where no other answers");
+    assert!(run_in("erase", b"protocol=https\nhost=new.com\n", &stores, wait).is_err(), "said");
+    assert_eq!(std::fs::read(&stores[1]).unwrap(), b"", "and erased from the second all the same");
+    std::fs::remove_dir(&stores[0]).unwrap();
+    std::fs::write(&stores[0], "").unwrap();
+
+    for s in &stores {
+        std::fs::remove_file(s).unwrap();
+    }
+    store("y");
+    assert!(stores[0].exists() && !stores[1].exists(), "with none, the first is made");
+    std::fs::remove_dir_all(&dir).expect("removed");
+}

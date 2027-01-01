@@ -136,7 +136,7 @@ fn libraries(home: &str, uid: u32, table: &Table, looks: &Looks) -> (Vec<String>
         names
     };
     // Those with an npm package.
-    let commands = || COMMANDS.split(' ').filter_map(|c| c.split_once(':')).filter(|(kind, _)| ["claude_code", "codex", "gemini_cli", "copilot_cli", "opencode"].contains(kind)).map(|(_, name)| name);
+    let commands = || COMMANDS.split(' ').filter_map(|c| c.split_once(':')).filter(|(kind, _)| ["claude_code", "codex", "gemini_cli", "copilot_cli", "opencode", "cline", "openclaw"].contains(kind)).map(|(_, name)| name);
     let folders = FOLDERS.split(' ').flat_map(|f| expand(&f.replacen('~', home, 1), &names)).filter_map(|f| real(&f, true));
     let mut at: Vec<String> = folders.flat_map(|f| commands().map(move |name| format!("{f}/{name}"))).collect();
     at.extend(PLACES.split(' ').filter_map(|p| p.split_once(':')).flat_map(|(_, p)| expand(&p.replacen('~', home, 1), &names)));

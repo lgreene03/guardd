@@ -168,7 +168,7 @@ pub fn folder(platform: Platform, parts: &[&str]) -> Option<Protected> {
 pub fn credential_folder(platform: Platform, parts: &[&str]) -> Option<Protected> {
     if platform != Platform::Linux {
         // Anyone makes links in a temporary folder.
-        let leads_only = matches!(unlinked(parts), ["tmp"] | ["var", "tmp"] | ["var", "db", "dslocal"] | ["var", "db", "dslocal", "nodes"] | ["var", "db", "dslocal", "nodes", _]);
+        let leads_only = matches!(unlinked(parts), ["tmp"] | ["var", "tmp"] | ["var", "folders", _, _, "t"] | ["var", "db", "dslocal"] | ["var", "db", "dslocal", "nodes"] | ["var", "db", "dslocal", "nodes", _]);
         return mac_folder(parts).filter(|_| !leads_only);
     }
     let leads_only = matches!(
@@ -212,6 +212,8 @@ fn mac(parts: &[&str]) -> Option<Protected> {
         ["etc", "ssh", name] => host_key(name).then_some(SYSTEM_KEYS),
         ["var", "db", "krb5kdc", name] => kdc_file(name).then_some(SYSTEM_KEYS),
         ["tmp", name] | ["var", "tmp", name] => cache(name).map(|_| TICKET_CACHE),
+        // The user's own temporary folder, `$TMPDIR`.
+        ["var", "folders", _, _, "t", name] => name.starts_with("krb5cc").then_some(TICKET_CACHE),
         _ => None,
     }
 }
@@ -220,7 +222,7 @@ fn mac_folder(parts: &[&str]) -> Option<Protected> {
     match unlinked(parts) {
         ["var", "db", "dslocal"] | ["var", "db", "dslocal", "nodes"] | ["var", "db", "dslocal", "nodes", _] | ["var", "db", "dslocal", "nodes", _, "users", ..] | ["var", "db", "shadow", ..] => Some(ACCOUNT_RECORD),
         ["etc", "ssh"] | ["var", "db", "krb5kdc"] => Some(SYSTEM_KEYS),
-        ["tmp"] | ["var", "tmp"] => Some(TICKET_CACHE),
+        ["tmp"] | ["var", "tmp"] | ["var", "folders", _, _, "t"] => Some(TICKET_CACHE),
         _ => None,
     }
 }
@@ -597,6 +599,8 @@ mod tests {
             ("/private/etc/kcpassword", SYSTEM_KEYS),
             ("/private/tmp/krb5cc_501", TICKET_CACHE),
             ("/tmp/krb5cc_501_aB3dE9", TICKET_CACHE),
+            ("/private/var/folders/ab/c1_x/T/krb5cc_501", TICKET_CACHE),
+            ("/var/folders/ab/c1_x/T/krb5ccAb12Cd", TICKET_CACHE),
         ] {
             assert_eq!(protected_on(Platform::MacOs, path), Some(want), "{path}");
             let judged = |agent| decide_open_on(Platform::MacOs, path, agent, &Code::UNKNOWN, &[]);
@@ -609,13 +613,20 @@ mod tests {
             "/etc/ssh/ssh_host_ed25519_key.pub",
             "/etc/ssh/sshd_config",
             "/private/tmp/krb5cc",
+            "/private/var/folders/ab/c1_x/T/build/krb5cc_501",
+            "/private/var/folders/ab/c1_x/T/krb5.conf",
+            "/private/var/folders/ab/c1_x/C/krb5cc_501",
             "/private/private/etc/krb5.keytab",
             "/Users/e2/etc/krb5.keytab",
         ] {
             assert_eq!(protected_on(Platform::MacOs, path), None, "{path}");
         }
-        for folder in ["/private/var/db/dslocal", "/var/db/dslocal/nodes/Default", "/private/var/db/dslocal/nodes/Default/users", "/etc/ssh", "/private/var/db/krb5kdc", "/private/tmp", "/private/var/tmp"] {
+        for folder in ["/private/var/db/dslocal", "/var/db/dslocal/nodes/Default", "/private/var/db/dslocal/nodes/Default/users", "/etc/ssh", "/private/var/db/krb5kdc", "/private/tmp", "/private/var/tmp", "/private/var/folders/ab/c1_x/T"] {
             assert!(holds_protected_on(Platform::MacOs, folder).is_some_and(is_system), "{folder}");
+        }
+        // A link made in a temporary folder is everyday work.
+        for temporary in ["/private/tmp", "/private/var/folders/ab/c1_x/T"] {
+            assert_eq!(crate::credential_folder_on(Platform::MacOs, temporary), None, "{temporary}");
         }
     }
 

@@ -94,7 +94,7 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   --git-helper names Guard's own git helper, git-credential-guard, as the
   installer puts it, set-group-ID to a group no account holds. Recorded as
   a git consumer too, it alone is judged as a set-group-ID helper, and only
-  for ~/.git-credentials: while its process holds the file's group, no
+  for ~/.git-credentials and ~/.config/git/credentials: while its process holds the file's group, no
   process of its user can attach to it, so it binds whatever Yama's
   ptrace_scope, with fs.suid_dumpable 0 and no_new_privs and seccomp off.
   Any other consumer holding a group, set-group-ID itself or left one by its
@@ -146,11 +146,12 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   among them, and the record is left as it is for root to put right.
 
   KIND is claude_code, codex, gemini_cli, copilot_cli, opencode,
-  cursor_agent, aider or install_script. A path may hold `*`, which stands
-  for any one name, and start `/**/`, for any folders; a file name may end
-  in `*`. --default-roots adds Claude Code, Codex and Gemini CLI however
-  they were installed, their native programs by name and their npm packages
-  by their script, and the npm, Cargo and Python script rules.
+  cursor_agent, aider, kiro_cli, cline, openclaw or install_script. A path
+  may hold `*`, which stands for any one name, and start `/**/`, for any
+  folders; a file name may end in `*`. --default-roots adds each of these
+  agents however it was installed, their native programs by name or folder
+  and those that are scripts by their script, and the npm, Cargo, Python
+  and Ruby script rules.
   --marks filesystem (the default) sees every open on each file system that
   holds a home; inodes marks only the folders and files that hold
   credentials, found again every few seconds, and each closed folder.
@@ -1014,8 +1015,8 @@ pub enum Command {
     CheckHandler(String),
 }
 
-/// The roots `--default-roots` adds: each way Claude Code, Codex and Gemini
-/// CLI are installed on Linux, one a row in
+/// The roots `--default-roots` adds: each way a coding agent is installed on
+/// Linux, one a row in
 /// `packaging/linux/agent-installs.tsv`, which the tests hold these to. A
 /// native program goes by its file name, wherever it lies: `claude`, or
 /// `claude.exe`, as Claude Code's npm package names it on every system. Only
@@ -1025,7 +1026,16 @@ pub enum Command {
 /// its path in its package; `cli.js` is Claude Code's package from before it
 /// held a native program. Any other program of one of these names is held
 /// too, which costs it only what Guard refuses an agent.
-pub const DEFAULT_ROOTS: [&str; 15] = [
+///
+/// A name other programs have goes by its folder: `copilot`, also AWS
+/// Copilot's, by GitHub's package, its installer's folder in a home or its
+/// Homebrew cask; `cline` by its npm package; Cursor's `agent` by the folder
+/// of its versions, so that the editor, `cursor`, is no agent. Amazon Q's
+/// `q` is not here: it runs `qchat`, which is the agent. Nor are
+/// `kiro-cli-term` and `qterm`, which the developer's own shell runs in, or
+/// `kiro`, the editor. Aider is a script in the `bin` of its own Python
+/// environment, whether uv, pipx, pip or Homebrew made it.
+pub const DEFAULT_ROOTS: [&str; 36] = [
     "claude_code:path:/**/claude/versions/*",
     "claude_code:file:claude",
     "claude_code:file:claude.exe",
@@ -1037,6 +1047,27 @@ pub const DEFAULT_ROOTS: [&str; 15] = [
     "gemini_cli:script:/node_modules/@google/gemini-cli/dist/index.js",
     "gemini_cli:script:/node_modules/@google/gemini-cli-a2a-server/dist/a2a-server.mjs",
     "gemini_cli:file:gemini",
+    "copilot_cli:script:/node_modules/@github/copilot/npm-loader.js",
+    "copilot_cli:path:/**/node_modules/@github/*/copilot",
+    "copilot_cli:path:/**/.local/bin/copilot",
+    "copilot_cli:path:/**/Caskroom/copilot-cli/*/copilot",
+    "opencode:file:opencode",
+    "opencode:file:opencode.exe",
+    "cursor_agent:script:/.local/share/cursor-agent/versions/*/cursor-agent",
+    "cursor_agent:script:/.local/share/cursor-agent/versions/*/index.js",
+    "cursor_agent:script:/Caskroom/cursor-cli/*/dist-package/cursor-agent",
+    "cursor_agent:script:/Caskroom/cursor-cli/*/dist-package/index.js",
+    "aider:script:/bin/aider",
+    "kiro_cli:file:kiro-cli",
+    "kiro_cli:file:kiro-cli-chat",
+    "kiro_cli:file:qchat",
+    "cline:script:/node_modules/cline/bin/cline",
+    "cline:script:/node_modules/cline/dist/cli.mjs",
+    "cline:path:/**/node_modules/cline/bin/*",
+    "cline:path:/**/node_modules/@cline/*/bin/cline",
+    "openclaw:script:/node_modules/openclaw/openclaw.mjs",
+    "openclaw:script:/node_modules/openclaw/dist/index.js",
+    "openclaw:script:/node_modules/openclaw/dist/entry.js",
     "install_script:npm",
     "build_script:cargo",
     "build_script:python",
@@ -2018,6 +2049,9 @@ pub fn parse_root(s: &str) -> Result<RootRule, String> {
         "opencode" => AgentKind::OpenCode,
         "cursor_agent" => AgentKind::CursorAgent,
         "aider" => AgentKind::Aider,
+        "kiro_cli" => AgentKind::KiroCli,
+        "cline" => AgentKind::Cline,
+        "openclaw" => AgentKind::OpenClaw,
         "install_script" => AgentKind::InstallScript,
         other => return Err(format!("--root kind {other:?} is not a coding agent or install_script")),
     };

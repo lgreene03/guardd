@@ -498,7 +498,8 @@ mod tests {
         let (mut again, note) = Store::load(Box::new(Plain(path.clone())));
         assert!(note.is_none());
         assert_eq!(again.hosts().len(), 3);
-        assert_eq!(again.decide(&signin(501, "9.9", fp(2)), 200, &say), Decision::Known);
+        assert!(matches!(again.decide(&signin(501, "9.9", fp(2)), 200, &say), Decision::Tell(t) if t.known && t.record.is_none()), "known, and new to this session");
+        assert_eq!(again.decide(&signin(501, "9.9", fp(2)), 201, &say), Decision::Known);
         assert!(matches!(again.decide(&signin(502, "9.9", fp(2)), 200, &say), Decision::Tell(_)), "another account's");
         // A record cut in the middle of its last line reads whole but for it.
         let text = std::fs::read(&path).unwrap();

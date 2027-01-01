@@ -55,8 +55,8 @@
 #                                   /opt/guard/bin, set-group-ID
 #   /usr/lib/guard/guard-setup.sh   the setup script, packaging/linux/guard-setup.sh
 #   /usr/share/doc/guard/           README.Debian, the security model, the
-#                                   changelog, a Debian changelog, and
-#                                   copyright
+#                                   changelog, a Debian changelog, the
+#                                   third-party notices, and copyright
 #   /usr/share/lintian/overrides/guard
 #                                   lintian's warnings the package means,
 #                                   each with its reason
@@ -225,7 +225,8 @@ chmod 0644 "$stage$DOC/changelog.gz"
 # the archive (gzip -9n), and never the copyright file.
 gzip -9n -c docs/security-model.md > "$stage$DOC/security-model.md.gz" || die "cannot compress docs/security-model.md"
 gzip -9n -c CHANGELOG.md > "$stage$DOC/CHANGELOG.md.gz" || die "cannot compress CHANGELOG.md"
-chmod 0644 "$stage$DOC/security-model.md.gz" "$stage$DOC/CHANGELOG.md.gz"
+gzip -9n -c THIRD-PARTY-NOTICES > "$stage$DOC/THIRD-PARTY-NOTICES.gz" || die "cannot compress THIRD-PARTY-NOTICES"
+chmod 0644 "$stage$DOC/security-model.md.gz" "$stage$DOC/CHANGELOG.md.gz" "$stage$DOC/THIRD-PARTY-NOTICES.gz"
 for bd_s in postinst prerm postrm; do
 	install -m 0755 "packaging/linux/deb/$bd_s" "$stage/DEBIAN/$bd_s" || die "cannot copy $bd_s"
 done

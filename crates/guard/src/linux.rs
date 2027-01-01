@@ -826,7 +826,7 @@ pub fn coverage_view(
     };
     agents.push(AgentLine {
         recognised: Some(false),
-        text: "GitHub Copilot CLI, OpenCode, Cursor's agent, Aider, Amp, Goose, and an agent built into an editor itself: \
+        text: "Amp, Goose, and an agent built into an editor itself: \
                guardd-linux names no root for them by default, so their sessions are not guarded. guard status names those found here"
             .to_owned(),
     });
@@ -3654,7 +3654,7 @@ mod tests {
             assert!(v.gaps.iter().any(|g| g.contains(want)), "{want} in {:#?}", v.gaps);
         }
         assert!(v.agents.iter().any(|a| a.recognised == Some(true) && a.text.starts_with("Claude Code, by path")), "{:?}", v.agents);
-        assert!(v.agents.iter().any(|a| a.recognised == Some(false) && a.text.contains("Aider")), "{:?}", v.agents);
+        assert!(v.agents.iter().any(|a| a.recognised == Some(false) && a.text.contains("Amp, Goose")), "{:?}", v.agents);
         assert!(v.notes.iter().any(|n| n.ok && n.text.contains("Ubuntu 24.04")), "{:?}", v.notes);
         assert!(v.listening.starts_with("Not listed since guardd-linux started. guard exposure lists"), "{}", v.listening);
         assert_eq!(v.counts.enforced, v.rows.iter().filter(|r| r.read_state == State::Enforced).count());

@@ -108,7 +108,6 @@ pub(super) const PLACES: &[Place] = &[
     login(BOTH, &[".config", "argocd", "config"]),
     login(BOTH, &[".talos", "config"]),
     // Code, packages and services.
-    login(BOTH, &[".config", "git", "credentials"]),
     login(MAC, &[".config", "glab-cli", "config.yml"]),
     login(MAC, &["library", "application support", "glab-cli", "config.yml"]),
     login(MAC, &[".config", "hub"]),
@@ -203,8 +202,24 @@ fn here(platform: Platform) -> impl Iterator<Item = &'static Place> {
     PLACES.iter().filter(move |p| p.is_on(platform))
 }
 
+/// The folders of a home people leave files in. No project is one, though one
+/// may be in it.
+const LOOSE: [&[&str]; 3] = [&["downloads"], &["desktop"], &["documents"]];
+
+/// Whether `rest`, a path below a home, is a private key by its name's end,
+/// directly in the home or in one of [`LOOSE`]. A `.pem` is not taken for
+/// one: it names a certificate as often, such as a company's own, which every
+/// script may be told to read.
+fn loose_key(rest: &[&str]) -> bool {
+    let Some((name, folder)) = rest.split_last() else { return false };
+    (folder.is_empty() || LOOSE.contains(&folder)) && name.rsplit_once('.').is_some_and(|(stem, end)| !stem.is_empty() && ["key", "p12", "pfx", "ppk"].contains(&end))
+}
+
 /// The file at `rest`, a path below a home.
 pub(super) fn file(platform: Platform, rest: &[&str]) -> Option<Protected> {
+    if loose_key(rest) {
+        return Some(PRIVATE_KEY);
+    }
     here(platform)
         .find(|p| if p.within { rest.len() > p.path.len() && rest.starts_with(p.path) } else { rest == p.path })
         .map(|p| p.what)
@@ -212,12 +227,15 @@ pub(super) fn file(platform: Platform, rest: &[&str]) -> Option<Protected> {
 
 /// The folder at `rest`, if moving it would take a place with it.
 pub(super) fn holds(platform: Platform, rest: &[&str]) -> Option<Protected> {
+    if LOOSE.contains(&rest) {
+        return Some(PRIVATE_KEY);
+    }
     here(platform).find(|p| p.folders().any(|f| f == rest)).map(|p| p.what)
 }
 
 /// Whether the walk of a home goes into the folder at `rest`.
 pub(super) fn walk_enters(platform: Platform, rest: &[&str]) -> bool {
-    here(platform).any(|p| rest.len() < p.path.len() + usize::from(p.within) && p.path.starts_with(rest))
+    LOOSE.contains(&rest) || here(platform).any(|p| rest.len() < p.path.len() + usize::from(p.within) && p.path.starts_with(rest))
 }
 
 /// The places, and the folders above them, as Linux's hook reads names.
@@ -234,6 +252,11 @@ pub(super) fn names_on_linux() -> Vec<NameAt> {
         for f in p.folders() {
             add(f, NameKind::Folder);
         }
+    }
+    // A loose key itself has no one name for the hook to know: its open is
+    // judged by its path, and by its file once it is renamed.
+    for f in LOOSE {
+        add(f, NameKind::Folder);
     }
     out
 }
@@ -273,6 +296,49 @@ mod tests {
                 assert_eq!(decide_open_on(on, &path, READ, Some(&tag(AgentKind::ClaudeCode))).would, Verdict::Allow, "{path}");
                 assert_eq!(decide_open_on(on, &path, READ, None).would, Verdict::Allow, "{path}");
                 assert_eq!(secret_on(on, &format!("{home}/work/{}", a_file(p))), None, "{path} below a project");
+            }
+        }
+    }
+
+    /// A private key named as one and left where people leave files is not a
+    /// script's to read or move. A certificate is, and so is a key anywhere a
+    /// project, a tool or a package keeps its own.
+    #[test]
+    fn a_script_may_not_read_a_key_left_in_the_home() {
+        let tag = crate::reads::tests::tag;
+        let to = |on, path: &str, kind: Option<AgentKind>| decide_open_on(on, path, READ, kind.map(tag).as_ref()).would;
+        for (on, home) in homes() {
+            for name in ["identity.p12", "Downloads/Client.PFX", "Desktop/server.key", "Documents/box.ppk"] {
+                let path = format!("{home}/{name}");
+                assert_eq!(secret_on(on, &path), Some(PRIVATE_KEY), "{path}");
+                for kind in [AgentKind::InstallScript, AgentKind::BuildScript] {
+                    assert_eq!(to(on, &path, Some(kind)), Verdict::Deny, "{path}");
+                    assert_eq!(decide_move_on(on, &path, "/tmp/x", false, Some(&tag(kind))).would, Verdict::Deny, "{path}");
+                }
+                assert_eq!((to(on, &path, Some(AgentKind::ClaudeCode)), to(on, &path, None)), (Verdict::Allow, Verdict::Allow), "{path}");
+            }
+            for folder in ["Downloads", "Desktop", "Documents"] {
+                let folder = format!("{home}/{folder}");
+                assert_eq!(decide_move_on(on, &folder, "/tmp/x", true, Some(&tag(AgentKind::BuildScript))).would, Verdict::Deny, "{folder}");
+                assert!(walk_enters_on(on, &folder) && !walk_enters_on(on, &format!("{folder}/x")), "{folder}");
+            }
+            for name in [
+                // A company's own certificate, which NODE_EXTRA_CA_CERTS and
+                // PIP_CERT name to every script.
+                "corp-ca.pem",
+                "certs/corp-ca.pem",
+                "Downloads/ca.crt",
+                ".local/share/mkcert/rootCA-key.pem",
+                "Library/Application Support/mkcert/rootCA.pem",
+                ".minikube/ca.key",
+                ".docker/machine/certs/key.pem",
+                ".pyenv/versions/3.13.0/lib/python3.13/test/certdata/keycert.p12",
+                "work/app/tests/server.key",
+                "Documents/app/tests/client.p12",
+                "work/app/node_modules/x/test/agent1.pfx",
+                ".key",
+            ] {
+                assert_eq!(secret_on(on, &format!("{home}/{name}")), None, "{name}");
             }
         }
     }

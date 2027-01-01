@@ -12,7 +12,7 @@ use policy::grant::{decide_open_guarded, Exception, FileKey, Grantee, Guards, Pa
 use policy::mount::{self, Mounter};
 use policy::{persist, prompt, reads, Code, Platform};
 
-const KINDS: [AgentKind; 10] = [
+const KINDS: [AgentKind; 13] = [
     AgentKind::ClaudeCode,
     AgentKind::Codex,
     AgentKind::InstallScript,
@@ -23,6 +23,9 @@ const KINDS: [AgentKind; 10] = [
     AgentKind::OpenCode,
     AgentKind::CursorAgent,
     AgentKind::Aider,
+    AgentKind::KiroCli,
+    AgentKind::Cline,
+    AgentKind::OpenClaw,
 ];
 
 /// The check the rules made before classes, word for word.

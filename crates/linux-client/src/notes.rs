@@ -88,6 +88,27 @@ pub struct Note {
     pub child: Option<Fid>,
 }
 
+/// The events a group that reports by descriptor gives: each one's mask, its
+/// process and its descriptor, which is the reader's to close, or a negative
+/// number where there is none.
+pub fn parse_by_descriptor(buf: &[u8]) -> Vec<(u64, i32, i32)> {
+    const LEN: usize = 24;
+    let mut out = Vec::new();
+    let mut rest = buf;
+    while rest.len() >= LEN {
+        let int = |at: usize| i32::from_ne_bytes([rest[at], rest[at + 1], rest[at + 2], rest[at + 3]]);
+        let len = int(0) as usize;
+        if len < LEN || len > rest.len() {
+            break;
+        }
+        let mut mask = [0u8; 8];
+        mask.copy_from_slice(&rest[8..16]);
+        out.push((u64::from_ne_bytes(mask), int(20), int(16)));
+        rest = &rest[len..];
+    }
+    out
+}
+
 /// Where the symbolic link `text` in the folder `dir` leads if no other link
 /// is on the way: the path, and how to reach it from `dir`. None if that is
 /// not plain, as through a `..` after a name.
@@ -1475,7 +1496,7 @@ pub fn spared_when_failed(path: &str) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-pub use group::{NotifyGroup, PutEntry, VolumeGroup, handle_of, ident_at, ident_at_key, ident_of, mount_id, move_aside_in};
+pub use group::{NotifyGroup, PutEntry, ShareGroup, VolumeGroup, handle_of, ident_at, ident_at_key, ident_of, mount_id, move_aside_in};
 
 /// Whether `path` is a systemd unit's place, where the user's service
 /// manager makes links for `systemctl --user link` and `enable`.
@@ -1571,6 +1592,30 @@ mod group {
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::os::unix::ffi::OsStrExt;
+
+    /// Two events and a cut one, as the kernel lays them out: a file opened,
+    /// and one the kernel could not open.
+    #[test]
+    fn events_by_descriptor_give_the_mask_the_process_and_the_descriptor() {
+        let event = |mask: u64, fd: i32, pid: i32| {
+            let mut b = 24u32.to_ne_bytes().to_vec();
+            b.extend([3, 0, 24, 0]);
+            b.extend(mask.to_ne_bytes());
+            b.extend(fd.to_ne_bytes());
+            b.extend(pid.to_ne_bytes());
+            b
+        };
+        let mut buf = event(super::FAN_MODIFY, 9, 500);
+        buf.extend(event(super::FAN_OPEN, -13, 501));
+        let whole = [(super::FAN_MODIFY, 500, 9), (super::FAN_OPEN, 501, -13)];
+        assert_eq!(super::parse_by_descriptor(&buf), whole);
+        buf.extend(&event(super::FAN_OPEN, 4, 502)[..20]);
+        assert_eq!(super::parse_by_descriptor(&buf), whole, "a cut event is left out");
+        let mut short = event(super::FAN_OPEN, 4, 502);
+        short[0..4].copy_from_slice(&8u32.to_ne_bytes());
+        assert!(super::parse_by_descriptor(&short).is_empty(), "a length below the header's");
+        assert!(super::parse_by_descriptor(&[]).is_empty());
+    }
 
     use super::{FAN_CREATE, FAN_DELETE, FAN_MOVED_FROM, FAN_MOVED_TO, FAN_ONDIR, Fid, Found, Ident, Note, Object, REMOVING, parse};
 
@@ -1745,6 +1790,79 @@ mod group {
                 }
                 return Ok(parse(&buf[..n as usize]));
             }
+        }
+    }
+
+    /// A group for one share whose file system gives no identifier, as NFS
+    /// does not, which the kernel refuses to mark in a group that reports by
+    /// handle. This one reports by descriptor: the kernel opens each file
+    /// used again as the event is read, so a read waits where the share's
+    /// server does not answer, and each share has a group and a thread of its
+    /// own.
+    pub struct ShareGroup {
+        fd: OwnedFd,
+        fsid: [u8; 8],
+    }
+
+    impl ShareGroup {
+        /// The group, with the file system the folder `folder` is on marked,
+        /// its uses reported as those of `fsid`.
+        pub fn new(folder: RawFd, fsid: [u8; 8]) -> io::Result<ShareGroup> {
+            // From Linux 6.13, an event whose file the kernel could not open
+            // is given with its process all the same.
+            const FAN_REPORT_FD_ERROR: libc::c_uint = 0x2000;
+            let flags = libc::FAN_CLASS_NOTIF | libc::FAN_CLOEXEC | libc::FAN_NONBLOCK;
+            let event_flags = (libc::O_RDONLY | libc::O_LARGEFILE | libc::O_CLOEXEC | libc::O_NONBLOCK) as libc::c_uint;
+            // SAFETY: a system call that returns a new descriptor or -1.
+            let fd = match owned(unsafe { libc::fanotify_init(flags | FAN_REPORT_FD_ERROR, event_flags) }) {
+                Ok(fd) => fd,
+                // SAFETY: as above.
+                Err(_) => owned(unsafe { libc::fanotify_init(flags, event_flags) })?,
+            };
+            // SAFETY: as `VolumeGroup::mark_fd`.
+            let r = unsafe { libc::fanotify_mark(fd.as_raw_fd(), libc::FAN_MARK_ADD | libc::FAN_MARK_FILESYSTEM, super::VOLUME_MASK, folder, c".".as_ptr()) };
+            if r < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(ShareGroup { fd, fsid })
+        }
+
+        /// Wait for a use, at most `within`.
+        pub fn wait(&self, within: std::time::Duration) {
+            let mut p = libc::pollfd { fd: self.fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: waits on one descriptor this group holds.
+            unsafe { libc::poll(&mut p, 1, within.as_millis() as libc::c_int) };
+        }
+
+        /// Whether its mark stands: the kernel drops it when the share is
+        /// unmounted.
+        pub fn stands(&self) -> bool {
+            std::fs::read_to_string(format!("/proc/self/fdinfo/{}", self.fd.as_raw_fd())).is_ok_and(|t| t.lines().any(|l| l.starts_with("fanotify sdev:")))
+        }
+
+        /// The next few notifications, each file closed at once; none if none
+        /// is. No more, since a file held open is one NFS keeps under another
+        /// name when it is deleted, in a folder that then cannot be. A use
+        /// whose file the kernel could not open is passed over
+        /// where the kernel gives no process for it.
+        pub fn read(&self, buf: &mut [u8]) -> io::Result<Vec<Note>> {
+            const FEW: usize = 8 * 24;
+            // SAFETY: reads into a buffer the caller owns.
+            let n = unsafe { libc::read(self.fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len().min(FEW)) };
+            if n < 0 {
+                return Ok(Vec::new());
+            }
+            let events = super::parse_by_descriptor(&buf[..n as usize]);
+            Ok(events
+                .into_iter()
+                .map(|(mask, pid, fd)| {
+                    if fd >= 0 {
+                        // SAFETY: the kernel gave this descriptor with the event, and nothing else holds it.
+                        drop(unsafe { OwnedFd::from_raw_fd(fd) });
+                    }
+                    Note { mask, pid, dir: None, name: None, child: Some(Fid { fsid: self.fsid, kind: 0, handle: Vec::new() }) }
+                })
+                .collect())
         }
     }
 

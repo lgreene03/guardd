@@ -147,11 +147,11 @@ pub fn told_block(tag: Option<&model::AgentTag>, before: Verdict, after: Verdict
 
 /// Whether a notice of `rule`'s own on `event`, let through in a session, is a
 /// block told, which no foothold switch made: an agent's reach beyond its
-/// lists (R-023) and its sign-in to a new host (R-039), a record of what
+/// lists (R-023) and its sign-in over SSH (R-039), a record of what
 /// happened (R-044), a disguised name or program (R-045), a program run from an
 /// open file or a hidden attribute (R-046), a write to a history file (R-100),
 /// a read of a system secret (R-101), a device node (R-102) and a program a
-/// table names (R-103), and many files changed slowly (R-014). The worker asks it too, since such a block needs its
+/// table names (R-103), an agent's read of a shell's history (R-022), and many files changed slowly (R-014). The worker asks it too, since such a block needs its
 /// opener's users, read before the answer.
 pub fn told_alone(rule: &str, event: EventKind) -> bool {
     [
@@ -164,9 +164,17 @@ pub fn told_alone(rule: &str, event: EventKind) -> bool {
         policy::tools::RULE,
         policy::devices::RULE,
         policy::bulk::RULE,
+        policy::reads::RULE,
     ]
     .contains(&rule)
         || (rule == policy::evade::RULE && matches!(event, EventKind::AuthExec | EventKind::AuthSetextattr))
+}
+
+/// [`told_alone`], and R-013's notice of a change to a file that installing a
+/// package changes as well (`policy::packaged`), which its path tells from its
+/// other notices.
+pub fn told_of(rule: &str, event: EventKind, target: &Target) -> bool {
+    told_alone(rule, event) || rule == policy::persist::RULE && matches!(target, Target::File { path, .. } if policy::packaged::kind_on(Platform::Linux, path).is_some())
 }
 
 /// The block a decision record describes, if it describes one: a session's
@@ -192,10 +200,11 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         (Answer::Allow, Verdict::Deny) => Outcome::WouldDeny,
         (Answer::Allow, _) if rec.guard == Some(model::Guard::Exception) => Outcome::AllowedByException,
         (Answer::Allow, _) if rec.guard == Some(model::Guard::Pause) => Outcome::ObservedWhilePaused,
-        (Answer::Allow, Verdict::Log) if told_alone(rule, rec.event) => Outcome::Told,
+        (Answer::Allow, Verdict::Log) if told_of(rule, rec.event, &rec.target) => Outcome::Told,
         (Answer::Allow, Verdict::Log) if shaped && told_block(Some(agent), Verdict::Deny, rec.would) => Outcome::Told,
         _ => return None,
     };
+    let packaged = |at: &str| policy::packaged::kind_on(Platform::Linux, at).filter(|_| rule == policy::persist::RULE).map(policy::packaged::Kind::protected);
     let (event, file, alias_of, protected) = match (rec.event, &rec.target) {
         (EventKind::AuthOpen, Target::File { path, alias_of }) => {
             let at = alias_of.as_deref().unwrap_or(path);
@@ -221,7 +230,7 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
                 // alone, which no table names.
                 Some(policy::protected_on(Platform::Linux, at).filter(|p| policy::system::is_system(*p)).unwrap_or(policy::system::SYSTEM_KEYS))
             } else {
-                policy::protected_on(Platform::Linux, at)
+                packaged(at).or_else(|| policy::protected_on(Platform::Linux, at))
             };
             ("open", path.clone(), alias_of.clone(), p)
         }
@@ -229,6 +238,15 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         // after it was made (R-044).
         (EventKind::AuthUnlink | EventKind::AuthRename, Target::File { path, alias_of }) if rule == policy::traces::RULE => {
             (if rec.event == EventKind::AuthUnlink { "delete" } else { "rename" }, path.clone(), alias_of.clone(), Some(policy::traces::TRACES))
+        }
+        // A file that installing a package changes too, told after the change.
+        (EventKind::AuthUnlink | EventKind::AuthRename | EventKind::AuthCreate, Target::File { path, .. }) if let Some(p) = packaged(path) => {
+            let event = match rec.event {
+                EventKind::AuthUnlink => "delete",
+                EventKind::AuthCreate => "create",
+                _ => "rename",
+            };
+            (event, path.clone(), None, Some(p))
         }
         // A session's rename or link of a folder that holds credentials, or
         // of a credential, or one over either, named by the end the rule
@@ -1132,6 +1150,11 @@ mod tests {
         assert_eq!(read("/home/dev/.pgpass", None).what, "Vault token or database password");
         // One whose path could not be given is named by the rule alone.
         assert_eq!(read("(unknown)", None).what, policy::reads::SCRIPT_READS.what);
+        // An agent's read of a shell's history is let through and told.
+        let told = open(Some("900.2"), "/home/dev/.bash_history", None, Answer::Allow, Verdict::Log, Some("R-022"));
+        let b = block_of(&told, ME, Some((2049, 7)), 1).expect("a block");
+        assert_eq!((b.outcome, b.what.as_str(), b.rule.as_str()), (Outcome::Told, "shell history", "R-022"));
+        assert!(told_of("R-022", told.event, &told.target));
     }
 
     /// A session's refused run of a program that could make it root (R-027) is
@@ -1217,6 +1240,21 @@ mod tests {
         assert!(b.in_session("800.1"), "the agent is told of its script's refusals");
     }
 
+    /// A session's change of the machine's accounts is a block told, by an
+    /// open and by the changes known after they were made; R-013's notice of
+    /// an agent's own settings is none.
+    #[test]
+    fn a_change_of_the_machines_accounts_is_a_block_told() {
+        let mut rec = open(Some("900.1"), "/etc/passwd", None, Answer::Allow, Verdict::Log, Some("R-013"));
+        for (made, event) in [(EventKind::AuthOpen, "open"), (EventKind::AuthRename, "rename"), (EventKind::AuthUnlink, "delete"), (EventKind::AuthCreate, "create")] {
+            rec.event = made;
+            let b = block_of(&rec, ME, None, 1).expect("a block");
+            assert_eq!((b.outcome, b.event.as_str(), b.rule.as_str(), b.what.as_str(), b.credential.as_str()), (Outcome::Told, event, "R-013", "list of the machine's accounts", "persistence"));
+        }
+        let own = open(Some("900.1"), "/home/dev/app/.vscode/settings.json", None, Answer::Allow, Verdict::Log, Some("R-013"));
+        assert_eq!(block_of(&own, ME, None, 1), None);
+    }
+
     /// A rule's own notice reaches the developer only with its opener's users,
     /// so the worker reads them for every notice that makes a block, by the
     /// same table, and not for one of another rule.
@@ -1228,7 +1266,7 @@ mod tests {
         assert!(told_alone(policy::evade::RULE, EventKind::AuthExec) && !told_alone(policy::evade::RULE, EventKind::AuthOpen));
         assert!(!told_alone("R-099", EventKind::AuthExec) && !told_alone("R-001", EventKind::AuthOpen));
         let daemon = include_str!("daemon.rs");
-        assert!(daemon.contains("d.would == Verdict::Log && d.rule.is_some_and(|r| feed::told_alone(r, *event))"));
+        assert!(daemon.contains("d.would == Verdict::Log && d.rule.is_some_and(|r| feed::told_of(r, *event, target))"));
         assert!(daemon.contains("record.is_some(), refusal, told, answer, &mut sessions"));
     }
 

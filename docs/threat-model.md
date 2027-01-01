@@ -45,6 +45,6 @@ On macOS the events come from Apple’s Endpoint Security. On Linux they come fr
 5. **An agent Guard does not recognise is not held.** Recognition is by signature, known names and markers.
 6. **Startup files and credentials are lists.** One that no rule names is not judged.
 7. **Docker is a way round.** An agent that may use it can become root through it on Linux, and on macOS can have a container read your home, credentials included. Both are told and not refused, except on macOS an engine whose socket `ssh` holds, which is refused as an SSH connection of yours.
-8. **An agent may change the instructions the next agent reads,** such as `CLAUDE.md` or `AGENTS.md`. Guard neither refuses nor tells it.
+8. **An agent may change the instructions the next agent reads,** such as `CLAUDE.md` or `AGENTS.md`. Guard neither refuses nor tells it. An install or build script is refused it outside its own project.
 9. **Code inside a permitted program** that is taken over acts as that program.
 10. **Nobody outside the project has audited it,** and how often it stops real work or raises a false alarm has not been measured.

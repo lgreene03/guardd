@@ -229,6 +229,19 @@ pub fn classify(arch: Arch, threads: &[Thread]) -> Access {
     if read && !hidden { Access::Read } else { Access::Unknown }
 }
 
+/// Whether an open one of a process's threads shows empties the file it opens.
+/// One that cannot be told does not.
+pub fn empties(arch: Arch, threads: &[Thread]) -> bool {
+    threads.iter().any(|t| match *t {
+        Thread::In { nr, args, .. } => match call(arch, nr) {
+            Call::Open(n) => args[n] & O_TRUNC != 0,
+            Call::Creat => true,
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
 /// Why [`classify`] cannot tell an open's access, for the log; None where
 /// it can. The first is a matter of time, and the opener may bring it about
 /// by giving its thread no turn; each of the others is so by its nature.
@@ -548,6 +561,10 @@ impl<F: Fn() -> Option<Seen>> Asked<F> {
 
     pub fn access(&self) -> Access {
         self.seen().map_or(Access::Read, |s| classify(s.arch, &s.threads))
+    }
+
+    pub fn empties(&self) -> bool {
+        self.seen().is_some_and(|s| empties(s.arch, &s.threads))
     }
 
     /// Whether the open reads the file it opens, for R-022, which refuses
@@ -940,6 +957,7 @@ mod tests {
     const O_WRONLY: u64 = 0o1;
     const O_RDWR: u64 = 0o2;
     const O_CREAT: u64 = 0o100;
+    const O_APPEND: u64 = 0o2000;
     const O_CLOEXEC: u64 = 0o2000000;
 
     /// A thread in `openat(AT_FDCWD, path, flags, mode)`, as arm64 numbers it.
@@ -1000,6 +1018,10 @@ mod tests {
         }
         // Upper register bits are not flags.
         assert_eq!(classify(a, &[openat(0xffff_ffff_0000_0000)]), Access::Read);
+        for (thread, emptied) in [(openat(O_WRONLY | O_CREAT | O_TRUNC), true), (openat(O_WRONLY | O_APPEND), false), (openat(O_RDWR), false), (waiting(98), false), (Thread::Running, false), (Thread::Unreadable, false)] {
+            assert_eq!(empties(a, &[Thread::Running, thread]), emptied, "{thread:?}");
+        }
+        assert!(empties(Arch::X86_64, &[waiting(85)]), "creat");
         // A program's start reads.
         assert_eq!(classify(a, &[waiting(221)]), Access::Read);
         assert_eq!(classify(a, &[waiting(281)]), Access::Read);
@@ -1111,7 +1133,6 @@ mod tests {
     /// does any thread in an open that reads, where every thread is read.
     #[test]
     fn an_open_reads_unless_its_opens_are_write_only() {
-        const O_APPEND: u64 = 0o2000;
         let a = Arch::Aarch64;
         for flags in [O_RDONLY, O_RDONLY | O_CLOEXEC, O_RDONLY | O_CREAT, O_RDONLY | O_TRUNC, O_RDWR, O_RDWR | O_CREAT | O_TRUNC, 0o3] {
             assert_eq!(classify_reads(a, &[openat(flags)]), Reads::Yes, "{flags:o}");

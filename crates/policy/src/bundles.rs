@@ -1,0 +1,168 @@
+//! Installed applications, part of rule R-013 on macOS. An application bundle
+//! in `/Applications` or `~/Applications` mostly belongs to the person who
+//! installed it, so what runs as them can add a library to it or replace its
+//! program, which then runs outside every session. A session's change inside
+//! one, or of one as a whole, is refused to an install or build script and
+//! those held as strictly, and told of the others: an agent that installs or
+//! updates an application makes the same changes, and so does an application
+//! that takes connections or opens files, and updates itself through a program
+//! it starts.
+//!
+//! A bundle put where none was changes nothing installed, and is left alone,
+//! as is what the session that put it there does in it. A bundle anywhere
+//! else, such as one a project builds, is not an installed one.
+
+use model::{AgentKind, AgentTag, Verdict};
+
+use crate::persist::{self, PLANTING};
+use crate::{Decision, Platform, Protected, RULES};
+
+/// What a block of a change to an installed application names.
+pub const APPLICATION: Protected = Protected { what: "installed application", ..PLANTING };
+
+/// How a bundle's folder is named, in lower case.
+const BUNDLE: &str = ".app";
+
+/// The installed bundle that `path` is or lies in, as `path` spells it: the
+/// outermost, where one holds others.
+pub fn of(path: &str) -> Option<&str> {
+    of_on(RULES, path)
+}
+
+/// [`of`] on `platform`. A path with no `.app` in it costs one look at its
+/// bytes: no other letter folds to one of those three.
+pub fn of_on(platform: Platform, path: &str) -> Option<&str> {
+    if platform != Platform::MacOs || !path.as_bytes().windows(BUNDLE.len()).any(|w| w.eq_ignore_ascii_case(BUNDLE.as_bytes())) {
+        return None;
+    }
+    let parts = crate::normalise(path)?;
+    let from = applications(&parts)?;
+    let n = from + parts[from..].iter().position(|c| is_bundle(c))?;
+    let mut bundle = path.trim_end_matches('/');
+    for _ in n + 1..parts.len() {
+        bundle = bundle.rsplit_once('/')?.0;
+    }
+    Some(bundle)
+}
+
+/// Whether the folder at `path` is one installed applications are kept in, or
+/// lies in one outside every bundle, so that moving it takes along any it
+/// holds.
+pub fn holds(path: &str) -> bool {
+    // No other letter folds to one of these, so most paths cost one look.
+    let named = |w: &[u8]| w.eq_ignore_ascii_case(b"application");
+    RULES == Platform::MacOs && path.as_bytes().windows(11).any(named) && crate::normalise(path).is_some_and(|parts| applications(&parts).is_some_and(|from| !parts[from..].iter().any(|c| is_bundle(c))))
+}
+
+/// How many of `parts` name the folder of installed applications they lie in,
+/// or name.
+fn applications(parts: &[String]) -> Option<usize> {
+    let rest = crate::below_home(Platform::MacOs, parts).unwrap_or(parts);
+    (rest.first()? == "applications").then_some(parts.len() - rest.len() + 1)
+}
+
+/// Whether a folder's `name` is a bundle's.
+pub fn is_bundle(name: &str) -> bool {
+    name.len() > BUNDLE.len() && name.as_bytes()[name.len() - BUNDLE.len()..].eq_ignore_ascii_case(BUNDLE.as_bytes())
+}
+
+/// The decision on a change to an installed application.
+pub fn decide(agent: Option<&AgentTag>) -> Decision {
+    let Some(tag) = agent else { return Decision::ALLOW };
+    let refused = tag.profile().planting_refused && !matches!(tag.kind, AgentKind::Exposed | AgentKind::Content);
+    let (would, reason) = match refused {
+        true => (Verdict::Deny, "an installed application changed from a script's session"),
+        false => (Verdict::Log, "an installed application changed from a session that may update one"),
+    };
+    Decision { would, rule: Some(persist::RULE), reason }
+}
+
+/// The rule, worded for an installed application, where `path` is one or in
+/// one, or holds some, and is none of R-013's other places.
+pub fn protected_for(path: &str) -> Option<Protected> {
+    ((of(path).is_some() || holds(path)) && !persist::places(path, true)).then_some(APPLICATION)
+}
+
+#[cfg(test)]
+mod tests {
+    use model::ProcessToken;
+
+    use super::*;
+
+    #[test]
+    fn a_path_in_an_installed_application_names_its_bundle_however_it_is_spelt() {
+        for (path, bundle) in [
+            ("/Applications/Chat.app", "/Applications/Chat.app"),
+            ("/Applications/Chat.app/", "/Applications/Chat.app"),
+            ("/Applications/Chat.app/Contents/MacOS/Chat", "/Applications/Chat.app"),
+            ("/Users/e2/Applications/Wallet.app/Contents/Resources/app.asar", "/Users/e2/Applications/Wallet.app"),
+            ("/private/var/root/Applications/X.app/Contents", "/private/var/root/Applications/X.app"),
+            ("/Applications/Python 3.13/IDLE.app/Contents/Info.plist", "/Applications/Python 3.13/IDLE.app"),
+            // The outermost, where one holds others.
+            ("/Applications/Chat.app/Contents/Frameworks/Chat Helper.app/Contents/MacOS/x", "/Applications/Chat.app"),
+            ("/System/Volumes/Data/Applications/Chat.app/Contents/x", "/System/Volumes/Data/Applications/Chat.app"),
+            ("/.nofollow/Applications/Chat.app/Contents/x", "/.nofollow/Applications/Chat.app"),
+            // As APFS folds a name.
+            ("/APPLICATIONS/Chat.APP/Contents/x", "/APPLICATIONS/Chat.APP"),
+            ("/Application\u{17F}/Chat.app/Contents/x", "/Application\u{17F}/Chat.app"),
+        ] {
+            assert_eq!(of_on(Platform::MacOs, path), Some(bundle), "{path}");
+            assert_eq!(of_on(Platform::Linux, path), None, "{path}");
+            assert_eq!(protected_for(path).map(|p| (p.rule, p.what)), Some(("R-013", "installed application")), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_bundle_a_project_builds_and_every_other_file_is_no_installed_application() {
+        for path in [
+            "/Users/e2/work/app/dist/My.app/Contents/MacOS/My",
+            "/Users/e2/work/app/target/release/bundle/osx/My.app/Contents/Info.plist",
+            "/Users/e2/Library/Developer/Xcode/DerivedData/My-x/Build/Products/Debug/My.app/My",
+            "/Users/e2/work/Applications/My.app/Contents/x",
+            "/private/tmp/My.app/Contents/x",
+            "/opt/homebrew/Caskroom/chat/1.0/Chat.app/Contents/x",
+            "/Volumes/Chat/Chat.app/Contents/x",
+            "/Applications",
+            "/Applications/.app/x",
+            "/Applications/notes.apple",
+            "/Applications/Utilities/readme.txt",
+            "/Users/e2/Applications",
+            "Applications/Chat.app/x",
+        ] {
+            assert_eq!(of_on(Platform::MacOs, path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_folder_that_holds_installed_applications_is_known() {
+        for path in ["/Applications", "/Users/e2/Applications", "/Applications/Python 3.13", "/System/Volumes/Data/Applications/Setapp"] {
+            assert!(holds(path), "{path}");
+        }
+        for path in ["/", "/Users/e2", "/Users/e2/work/Applications", "/Applications/Chat.app", "/Applications/Chat.app/Contents"] {
+            assert!(!holds(path), "{path}");
+        }
+    }
+
+    /// A settings file inside a bundle is named as what it is.
+    #[test]
+    fn a_place_the_rule_names_already_keeps_its_name() {
+        assert_eq!(protected_for("/Applications/Chat.app/Contents/Resources/.vscode/settings.json"), None);
+        assert_eq!(protected_for("/Users/e2/.zshrc"), None);
+    }
+
+    #[test]
+    fn a_script_is_refused_what_others_start_is_told_and_the_developer_is_neither() {
+        let tag = |kind| AgentTag { kind, session: "7.1".into(), root_token: ProcessToken::for_test(7, 1), outer: None };
+        for kind in [AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::CiStep, AgentKind::SelfTest] {
+            let d = decide(Some(&tag(kind)));
+            assert_eq!((d.would, d.rule), (Verdict::Deny, Some("R-013")), "{kind:?}");
+        }
+        // An application that takes connections or opens files updates itself
+        // through a shell, `ditto` or `mv`, which is a session of these kinds.
+        for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::GeminiCli, AgentKind::Remote, AgentKind::Exposed, AgentKind::Content] {
+            let d = decide(Some(&tag(kind)));
+            assert_eq!((d.would, d.rule), (Verdict::Log, Some("R-013")), "{kind:?}");
+        }
+        assert_eq!(decide(None), Decision::ALLOW);
+    }
+}

@@ -286,7 +286,7 @@ sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --bind-t
 
 Later upgrades of the package keep that choice, and apply it again.
 
-**The package is not ready to be given to anyone:** the maintainer in its control file is a placeholder, and its copyright file does not yet hold the notices of the third-party crates compiled into its programs. There is no apt repository.
+**The package is not ready to be given to anyone:** the maintainer in its control file is a placeholder. There is no apt repository.
 
 ### By hand
 

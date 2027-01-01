@@ -256,7 +256,14 @@ yes) expect "ufw's state is read: on" "$x" "ufw is on: /etc/ufw/ufw.conf says EN
 no) expect "ufw's state is read: off, as its configuration says" "$x" "ufw is off: /etc/ufw/ufw.conf says ENABLED=no, so it refuses no connection another computer starts." ;;
 *) expect "ufw's state is read: not known" "$x" "ufw is not" ;;
 esac
-expect_not "the listing is whole" "$x" "This list is not whole."
+# volume-check.sh leaves the kernel's own NFS server listening until the VM
+# restarts, and no process holds that socket: the listing has to say so.
+kernel_listens=no
+grep -qs '2049$' /proc/fs/nfsd/portlist && kernel_listens=yes
+case $kernel_listens in
+yes) expect "the listing says the kernel's one socket is held by no process" "$x" "This list is not whole. 1 socket that waits is held by no process this listing read." ;;
+*) expect_not "the listing is whole" "$x" "This list is not whole." ;;
+esac
 expect_not "no word names the Mac" "$x" "Mac"
 expect "the intro says what is not built for Linux" "$x" "is not built for Linux yet"
 t1=$(grep -o 'What listens was listed in [0-9]* ms, of [0-9]* processes\.' "$x")
@@ -292,7 +299,8 @@ else
 fi
 as_user gfoot1 "$GUARD" coverage > "$OUT/coverage-gfoot1.txt" 2>&1
 expect "guard coverage says when the last listing ran and what it found" "$OUT/coverage-gfoot1.txt" "The last listing, "
-expect "guard coverage points to guard exposure" "$OUT/coverage-gfoot1.txt" "guard exposure lists them."
+if [ "$kernel_listens" = yes ]; then lists="guard exposure lists them and says why."; else lists="guard exposure lists them."; fi
+expect "guard coverage points to guard exposure" "$OUT/coverage-gfoot1.txt" "$lists"
 
 # ---- probe P11, recorded ----
 echo "== probe P11: a listener in a network namespace of its own"

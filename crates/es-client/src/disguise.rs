@@ -349,7 +349,7 @@ mod tests {
     /// Security's messages, so its source is what is held here.
     #[test]
     fn the_daemon_asks_after_every_kind_of_name_and_run() {
-        let es = include_str!("es.rs").split("\nmod tests {").next().unwrap();
+        let es = include_str!("es.rs").split("\nmod tests;").next().unwrap();
         assert!(es.contains("disguise: config.disguise.then(Mutex::default),"));
         assert_eq!(es.matches("odd_name(ctx, agent.as_ref(), &decision, &path)").count(), 1, "a file made");
         assert_eq!(es.matches("odd_name(ctx, agent.as_ref(), &decision, &destination)").count(), 1, "one moved, by where it goes");

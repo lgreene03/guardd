@@ -1400,6 +1400,9 @@ mod tests {
             assert!(matches!(g.decide(&b, now + WINDOW), Action::Post(..)), "{file}");
             assert_eq!(g.decide(&b, now + WINDOW), Action::Counted, "{file}");
         }
+        // Nor is a raw socket counted among them, which is no destination.
+        (b.file, b.detail) = ("packet socket".into(), Some(policy::net::reason(policy::net::Class::RawSocket).into()));
+        assert!(matches!(g.decide(&b, now + WINDOW * 2), Action::Post(..)));
         (b.file, b.detail) = ("tcp:1.2.3.9:443 (github.com)".into(), None);
         assert_eq!(g.decide(&b, now + WINDOW), Action::Counted, "the host at another address");
         (b.file, b.detail) = ("tcp:1.2.3.5:443 (nodejs.org.evil.test)".into(), None);

@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(record_args(&setuid, &args(&["x", secret], true)), ["setid".to_owned()]);
     }
 
-    const ALL_KINDS: [AgentKind; 14] = [
+    const ALL_KINDS: [AgentKind; 17] = [
         AgentKind::ClaudeCode,
         AgentKind::Codex,
         AgentKind::InstallScript,
@@ -256,6 +256,9 @@ mod tests {
         AgentKind::OpenCode,
         AgentKind::CursorAgent,
         AgentKind::Aider,
+        AgentKind::KiroCli,
+        AgentKind::Cline,
+        AgentKind::OpenClaw,
         AgentKind::CiStep,
         AgentKind::Remote,
         AgentKind::Content,

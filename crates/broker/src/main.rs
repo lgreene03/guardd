@@ -22,6 +22,7 @@ fn run() -> i32 {
         log.say(Logged::NoCoreLimit);
         return 1;
     }
+    sockets::stderr::follow();
     let (current, config) = broker::config::Current::start(control::paths::BROKER_CONFIG.into());
     let listener = match daemon::open_socket(Path::new(broker_wire::socket::SOCKET)) {
         Ok(l) => l,

@@ -737,8 +737,8 @@ mod tests {
         for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::InstallScript, AgentKind::BuildScript] {
             let s = Some(tag(kind));
             for (m, a, rule, place) in [
-                (Mounter::Hdiutil, &["hdiutil", "attach", "-nobrowse", "-mountpoint", "/Users/e2/.config/git", "/tmp/x.dmg"][..], "R-013", "/Users/e2/.config/git"),
-                (Mounter::Hdiutil, &["hdiutil", "attach", "/tmp/x.dmg", "-MountPoint", "/Users/e2/.config/git"], "R-013", "/Users/e2/.config/git"),
+                (Mounter::Hdiutil, &["hdiutil", "attach", "-nobrowse", "-mountpoint", "/Users/e2/.config/git", "/tmp/x.dmg"][..], "R-004", "/Users/e2/.config/git"),
+                (Mounter::Hdiutil, &["hdiutil", "attach", "/tmp/x.dmg", "-MountPoint", "/Users/e2/.config/git"], "R-004", "/Users/e2/.config/git"),
                 (Mounter::Hdiutil, &["hdiutil", "mount", "-mountroot", "/Users/e2/.config", "/tmp/x.dmg"], "R-006", "/Users/e2/.config"),
                 (Mounter::Hdiutil, &["hdiutil", "attach", "-mountrandom", "/Users/e2/.aws", "/tmp/x.dmg"], "R-001", "/Users/e2/.aws"),
                 (Mounter::Hdiutil, &["hdiutil", "create", "-attach", "-mountpoint", "/Users/e2/.ssh", "-size", "2m", "/tmp/x"], "R-002", "/Users/e2/.ssh"),
@@ -746,13 +746,13 @@ mod tests {
                 (Mounter::Diskutil, &["diskutil", "mount", "-mountPoint", "/Users/e2/Library/LaunchAgents", "disk5s1"], "R-013", "/Users/e2/Library/LaunchAgents"),
                 (Mounter::Diskutil, &["diskutil", "quiet", "mount", "readOnly", "-mountpoint", "/Users/e2/.kube", "disk5s1"], "R-015", "/Users/e2/.kube"),
                 (Mounter::Diskutil, &["diskutil", "apfs", "unlockVolume", "disk5s1", "-mountpoint", "/Users/e2"], "R-006", "/Users/e2"),
-                (Mounter::Diskutil, &["diskutil", "image", "attach", "--mountPoint", "/Users/e2/.config/git", "/tmp/x.dmg"], "R-013", "/Users/e2/.config/git"),
-                (Mounter::Diskutil, &["diskutil", "image", "attach", "--mountPoint=/Users/e2/.config/git", "/tmp/x.dmg"], "R-013", "/Users/e2/.config/git"),
-                (Mounter::Diskutil, &["diskutil", "image", "attach", "--mountpoi", "/Users/e2/.config/git", "/tmp/x.dmg"], "R-013", "/Users/e2/.config/git"),
-                (Mounter::Mount, &["mount", "-t", "hfs", "/dev/disk5s1", "/Users/e2/.config/git"], "R-013", "/Users/e2/.config/git"),
+                (Mounter::Diskutil, &["diskutil", "image", "attach", "--mountPoint", "/Users/e2/.config/git", "/tmp/x.dmg"], "R-004", "/Users/e2/.config/git"),
+                (Mounter::Diskutil, &["diskutil", "image", "attach", "--mountPoint=/Users/e2/.config/git", "/tmp/x.dmg"], "R-004", "/Users/e2/.config/git"),
+                (Mounter::Diskutil, &["diskutil", "image", "attach", "--mountpoi", "/Users/e2/.config/git", "/tmp/x.dmg"], "R-004", "/Users/e2/.config/git"),
+                (Mounter::Mount, &["mount", "-t", "hfs", "/dev/disk5s1", "/Users/e2/.config/git"], "R-004", "/Users/e2/.config/git"),
                 (Mounter::Mount, &["mount_hfs", "/dev/disk5s1", ".git/hooks"], "R-013", "/Users/e2/work/app/.git/hooks"),
                 (Mounter::Mount, &["mount_smbfs", "//e2@host/share", "/Users/e2/.ssh"], "R-002", "/Users/e2/.ssh"),
-                (Mounter::Mount, &["mount", "-u", "/Users/e2/.config/git"], "R-013", "/Users/e2/.config/git"),
+                (Mounter::Mount, &["mount", "-u", "/Users/e2/.config/git"], "R-004", "/Users/e2/.config/git"),
             ] {
                 let (d, at) = decide_run(m, &args(a), true, CWD, &none, s.as_ref());
                 assert_eq!((d.would, d.rule, at.as_deref()), (Verdict::Deny, Some(rule), Some(place)), "{kind:?} {a:?}");
@@ -867,11 +867,11 @@ mod tests {
     fn a_mount_is_judged_by_what_it_covers() {
         let script = Some(tag(AgentKind::BuildScript));
         let agent = Some(tag(AgentKind::ClaudeCode));
-        assert_eq!(decide_at("/Users/e2/.config/git", None, &none, agent.as_ref()).rule, Some("R-013"));
+        assert_eq!(decide_at("/Users/e2/.config/git", None, &none, agent.as_ref()).rule, Some("R-004"));
         assert_eq!(decide_at("/Users/e2/mnt", None, &none, script.as_ref()), FROM_SCRIPT);
         assert_eq!(decide_at("/Users/e2/mnt", None, &none, agent.as_ref()), Decision::ALLOW);
         assert_eq!(decide_at("/Users/e2/.aws", None, &none, None), Decision::ALLOW);
-        for temporary in ["/tmp", "/private/tmp", "/private/var/tmp"] {
+        for temporary in ["/tmp", "/private/tmp", "/private/var/tmp", "/private/var/folders/ab/c1_x/T"] {
             let (d, _) = decide_run(Mounter::Hdiutil, &args(&["hdiutil", "attach", "-mountpoint", temporary, "x.dmg"]), true, CWD, &none, Some(&tag(AgentKind::ClaudeCode)));
             assert_eq!((d.would, d.rule), (Verdict::Deny, Some("R-101")), "over {temporary}, whose sockets it would hide");
             for option in ["-mountrandom", "-mountroot"] {
@@ -879,7 +879,8 @@ mod tests {
                 assert_eq!(d.would, Verdict::Allow, "{option} {temporary}");
             }
         }
-        assert_eq!(covers("/Users/e2/.config/git").map(|p| p.what), Some("folder of git configuration"));
+        assert_eq!(covers("/Users/e2/.config/git"), Some(crate::GIT_CREDENTIALS));
+        assert_eq!(covers("/Users/e2/.vim").map(|p| p.rule), Some("R-013"));
     }
 
     /// From any session a mount, or a run that asks for one,

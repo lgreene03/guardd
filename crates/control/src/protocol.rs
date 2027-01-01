@@ -293,10 +293,10 @@ pub struct Block {
     /// Which credential: aws, ssh_key, npmrc, gh_hosts, git_credentials,
     /// browser, netrc, registry_token, codex_login, claude_login,
     /// gemini_login, copilot_login, copilot_cli_login, opencode_login,
-    /// aider_login, kube_config, docker_config, terraform_token,
-    /// gcloud_login, azure_login, wallet, password_store, keychain,
-    /// login_keychain, desktop_keyring, broker_hand_back, tool_login,
-    /// mail_store or folder; guard
+    /// aider_login, kiro_login, cline_login, openclaw_login, kube_config,
+    /// docker_config, terraform_token, gcloud_login, azure_login, wallet,
+    /// password_store, keychain, login_keychain, desktop_keyring,
+    /// broker_hand_back, tool_login, mail_store or folder; guard
     /// for Guard itself; agent, persistence, files, terminal, launchd (cron
     /// and at jobs too), other_app, login_password or script_secrets for the
     /// rules beyond credentials.

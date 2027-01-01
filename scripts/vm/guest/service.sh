@@ -13,7 +13,7 @@
 #   flood N          N stand-in reads, to fill the log past its size limit
 #   logs             list the decision log's files and their sizes
 #   errlog           force newsyslog to rotate guardd's stderr once, and
-#                    check that it did
+#                    check that it did and that guardd moves to the new file
 #   clean            remove the decoy
 #
 # Results go to /Users/Shared/service/results, one line per check.
@@ -107,6 +107,13 @@ errlog)
 		echo "errlog: newsyslog did not rotate guardd.err" | tee -a "$res"
 		exit 1
 	fi
+	n=0
+	until sudo lsof -a -p "$(pid)" -d 2 -F n | grep -q -x "n$logs/guardd.err"; do
+		n=$((n + 1))
+		[ "$n" -lt 90 ] || { echo "errlog: guardd still writes to the old file" | tee -a "$res"; exit 1; }
+		sleep 1
+	done
+	echo "errlog: guardd writes to the new guardd.err" | tee -a "$res"
 	;;
 clean)
 	sudo -u e2 -H sh -c 'rm -f ~/.aws/credentials; rmdir ~/.aws 2> /dev/null; true'

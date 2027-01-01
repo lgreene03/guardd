@@ -46,6 +46,39 @@ pub fn parse(buf: &[u8]) -> Vec<Event> {
     out
 }
 
+/// Whether an error from a read of the group is of the one file the kernel
+/// could not open for it, whose open it has then refused, and not of the
+/// group or this process: a lease another program holds on the file
+/// (`EAGAIN`, since the group's opens do not wait for one), a locked encrypted
+/// folder, a damaged file, or any other a file system gives.
+pub fn of_one_file(e: &std::io::Error) -> bool {
+    e.raw_os_error().is_some_and(|n| !matches!(n, libc::EBADF | libc::EFAULT | libc::EMFILE | libc::ENFILE | libc::ENOMEM))
+}
+
+/// The most errors the group itself could give too, in a row with no event
+/// between them, that are taken as of files: a security module that keeps this
+/// process from the group gives the same one, and for ever.
+const REFUSED_IN_A_ROW: u32 = 100_000;
+
+/// The files the kernel could not open for the group, said once a minute.
+#[derive(Default)]
+pub struct Unopened {
+    count: u64,
+    said: Option<std::time::Instant>,
+}
+
+impl Unopened {
+    /// One more at `now`: how many there have been, where it is to be said.
+    pub fn one(&mut self, now: std::time::Instant) -> Option<u64> {
+        self.count += 1;
+        if self.said.is_some_and(|at| now.saturating_duration_since(at) < std::time::Duration::from_secs(60)) {
+            return None;
+        }
+        self.said = Some(now);
+        Some(self.count)
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub use group::{Group, dev_ino, path_of, unlinked};
 
@@ -55,7 +88,7 @@ mod group {
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
-    use super::{Event, parse};
+    use super::{Event, REFUSED_IN_A_ROW, of_one_file, parse};
 
     const FAN_CLOEXEC: libc::c_uint = 0x0000_0001;
     const FAN_CLASS_CONTENT: libc::c_uint = 0x0000_0004;
@@ -84,7 +117,10 @@ mod group {
     impl Group {
         pub fn new() -> io::Result<Group> {
             let flags = FAN_CLASS_CONTENT | FAN_CLOEXEC | FAN_UNLIMITED_QUEUE | FAN_UNLIMITED_MARKS | FAN_REPORT_TID;
-            let event_flags = (libc::O_RDONLY | libc::O_LARGEFILE | libc::O_CLOEXEC) as libc::c_uint;
+            // Without `O_NONBLOCK` a read waits, for up to 45 seconds, for
+            // the holder of a lease on the file to give it up, and no other
+            // open is answered meanwhile (`break_lease` in `do_dentry_open`).
+            let event_flags = (libc::O_RDONLY | libc::O_LARGEFILE | libc::O_CLOEXEC | libc::O_NONBLOCK) as libc::c_uint;
             // SAFETY: a system call that returns a new descriptor or -1.
             let raw = unsafe { libc::fanotify_init(flags, event_flags) };
             if raw < 0 {
@@ -133,14 +169,21 @@ mod group {
             self.mark(0, mask, path)
         }
 
-        /// Wait for events and read those waiting.
-        pub fn read(&self, buf: &mut [u8]) -> io::Result<Vec<Event>> {
+        /// Wait for events and read those waiting. `unopened` is told of each
+        /// file the kernel could not open for the group ([`of_one_file`]).
+        pub fn read(&self, buf: &mut [u8], unopened: &mut dyn FnMut(&io::Error)) -> io::Result<Vec<Event>> {
+            let mut refused = 0;
             loop {
                 // SAFETY: reads into a buffer the caller owns.
                 let n = unsafe { libc::read(self.fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
                 if n < 0 {
                     let e = io::Error::last_os_error();
                     if e.kind() == io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    refused += u32::from(matches!(e.raw_os_error(), Some(libc::EACCES | libc::EPERM | libc::EINVAL)));
+                    if of_one_file(&e) && refused < REFUSED_IN_A_ROW {
+                        unopened(&e);
                         continue;
                     }
                     return Err(e);
@@ -219,6 +262,29 @@ mod tests {
         old[4] = 2;
         assert_eq!(parse(&old), vec![]);
         assert_eq!(parse(&[]), vec![]);
+    }
+
+    #[test]
+    fn a_file_the_kernel_cannot_open_ends_no_reader_and_a_broken_group_does() {
+        let one = |code| of_one_file(&std::io::Error::from_raw_os_error(code));
+        assert!([libc::EAGAIN, libc::ENXIO, libc::ESTALE, libc::ETXTBSY, libc::EACCES, libc::EIO, libc::EINVAL, libc::ENOTCONN, libc::EHOSTDOWN].into_iter().all(one));
+        assert!(![libc::EBADF, libc::EFAULT, libc::EMFILE, libc::ENFILE, libc::ENOMEM].into_iter().any(one));
+        assert!(!of_one_file(&std::io::Error::other("no number")));
+    }
+
+    #[test]
+    fn files_not_opened_are_said_once_a_minute_with_their_count() {
+        let (mut u, t) = (Unopened::default(), std::time::Instant::now());
+        let after = |s| t + std::time::Duration::from_secs(s);
+        assert_eq!([u.one(t), u.one(after(1)), u.one(after(59)), u.one(after(60)), u.one(after(61))], [Some(1), None, None, Some(4), None]);
+    }
+
+    /// The group's opens never wait for a lease's holder.
+    #[test]
+    fn the_groups_opens_do_not_wait() {
+        let code = include_str!("fanotify.rs").split("#[cfg(test)]").next().unwrap();
+        let made = code.split("pub fn new() -> io::Result<Group>").nth(1).unwrap().split("fanotify_init").next().unwrap();
+        assert!(made.contains("O_NONBLOCK) as libc::c_uint;"));
     }
 
     /// A file is told removed by its count of names, whatever its path says:

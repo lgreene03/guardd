@@ -91,7 +91,7 @@ pub struct Entry {
 }
 
 const fn kind(what: &'static str) -> Planted {
-    Planted { what, project_relative: false, owner: None, state: false, loaded: false, on_path: false, installed: false, late_session_only: false }
+    Planted { what, project_relative: false, owner: None, state: false, loaded: false, on_path: false, installed: false, late_session_only: false, scripts_only: false }
 }
 
 /// Credential Manager's and the Windows Vault's files (R-020): under a

@@ -374,8 +374,10 @@ pub fn loader_set(environ: Option<&[u8]>, roots_alone: impl Fn(&str) -> bool) ->
 /// agent's files on Linux, where no program carries a signature Guard reads,
 /// in Guard's words; None if it may. For an agent macOS knows by its signature, only a
 /// program no session may change does. Its own native program, whatever
-/// its signals: one root alone can change down its path (`roots_alone`), or
-/// one R-013 keeps for the agent's own process ([`native_agent_program`]).
+/// its signals: one root alone can change down its path (`roots_alone`),
+/// one R-013 keeps for the agent's own process ([`native_agent_program`]), or
+/// one where its installer puts it in a home, where R-013 tells of a
+/// session's write (`policy::persist::agent_program_told_on_linux`).
 /// Or Node.js, root's or a version manager's
 /// (`policy::persist::is_node_install_on_linux`), whose `launch`, read at
 /// its exec, is the entry script of the agent's own npm package where npm
@@ -383,7 +385,8 @@ pub fn loader_set(environ: Option<&[u8]>, roots_alone: impl Fn(&str) -> bool) ->
 /// loads other code, and which does not catch SIGUSR1 (`sigusr1_caught`,
 /// read from its status now): Node.js opens its inspector on SIGUSR1, and
 /// any local program may then run code in it, unless started with
-/// `--disable-sigusr1`. An agent that is a script is judged as on macOS, but for a native
+/// `--disable-sigusr1`. Kiro CLI's and Cline's native programs are judged as
+/// these are. An agent that is a script is judged as on macOS, but for a native
 /// program named as Gemini CLI's command.
 pub fn why_not_own(
     kind: model::AgentKind,
@@ -392,17 +395,18 @@ pub fn why_not_own(
     launch: Option<&crate::procs::Launch>,
     sigusr1_caught: Option<bool>,
 ) -> Option<String> {
-    use model::AgentKind::{ClaudeCode, Codex, CopilotCli, GeminiCli, OpenCode};
+    use model::AgentKind::{ClaudeCode, Cline, Codex, CopilotCli, GeminiCli, KiroCli, OpenCode};
     // Gemini CLI is a script; a program of its command's name is not known
     // to be the agent.
     if kind == GeminiCli && !lineage::is_interpreter(exe) && !roots_alone {
         return Some(format!("its program is {exe}, no script of Gemini CLI's, and one other programs can change"));
     }
-    if !matches!(kind, ClaudeCode | Codex | CopilotCli | OpenCode) {
+    let native = !lineage::is_interpreter(exe);
+    if !(matches!(kind, ClaudeCode | Codex | CopilotCli | OpenCode) || native && matches!(kind, KiroCli | Cline)) {
         return None;
     }
-    if !lineage::is_interpreter(exe) {
-        return (!roots_alone && !native_agent_program(kind, exe))
+    if native {
+        return (!roots_alone && !native_agent_program(kind, exe) && !policy::persist::agent_program_told_on_linux(kind, exe))
             .then(|| format!("its program is {exe}, and {}; {}", policy::persist::why_not_kept_on_linux(exe), policy::persist::KEPT_INSTALLS));
     }
     if exe.rsplit('/').next() != Some("node") {
@@ -520,13 +524,24 @@ pub fn script_read_in(homes: &Homes, tag: &AgentTag, path: Option<&[u8]>, other:
     (d.would == model::Verdict::Deny).then_some((d, at))
 }
 
-/// How many hard links the file `fd` opened has.
-pub fn links_of(fd: i32) -> Option<u64> {
+fn stat_of(fd: i32) -> Option<libc::stat> {
     // SAFETY: an all-zero stat is a valid buffer for fstat to fill.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: the event's descriptor, open here, and a buffer fstat fills.
-    #[allow(clippy::useless_conversion)]
-    (unsafe { libc::fstat(fd, &mut st) } == 0).then(|| u64::from(st.st_nlink))
+    (unsafe { libc::fstat(fd, &mut st) } == 0).then_some(st)
+}
+
+/// How many hard links the file `fd` opened has.
+#[allow(clippy::useless_conversion)]
+pub fn links_of(fd: i32) -> Option<u64> {
+    stat_of(fd).map(|st| u64::from(st.st_nlink))
+}
+
+/// Whether the file `fd` opened has anything in it. The kernel empties one
+/// opened to be emptied only once the open is answered.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn holds_something(fd: i32) -> bool {
+    stat_of(fd).is_some_and(|st| st.st_size > 0)
 }
 
 /// Whether the file `fd` opened has one name alone. One that cannot be asked
@@ -671,6 +686,49 @@ pub fn history_write(
     (d.rule.is_some() && told.first(&tag.session, &text)).then_some((d, access, text))
 }
 
+/// R-013's tell of a session's write to a file that installing a package
+/// changes as well (`policy::packaged`): never a refusal, and told once for
+/// each session and kind, by `told`. `access` is asked only once the name has
+/// matched, and one that cannot be told is taken as a write.
+pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, access: impl FnOnce() -> Access) -> Option<(Decision, String)> {
+    let path = path?;
+    let text = String::from_utf8_lossy(path.strip_suffix(b" (deleted)").unwrap_or(path));
+    let kind = policy::packaged::kind_on(Platform::Linux, &text).filter(|_| access().writes())?;
+    told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(tag)), text.into_owned()))
+}
+
+/// [`packaged_write`] for a note of a file made, removed or renamed at `path`,
+/// which is how `useradd` and a package manager replace one. `writer` is asked
+/// only for such a file; one lineage does not know is not told.
+pub fn packaged_note(told: &mut policy::persist::Told, path: &str, writer: impl FnOnce() -> crate::procs::Writer) -> Option<(Decision, AgentTag)> {
+    let kind = policy::packaged::kind_on(Platform::Linux, path)?;
+    let crate::procs::Writer::Session(tag) = writer() else { return None };
+    told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(&tag)), tag))
+}
+
+/// R-044's tell of a session's open that empties the list of known hosts, which
+/// `ssh` only adds to: once for each session and file, by `told`. `empties` says
+/// whether the open does and there is anything to lose, and is asked only for
+/// such a file.
+pub fn known_hosts_emptied(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, empties: impl FnOnce() -> bool, setting: policy::footholds::Setting) -> Option<(Decision, String)> {
+    let path = path.filter(|_| setting.on())?;
+    let d = policy::traces::decide_emptied_on(Platform::Linux, path, Some(tag));
+    if d.rule.is_none() || !empties() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(path).into_owned();
+    told.first(&tag.session, &text).then_some((d, text))
+}
+
+/// R-022's tell of an agent's read of a shell's history: the first in each
+/// session, by `told`, and never a refusal. `reads` and the opener's `program`
+/// are asked only for such a file.
+pub fn history_read(homes: &Homes, told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, reads: impl FnOnce() -> Reads, program: impl FnOnce() -> Option<String>) -> Option<(Decision, String)> {
+    let text = String::from_utf8_lossy(path?).into_owned();
+    let d = policy::reads::decide_history_read_on(Platform::Linux, &homes.named(&text), Some(tag), program);
+    (d.rule.is_some() && reads().reads() && told.first(&tag.session, policy::reads::HISTORY.what)).then_some((d, text))
+}
+
 /// Whether running the file at `path` starts a coding agent the roots
 /// name: by its path, or as a script run through its first line, by the
 /// script itself, since the kernel opens the script for the exec first.
@@ -693,13 +751,23 @@ pub fn starts_agent(roots: &[RootRule], path: &str) -> bool {
     roots.iter().filter(|r| r.kind.is_agent()).any(|r| r.matcher.matches(&e))
 }
 
+/// OpenCode's program in its npm package, which the package's own install
+/// script runs once, failing the install where that fails. It is known by its
+/// path alone, whatever its arguments, and stays in the script's session, so
+/// it reads no agent's login.
+const CHECKED_AS_INSTALLED: [&str; 2] = ["/**/node_modules/opencode-ai/bin/opencode.exe", "/**/node_modules/@opencode/cli/bin/opencode.exe"];
+
+fn checks_itself(tag: Option<&AgentTag>, path: &str) -> bool {
+    tag.is_some_and(|t| t.kind == model::AgentKind::InstallScript) && CHECKED_AS_INSTALLED.iter().any(|p| lineage::path_matches(path, p))
+}
+
 /// An exec's decision, on the process that asks, whose session the new
 /// image inherits: a script may not start a coding agent (R-012), nor a CI
 /// step unless its workflow allows agents, as `agents_allowed` says of the
 /// session that asks; and no session may run a program that can raise its
 /// privilege (R-027), as `run` says of the file the kernel opened to run.
 pub fn exec(tag: Option<&AgentTag>, roots: &[RootRule], path: &str, agents_allowed: bool, run: &Run) -> Decision {
-    let d = policy::decide_exec_allowed(tag, starts_agent(roots, path), agents_allowed);
+    let d = policy::decide_exec_allowed(tag, starts_agent(roots, path) && !checks_itself(tag, path), agents_allowed);
     if d.would == model::Verdict::Deny {
         return d;
     }
@@ -2152,7 +2220,7 @@ mod tests {
 
     fn every_kind() -> Vec<AgentKind> {
         use AgentKind::*;
-        vec![ClaudeCode, Codex, InstallScript, SelfTest, BuildScript, GeminiCli, CopilotCli, OpenCode, CursorAgent, Aider, CiStep, Remote, Content, Exposed]
+        vec![ClaudeCode, Codex, InstallScript, SelfTest, BuildScript, GeminiCli, CopilotCli, OpenCode, CursorAgent, Aider, KiroCli, Cline, OpenClaw, CiStep, Remote, Content, Exposed]
     }
 
     const HISTORIES: [&str; 6] = [
@@ -2291,6 +2359,8 @@ mod tests {
             "lock(&trace_state).open_aliased(Some(t)",
             "decide::planting_settled(t, name, known",
             "decide::history_write(&reads_homes",
+            "decide::known_hosts_emptied(&mut once_told, t, name, || opener.empties()",
+            "decide::history_read(&reads_homes, &mut once_told, t, name, || opener.reads()",
             "crate::disguise::open(decided, t, name",
             "bulk_open(t, name, fd",
         ];
@@ -2380,6 +2450,64 @@ mod tests {
         assert_eq!(exec(Some(&step), &roots(), "/opt/stand-in/agent-sh", false, &plain).would, Verdict::Deny);
         assert_eq!(exec(Some(&step), &roots(), "/opt/stand-in/agent-sh", true, &plain).would, Verdict::Log);
         assert_eq!(exec(Some(&script), &roots(), "/opt/stand-in/agent-sh", true, &plain).would, Verdict::Deny);
+    }
+
+    /// OpenCode's npm package runs its own program with `--version` as npm
+    /// installs it, and the install fails where that fails. A package's
+    /// install script may run it, which leaves it in the script's session;
+    /// no other install of OpenCode, no other agent and no other session.
+    #[test]
+    fn opencodes_npm_package_may_check_its_own_program_as_it_is_installed() {
+        let roots: Vec<RootRule> = crate::config::DEFAULT_ROOTS.iter().map(|r| crate::config::parse_root(r).expect("a root")).collect();
+        let plain = Run::default();
+        let script = session(AgentKind::InstallScript);
+        for path in [
+            "/home/dev/.npm-global/lib/node_modules/opencode-ai/bin/opencode.exe",
+            "/home/dev/.nvm/versions/node/v24.1.0/lib/node_modules/@opencode/cli/bin/opencode.exe",
+            "/home/dev/work/app/node_modules/opencode-ai/bin/opencode.exe",
+        ] {
+            assert!(starts_agent(&roots, path), "{path}");
+            assert_ne!(exec(Some(&script), &roots, path, false, &plain).would, Verdict::Deny, "{path}");
+            for other in [AgentKind::BuildScript, AgentKind::CiStep] {
+                assert_eq!(exec(Some(&session(other)), &roots, path, false, &plain).rule, Some("R-012"), "{path}, {other:?}");
+            }
+        }
+        for path in ["/home/dev/.opencode/bin/opencode", "/home/dev/.npm-global/lib/node_modules/@github/copilot-linux-x64/copilot", "/home/dev/.local/bin/kiro-cli"] {
+            let d = exec(Some(&script), &roots, path, false, &plain);
+            assert_eq!((d.would, d.rule), (Verdict::Deny, Some("R-012")), "{path}");
+        }
+    }
+
+    /// Each program its own maker's installer keeps in a home owns its
+    /// agent's login there; a program of the name anywhere else does not.
+    #[test]
+    fn an_agent_in_its_own_installers_folder_owns_its_login() {
+        let owns = |kind, exe: &str| why_not_own(kind, exe, false, None, Some(true)).is_none();
+        for (kind, exe) in [
+            (AgentKind::OpenCode, "/home/dev/.opencode/bin/opencode"),
+            (AgentKind::OpenCode, "/home/dev/.npm-global/lib/node_modules/opencode-ai/bin/opencode.exe"),
+            (AgentKind::CopilotCli, "/home/dev/.local/bin/copilot"),
+            (AgentKind::CopilotCli, "/home/dev/.npm-global/lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-x64/copilot"),
+            (AgentKind::KiroCli, "/home/dev/.local/bin/kiro-cli"),
+            (AgentKind::KiroCli, "/home/dev/.local/bin/kiro-cli-chat"),
+            (AgentKind::KiroCli, "/home/dev/.local/bin/qchat"),
+            (AgentKind::Cline, "/home/dev/.npm-global/lib/node_modules/cline/bin/.cline"),
+        ] {
+            assert!(owns(kind, exe), "{exe}");
+            assert!(!owns(AgentKind::Codex, exe), "{exe}: another agent's");
+            let name = exe.rsplit('/').next().unwrap();
+            assert!(!owns(kind, &format!("/home/dev/work/app/{name}")), "{name} in a project");
+            assert!(!owns(kind, &format!("/tmp/{name}")), "{name} in /tmp");
+            assert!(why_not_own(kind, &format!("/usr/local/bin/{name}"), true, None, Some(true)).is_none(), "{name}, root's");
+        }
+        for (kind, exe) in [
+            (AgentKind::Cline, "/usr/bin/node"),
+            (AgentKind::OpenClaw, "/usr/bin/node"),
+            (AgentKind::CursorAgent, "/home/dev/.local/share/cursor-agent/versions/2026.12.29-c9d2c23/node"),
+            (AgentKind::Aider, "/home/dev/.local/share/uv/tools/aider-chat/bin/python"),
+        ] {
+            assert!(owns(kind, exe), "{kind:?}: an agent that is a script");
+        }
     }
 
     /// R-027: no session may run a program that can raise its privilege,
@@ -2727,8 +2855,13 @@ mod tests {
         for row in include_str!("../../../packaging/linux/agent-installs.tsv").lines().filter(|l| !l.starts_with('#')).skip(1) {
             let f: Vec<&str> = row.split('\t').collect();
             let kinds = match f[0] {
+                _ if f[7] == "-" => continue,
                 "claude_code" => [claude, AgentKind::Codex],
                 "codex" => [AgentKind::Codex, claude],
+                "copilot_cli" => [AgentKind::CopilotCli, claude],
+                "opencode" => [AgentKind::OpenCode, claude],
+                "kiro_cli" => [AgentKind::KiroCli, claude],
+                "cline" => [AgentKind::Cline, claude],
                 _ => continue,
             };
             let runs = f[4].trim_end_matches(" (deleted)").replacen('~', "/home/dev", 1);
@@ -4578,6 +4711,76 @@ mod home_tests {
         ("/home/dev/.msmtprc", "R-100"),
         ("/home/dev/.local/share/evolution/mail/local/Inbox", "R-100"),
     ];
+
+    /// An open that empties the list of known hosts is told once for each
+    /// session and file; one that adds to it, as `ssh` does, a read, and any
+    /// other file are not, and no rule before this one takes it.
+    #[test]
+    fn an_open_that_empties_the_known_hosts_is_told_once() {
+        use policy::footholds::Setting;
+        let told = &mut policy::persist::Told::default();
+        let hosts = "/home/dev/.ssh/known_hosts";
+        let never = || -> bool { panic!("the opener was read") };
+        for other in ["/home/dev/.ssh/config", "/home/dev/work/known_hosts", "/home/dev/.bash_history"] {
+            assert_eq!(known_hosts_emptied(told, &session(), name(other), never, Setting::Refused), None, "{other}");
+        }
+        assert_eq!(known_hosts_emptied(told, &session(), name(hosts), never, Setting::Off), None);
+        assert_eq!(known_hosts_emptied(told, &session(), name(hosts), || false, Setting::Refused), None, "ssh adds a host");
+        let (d, at) = known_hosts_emptied(told, &session(), name(hosts), || true, Setting::Refused).expect("told");
+        assert_eq!((d.would, d.rule, at.as_str()), (model::Verdict::Log, Some("R-044"), hosts));
+        assert_eq!(known_hosts_emptied(told, &session(), name(hosts), || true, Setting::Refused), None, "again");
+        let other = AgentTag { session: "300.1".into(), ..session() };
+        assert!(known_hosts_emptied(told, &other, name(hosts), || true, Setting::Told).is_some(), "another session");
+        assert!(trace_open(Some(&other), name(hosts), || Access::Write, Setting::Refused).is_none());
+        assert!(history_write(&Homes::default(), &mut policy::persist::Told::default(), &other, name(hosts), || Access::Write, policy::records::History::Told).is_none());
+    }
+
+    /// An agent's first read of a shell's history is told, whichever it is, and
+    /// no later one in the session; a shell that starts, a write and another
+    /// file are not, and no rule before this one takes such a read.
+    #[test]
+    fn an_agents_first_read_of_a_shell_history_is_told_once() {
+        let told = &mut policy::persist::Told::default();
+        let homes = Homes::default();
+        let (bash, zsh) = ("/home/dev/.bash_history", "/home/dev/.zsh_history");
+        let by = |program: &'static str| move || Some(program.to_owned());
+        assert_eq!(history_read(&homes, told, &session(), name("/home/dev/.bashrc"), || panic!("the opener was read"), || panic!("the program was read")), None);
+        assert_eq!(history_read(&homes, told, &session(), name(bash), || Reads::Yes, by("/usr/bin/bash")), None, "a shell that starts");
+        assert_eq!(history_read(&homes, told, &session(), name(bash), || Reads::No, by("/usr/bin/tee")), None, "a write");
+        let (d, at) = history_read(&homes, told, &session(), name(bash), || Reads::Yes, by("/usr/bin/cat")).expect("told");
+        assert_eq!((d.would, d.rule, at.as_str()), (model::Verdict::Log, Some("R-022"), bash));
+        assert_eq!(history_read(&homes, told, &session(), name(zsh), || Reads::Yes, by("/usr/bin/cat")), None, "another history in the same session");
+        let other = AgentTag { session: "300.1".into(), ..session() };
+        assert!(history_read(&homes, told, &other, name(zsh), || Reads::Unknown, by("/usr/bin/grep")).is_some(), "another session");
+        assert!(script_read_in(&homes, &other, name(bash), None, None, &|| true, || Reads::Yes).is_none());
+        assert!(trace_open(Some(&other), name(bash), || Access::Read, policy::footholds::Setting::Refused).is_none_or(|d| d.0.rule.is_none()));
+    }
+
+    /// A write of the machine's accounts is told once for each session, by an
+    /// open or by a rename onto the file, whoever makes it, and a read, a
+    /// neighbour and a process outside every session are not.
+    #[test]
+    fn a_change_of_the_machines_accounts_is_told_once_for_each_session() {
+        use crate::procs::Writer;
+        let told = &mut policy::persist::Told::default();
+        let other = AgentTag { session: "300.1".into(), ..session() };
+        let never = || -> Access { panic!("the opener was read") };
+        assert_eq!(packaged_write(told, &session(), name("/etc/hosts"), never), None);
+        assert_eq!(packaged_write(told, &session(), name("/etc/passwd"), || Access::Read), None);
+        assert_eq!(packaged_note(told, "/etc/passwd", || Writer::NoSession), None);
+        assert_eq!(packaged_note(told, "/etc/passwd", || Writer::Unknown), None);
+        assert_eq!(packaged_note(told, "/etc/passwd+", || panic!("the writer was read")), None);
+        let (d, at) = packaged_write(told, &session(), name("/etc/passwd"), || Access::Unknown).expect("told");
+        assert_eq!((d.would, d.rule, at.as_str()), (model::Verdict::Log, Some("R-013"), "/etc/passwd"));
+        assert_eq!(packaged_write(told, &session(), name("/etc/group"), || Access::Write), None, "the same kind again");
+        assert_eq!(packaged_note(told, "/etc/shadow", || Writer::Session(session())), None);
+        let (d, tag) = packaged_note(told, "/etc/shadow", || Writer::Session(other.clone())).expect("another session");
+        assert_eq!((d.would, d.rule, tag), (model::Verdict::Log, Some("R-013"), other));
+        // Another kind is a line of its own, however many files it is of.
+        assert!(packaged_note(told, "/usr/lib/security/pam_unix.so", || Writer::Session(session())).is_some());
+        assert!(packaged_note(told, "/usr/lib/security/pam_deny.so", || Writer::Session(session())).is_none());
+        assert!(packaged_write(told, &session(), name("/etc/ssl/certs/ca-certificates.crt"), || Access::Write).is_some());
+    }
 
     const HISTORY_NAMES: [&str; 15] = [
         "/home/dev/.bash_history",

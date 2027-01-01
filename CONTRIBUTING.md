@@ -73,3 +73,5 @@ Open an issue from the bug report template, with the folder that `guard diagnose
 ## Licence
 
 Guard is licensed under the [MIT licence](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), at the user’s choice. Unless you say otherwise, anything you submit for inclusion in Guard is licensed the same way, with no further terms, as the Apache License describes. Send only work that you have the right to license.
+
+After a change to `Cargo.lock`, run `python3 -I scripts/third-party-notices.py`, which writes `THIRD-PARTY-NOTICES` again. A test fails while it is out of date.

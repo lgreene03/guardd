@@ -36,7 +36,7 @@ You are told the first time anything in a session signs in to a server that is n
 Git over HTTPS depends on where your login is kept:
 
 - On macOS, Apple’s own git may use its stored login in a session.
-- On Linux, git can use a login stored in `~/.git-credentials`, through a helper that Guard sets up when git was already set to store it there.
+- On Linux, git can use a login stored in `~/.git-credentials` or `~/.config/git/credentials`, through a helper that Guard sets up when git was already set to store it there.
 
 ## Command-line tools and their logins
 

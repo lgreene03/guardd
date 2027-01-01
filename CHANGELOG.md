@@ -8,14 +8,18 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 
 ### Sessions
 
-- Recognises Claude Code, Codex and Gemini CLI on macOS and Linux, and on macOS Cursor’s command-line agent, GitHub Copilot CLI, OpenCode and Aider.
+- Recognises Claude Code, Codex, Gemini CLI, Cursor’s command-line agent, GitHub Copilot CLI, OpenCode, Aider, Kiro CLI (and Amazon Q Developer CLI before it), Cline’s CLI and OpenClaw on macOS and Linux. An upgrade adds those an earlier install did not know.
+- Lets OpenCode’s npm package start its own program from its install script on Linux, since its install fails otherwise. That program stays in the script’s session and reads no login.
 - Puts the install and build scripts of npm, pnpm, Yarn, Bun, Cargo and Python packages, and the native builds of Ruby gems, in stricter sessions of their own.
 - Can treat a remote login, or what a program open to the network starts, as a session.
 
 ### Refused by default, inside a session
 
 - Reading credential files, SSH private keys, browsers’ stores, mail and other agents’ logins.
-- Writing to startup items, shell profiles, shell history and login records.
+- Writing to startup items, shell profiles, shell history and login records, a browser’s installed extensions, the extensions of Visual Studio Code, VSCodium, Cursor, Windsurf and JetBrains’ editors, another agent’s list of MCP servers in your home, a VPN’s settings, and on Linux the boot files in `/boot`.
+- For install and build scripts, writing the files agents read as their instructions, such as `CLAUDE.md`, and reading a private key left in your home.
+- On macOS, changing the Mac’s own settings, such as its firewall, and writing to, moving or deleting its logs.
+- On macOS, an install or build script’s changes to an application in `/Applications` or `~/Applications`.
 - `sudo` and the other usual ways to root.
 - Changing or stopping Guard.
 - Changing many files outside the project at once.
@@ -23,9 +27,18 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 ### Told by default
 
 - Connections to new servers, and large amounts sent.
-- Changes to editor settings and git hooks in the project.
+- A session’s first read from and first write to each removable disk or network share outside its project.
+- On Linux, a session that opens a raw or packet socket, as a tool that watches the network does, once in a session.
+- Changes to editor settings, MCP server lists and git hooks in the project.
+- On macOS, an agent’s changes to an installed application, once for each application in a session.
 - Files and programs with misleading names.
-- First sign-ins over SSH to a new host.
+- On Linux, a command that changes the firewall, the audit’s rules or SELinux’s mode, and on both systems one that changes a kernel setting.
+- A browser, or an application built on one, given a flag that has it start another program.
+- On Linux, a command that deletes a snapshot kept by btrfs, ZFS, LVM, Snapper or Timeshift.
+- On Linux, a session’s change to the machine’s accounts or groups, its PAM modules, its list of trusted certificates, or the systemd units and udev rules its packages install, once for each of the five in a session.
+- A session’s first sign-in over SSH to each host, but for a code forge you have used before.
+- A session that deletes, moves or empties the list of hosts `ssh` knows, once for each file.
+- An agent’s first read of your shell history, once in a session.
 - On macOS, an agent’s attempt to use Docker Desktop, Colima, OrbStack, Rancher Desktop or a Podman machine, once a week, since their containers can read the folders shared with them. On Linux, a session’s connection to Docker’s socket.
 - A session that seems to be probing for a gap.
 

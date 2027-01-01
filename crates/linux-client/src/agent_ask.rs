@@ -880,7 +880,7 @@ mod tests {
             }
         }
         assert!(hosts.hosts().len() <= policy::hosts::MAX_RECORDS, "{}", hosts.hosts().len());
-        assert!(told <= 3 * 16 * 6 && lines <= 3 * (1 + 20) * 6, "{told} told, {lines} lines: sixteen for each of three accounts in each of six windows, and a line for the account and each of its sessions at most");
+        assert!(told <= 3 * 16 * 6 && lines <= 3 * (1 + 20) * 6, "{told} told, {lines} lines: each key is new, so sixteen for each of three accounts in each of six windows, and a line for the account and each of its sessions at most");
         assert!(wrote.lock().unwrap().len() <= told as usize, "written no more than told");
         assert!(hosts.hosts().text().len() <= policy::hosts::MAX_INPUT, "the record's text stays within what is read back");
     }
@@ -914,7 +914,7 @@ mod tests {
     #[test]
     fn a_told_sign_in_is_a_record_and_a_block_that_are_never_refusals() {
         let t = tag();
-        let tell = policy::hosts::Tell { pid: 4242, session: "200.3".into(), kind: Some(model::AgentKind::ClaudeCode), fingerprint: fp(7), hint: Some("git@github.com".into()), record: None, doubt: None };
+        let tell = policy::hosts::Tell { pid: 4242, session: "200.3".into(), kind: Some(model::AgentKind::ClaudeCode), fingerprint: fp(7), hint: Some("git@github.com".into()), record: None, known: false, doubt: None };
         for mode in [Mode::Enforce, Mode::Observe] {
             let who = Who { pid: 4242, token: crate::procs::token(4242, 1), parent: None, exe: "/usr/bin/ssh", tag: t.clone(), latency_us: 5 };
             let r = told_record("run-1", 9, mode, &Said::Tell(tell.clone()), who);
@@ -924,7 +924,7 @@ mod tests {
             assert!(matches!(&r.target, Target::Socket { path, .. } if path.starts_with("SHA256:")));
             let b = crate::feed::block_shaped(&r, crate::feed::Users { auid: 1000, euid: 1000 }, None, 5, false).expect("a block");
             assert_eq!((b.rule.as_str(), b.event.as_str(), b.outcome, b.detail.as_deref(), b.session.as_str()), ("R-039", "connect", control::protocol::Outcome::Told, Some("unrecorded git@github.com"), "200.3"));
-            assert_eq!(b.what, "sign-in to a new host");
+            assert_eq!(b.what, "sign-in over SSH");
         }
         let who = || Who { pid: 1, token: crate::procs::token(1, 1), parent: None, exe: "/usr/bin/ssh", tag: t.clone(), latency_us: 0 };
         let summary = told_record("run-1", 10, Mode::Enforce, &Said::Summary(policy::hosts::Summary { session: "200.3".into(), kind: None, account: false }), who());
@@ -938,7 +938,7 @@ mod tests {
     fn a_told_sign_in_is_numbered_logged_and_offered_to_the_feed_once() {
         let feed = std::sync::Mutex::new(crate::feed::Feed::default());
         let kept = std::sync::Mutex::new(Vec::new());
-        let tell = policy::hosts::Tell { pid: 4242, session: "200.3".into(), kind: Some(model::AgentKind::ClaudeCode), fingerprint: fp(7), hint: None, record: None, doubt: None };
+        let tell = policy::hosts::Tell { pid: 4242, session: "200.3".into(), kind: Some(model::AgentKind::ClaudeCode), fingerprint: fp(7), hint: None, record: None, known: false, doubt: None };
         let who = || Who { pid: 4242, token: crate::procs::token(4242, 1), parent: None, exe: "/usr/bin/ssh", tag: tag(), latency_us: 5 };
         let mut seq = 40u64;
         publish(&Said::Tell(tell.clone()), who(), 1000, ("run-9", Mode::Enforce, &mut seq), 77, &feed, &|r| kept.lock().unwrap().push(r));

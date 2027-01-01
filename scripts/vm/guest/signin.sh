@@ -28,8 +28,8 @@
 #   first       a session's sign-in to host a is told once under R-039, in
 #               the session, naming a's fingerprint and what ssh was asked to
 #               reach
-#   again       two more sign-ins to a, in that session and in another, are
-#               not told again
+#   again       two more sign-ins to a in a second session and one in a third:
+#               none is told as new, and each session is told of its first
 #   second      a sign-in to host b, another key, is told
 #   developer   the developer's own sign-in to a host never seen is not told,
 #               and nothing is recorded outside every session
@@ -41,8 +41,8 @@
 #   never       no record of R-039 is a refusal, none charged the tripwire,
 #               none outside a session
 #   words       guard log says each told sign-in in its own words
-#   restart     guardd stopped and started again: a is not told again; the
-#               record removed and guardd started again: a is told again, once
+#   restart     guardd stopped and started again: a is not told as new again;
+#               the record removed and guardd started again: it is, once
 #   after       after uninstall: the record gone with Guard's folder
 #   clean       the private sshds stopped, the private keys removed
 set -u
@@ -105,6 +105,10 @@ fp_of() { cat "$R/fp-$1"; }
 told() { # HOST
 	since_start
 	python3 -I "$query" told "$R/log-since" "$(fp_of "$1")"
+}
+known() { # HOST
+	since_start
+	python3 -I "$query" known "$R/log-since" "$(fp_of "$1")"
 }
 hint_of() { # HOST
 	since_start
@@ -248,7 +252,7 @@ signed-in"
 	out="$(session "SSH_AUTH_SOCK=$proxy $S h-a 2>> $R/err-again.txt")"
 	check again "and one in another session" equals "$out" signed-in
 	sleep 4
-	check again "none is told again: a is told once for the account, not for each session or sign-in" equals "$(told a)-$(q all)" 1-1
+	check again "a is told as new once for the account, and as known once for each of the two sessions, not for each sign-in" equals "$(told a)-$(known a)-$(q all)" 1-2-3
 	;;
 
 second)
@@ -306,7 +310,7 @@ unreadable)
 
 never)
 	check never "R-039 refused nothing, charged no tripwire and named no process outside a session, over $(q all) records" equals "$(q refused)-$(q charged)-$(q outside)" 0-0-0
-	check never "there are the eleven records the cases made: ten hosts and the summary" equals "$(q all)" 11
+	check never "there are the thirteen records the cases made: ten new hosts, a known one twice and the summary" equals "$(q all)" 13
 	;;
 
 words)
@@ -314,6 +318,7 @@ words)
 	"$guard" log -n 400 > "$R/guard-log.txt" 2>&1
 	check words "guard log says a's sign-in in its own words, with the host key" grep -q -F "with the host key SHA256:$(fp_of a)" "$R/guard-log.txt"
 	check words "and names the rule" grep -q -F "rule R-039" "$R/guard-log.txt"
+	check words "and a known host's first sign-in in a session" grep -q -F "had not signed in to in this session" "$R/guard-log.txt"
 	check words "and the flood's one line" grep -q -F "within an hour" "$R/guard-log.txt"
 	check words "and says no refusal of any sign-in" sh -c '! grep -F "R-039" "$1" | grep -q -F -e Refused -e Blocked' sh "$R/guard-log.txt"
 	;;
@@ -326,14 +331,14 @@ restart)
 	out="$(session "SSH_AUTH_SOCK=$proxy $S h-a 2>> $R/err-restart.txt")"
 	check restart "a session signs in to a after guardd started again" equals "$out" signed-in
 	sleep 4
-	check restart "a is not told again, the record being read at guardd's start" equals "$(told a)" 1
+	check restart "a is not told as new again, the record being read at guardd's start" equals "$(told a)" 1
 	guardd_stop > /dev/null 2>&1
 	sudo -n rm -f "$record"
 	check restart "the record removed and guardd started again" guardd_start
 	sleep 3
 	out="$(session "SSH_AUTH_SOCK=$proxy $S h-a 2>> $R/err-restart.txt")"
 	check restart "a session signs in to a again" equals "$out" signed-in
-	check restart "and a is told again, once more" wait_for 20 2 told a
+	check restart "and a is told as new again, once more" wait_for 20 2 told a
 	;;
 
 after)

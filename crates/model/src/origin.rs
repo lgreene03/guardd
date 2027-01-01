@@ -400,7 +400,10 @@ impl AgentKind {
             | AgentKind::CopilotCli
             | AgentKind::OpenCode
             | AgentKind::CursorAgent
-            | AgentKind::Aider => OriginClass::Agent,
+            | AgentKind::Aider
+            | AgentKind::KiroCli
+            | AgentKind::Cline
+            | AgentKind::OpenClaw => OriginClass::Agent,
             AgentKind::InstallScript | AgentKind::BuildScript => OriginClass::Package,
             AgentKind::SelfTest => OriginClass::Probe,
             AgentKind::CiStep => OriginClass::Pipeline,
@@ -541,6 +544,9 @@ mod tests {
             AgentKind::OpenCode,
             AgentKind::CursorAgent,
             AgentKind::Aider,
+            AgentKind::KiroCli,
+            AgentKind::Cline,
+            AgentKind::OpenClaw,
         ];
         for kind in &all {
             match kind {
@@ -553,7 +559,10 @@ mod tests {
                 | AgentKind::CopilotCli
                 | AgentKind::OpenCode
                 | AgentKind::CursorAgent
-                | AgentKind::Aider => {}
+                | AgentKind::Aider
+                | AgentKind::KiroCli
+                | AgentKind::Cline
+                | AgentKind::OpenClaw => {}
                 // Decided by class alone, so with no check by kind to match:
                 // each one's profile is pinned below.
                 AgentKind::CiStep | AgentKind::Remote | AgentKind::Content | AgentKind::Exposed => {}
@@ -915,7 +924,7 @@ mod tests {
         for kind in [AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::Content, AgentKind::Exposed] {
             assert!(kind.profile().root_sockets_refused, "{kind:?}");
         }
-        for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::GeminiCli, AgentKind::CopilotCli, AgentKind::OpenCode, AgentKind::CursorAgent, AgentKind::Aider, AgentKind::SelfTest, AgentKind::CiStep, AgentKind::Remote] {
+        for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::GeminiCli, AgentKind::CopilotCli, AgentKind::OpenCode, AgentKind::CursorAgent, AgentKind::Aider, AgentKind::KiroCli, AgentKind::Cline, AgentKind::OpenClaw, AgentKind::SelfTest, AgentKind::CiStep, AgentKind::Remote] {
             assert!(!kind.profile().root_sockets_refused, "{kind:?}");
         }
     }
@@ -976,6 +985,9 @@ mod tests {
             "opencode",
             "cursor_agent",
             "aider",
+            "kiro_cli",
+            "cline",
+            "openclaw",
         ];
         for (kind, name) in every_kind().into_iter().zip(names) {
             assert_eq!(serde_json::to_value(kind).unwrap(), name);

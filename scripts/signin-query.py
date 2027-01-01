@@ -3,11 +3,12 @@
 
 A record of R-039 is a connect by a session's process, let through and told,
 whose target is the host key it signed in to, SHA256:FINGERPRINT, and whose
-first argument says what it is of: new, unrecorded or summary. Each question
+first argument says what it is of: new, known, unrecorded or summary. Each question
 prints one number and nothing else, so that a check can compare it; a line
 that is not a record is passed over, since a log may hold a partial line.
 
   told LOG FINGERPRINT   R-039 records of a host key told as new, in a session
+  known LOG FINGERPRINT  R-039 records of a host key told as one its account knows, in a session new to it
   summaries LOG          the one line for a flood of new hosts
   all LOG                every record of R-039
   refused LOG            any of R-039 that was refused, or would have been
@@ -17,7 +18,7 @@ that is not a record is passed over, since a log may hold a partial line.
   hint LOG FINGERPRINT   what ssh was given to reach, of the first record of a host key, or nothing
   actor LOG FINGERPRINT  the pid and file of the process of the first record of a host key, or nothing
 
-Usage: signin-query.py QUESTION LOG [FINGERPRINT]; told, hint and actor take a fingerprint
+Usage: signin-query.py QUESTION LOG [FINGERPRINT]; told, known, hint and actor take a fingerprint
 """
 import json
 import sys
@@ -58,6 +59,9 @@ def answer(question, path, fingerprint=None):
     if question == "told":
         want = "SHA256:" + fingerprint
         return sum(1 for r in rs if is_told(r) and target(r) == want and first(r) in HOSTS)
+    if question == "known":
+        want = "SHA256:" + fingerprint
+        return sum(1 for r in rs if is_told(r) and target(r) == want and first(r) == "known")
     if question == "hint":
         want = "SHA256:" + fingerprint
         for r in rs:
@@ -89,7 +93,7 @@ def answer(question, path, fingerprint=None):
 
 
 def main(argv):
-    with_fingerprint = argv[1:2] in (["told"], ["hint"], ["actor"])
+    with_fingerprint = argv[1:2] in (["told"], ["known"], ["hint"], ["actor"])
     if len(argv) < 3 or (with_fingerprint and len(argv) != 4) or (not with_fingerprint and len(argv) != 3):
         raise SystemExit(__doc__)
     print(answer(argv[1], argv[2], argv[3] if len(argv) > 3 else None))

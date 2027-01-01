@@ -135,10 +135,20 @@ pub enum Class {
     AttributeStore,
     /// When the machine sleeps or wakes changed.
     SleepChanged,
+    /// What Linux's audit system records changed.
+    AuditChanged,
+    /// The firewall's rules changed.
+    FirewallChanged,
+    /// A kernel setting, or SELinux's mode, changed.
+    KernelSetting,
+    /// A snapshot or a volume deleted.
+    SnapshotDeleted,
+    /// A program built on Chromium given a flag that names another to start.
+    LauncherNamed,
 }
 
 /// Every class, in the order a table lists them.
-pub const CLASSES: [Class; 49] = [
+pub const CLASSES: [Class; 54] = [
     Class::Prompt,
     Class::Capture,
     Class::Cracker,
@@ -188,6 +198,11 @@ pub const CLASSES: [Class; 49] = [
     Class::Virtual,
     Class::AttributeStore,
     Class::SleepChanged,
+    Class::AuditChanged,
+    Class::FirewallChanged,
+    Class::KernelSetting,
+    Class::SnapshotDeleted,
+    Class::LauncherNamed,
 ];
 
 impl Class {
@@ -243,6 +258,11 @@ impl Class {
             Class::Virtual => "virtual",
             Class::AttributeStore => "attribute-store",
             Class::SleepChanged => "sleep-changed",
+            Class::AuditChanged => "audit-changed",
+            Class::FirewallChanged => "firewall-changed",
+            Class::KernelSetting => "kernel-setting",
+            Class::SnapshotDeleted => "snapshot-deleted",
+            Class::LauncherNamed => "launcher-named",
         }
     }
 
@@ -303,6 +323,11 @@ impl Class {
             Class::Virtual => "a program that runs a virtual machine, inside which Guard sees nothing, was run in a session",
             Class::AttributeStore => "a session put a large value in a file's attributes, which its contents and size do not show",
             Class::SleepChanged => "a session changed when this machine sleeps or wakes",
+            Class::AuditChanged => "a session changed what this machine's audit records",
+            Class::FirewallChanged => "a session changed this machine's firewall",
+            Class::KernelSetting => "a session changed a kernel setting, or whether SELinux enforces its policy",
+            Class::SnapshotDeleted => "a session deleted a snapshot or a volume that files could be brought back from",
+            Class::LauncherNamed => "a session gave a browser, or an application built on one, a flag that has it start another program",
         }
     }
 }

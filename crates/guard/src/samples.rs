@@ -7,7 +7,7 @@ use control::protocol::{Block, Outcome};
 use model::{AgentKind, Outer, OriginClass};
 use policy::Protected;
 
-pub const KINDS: [AgentKind; 14] = [
+pub const KINDS: [AgentKind; 17] = [
     AgentKind::ClaudeCode,
     AgentKind::Codex,
     AgentKind::InstallScript,
@@ -18,6 +18,9 @@ pub const KINDS: [AgentKind; 14] = [
     AgentKind::OpenCode,
     AgentKind::CursorAgent,
     AgentKind::Aider,
+    AgentKind::KiroCli,
+    AgentKind::Cline,
+    AgentKind::OpenClaw,
     AgentKind::CiStep,
     AgentKind::Remote,
     AgentKind::Content,
@@ -35,10 +38,10 @@ const ON_A_FILE: [&str; 15] = [
 ];
 
 /// The machine's settings' programs, and the files they keep.
-const SETTINGS: [&str; 39] = [
+const SETTINGS: [&str; 40] = [
     "socketfilterfw", "pfctl", "spctl", "csrutil", "nvram", "diskutil", "dd", "asr", "newfs", "log", "fdisk", "gpt", "pdisk", "fdesetup", "networksetup", "profiles",
     "systemsetup", "bputil", "firmwarepasswd", "bless", "kmutil", "kextload", "kextunload", "kextutil", "systemextensionsctl", "softwareupdate", "tccutil", "sfltool",
-    "DevToolsSecurity", "automationmodetool", "audit", "scutil", "scselect", "ipconfig", "route", "sharing", "security", "defaults", "write",
+    "DevToolsSecurity", "automationmodetool", "audit", "scutil", "scselect", "ipconfig", "route", "sharing", "security", "defaults", "write", "delete",
 ];
 
 /// One thing a rule protects, with the files, events and details of its blocks.
@@ -95,6 +98,9 @@ pub fn sets() -> Vec<Set> {
         (COPILOT_CLI_LOGIN, "/Users/e2/.copilot/config.json"),
         (OPENCODE_LOGIN, "/Users/e2/.local/share/opencode/auth.json"),
         (AIDER_LOGIN, "/Users/e2/.aider.conf.yml"),
+        (KIRO_LOGIN, "/Users/e2/.kiro/secrets.json"),
+        (CLINE_LOGIN, "/Users/e2/.cline/data/secrets.json"),
+        (OPENCLAW_LOGIN, "/Users/e2/.openclaw/secrets.json"),
         (reads::SCRIPT_READS, "/Users/e2/w/x"),
         (reads::ENV, "/Users/e2/w/.env"),
         (SCRIPT_TOOL_LOGIN, "/Users/e2/.fly/config.yml"),
@@ -131,6 +137,20 @@ pub fn sets() -> Vec<Set> {
         ],
         &["write", "create", "delete", "truncate", "rename", "exchangedata", "link", "clone", "copy", "change", "defaults", "mount", "remount"],
     ));
+    out.push(set(
+        bundles::APPLICATION,
+        &["/Applications/Chat.app/Contents/Resources/app.asar"],
+        &["write", "create", "delete", "truncate", "rename", "exchangedata", "link", "clone", "copy"],
+    ));
+    for (kind, file) in [
+        (packaged::Kind::Accounts, "/etc/passwd"),
+        (packaged::Kind::LoginModule, "/usr/lib/security/pam_unix.so"),
+        (packaged::Kind::Trusted, "/etc/ssl/certs/ca-certificates.crt"),
+        (packaged::Kind::Unit, "/usr/lib/systemd/system/x.service"),
+        (packaged::Kind::DeviceRule, "/usr/lib/udev/rules.d/99-x.rules"),
+    ] {
+        out.push(set(kind.protected(), &[file], &["open", "create", "delete", "rename"]));
+    }
     out.push(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "open", "delete", "truncate", "create", "copy", "clone", "link", "change", bulk::MANY]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["rename", "exchangedata"]), ["rename to /tmp/a.txt".to_owned(), "exchangedata to /tmp/a.txt".to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["open"]), [bulk::COOLING.to_owned(), bulk::UNCOUNTED.to_owned()]));
@@ -160,7 +180,7 @@ pub fn sets() -> Vec<Set> {
     out.push(set(volume::VOLUME, &["/Volumes/Backup/x"], &["open", "write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]));
     out.push(set(volume::SYNCED, &["/Users/e2/Library/Mobile Documents/x"], &["write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]));
     out.push(set(settings::SETTINGS, &["/Library/Preferences/com.apple.alf.plist", "/Library/Preferences/com.apple.SoftwareUpdate.plist", "/Users/e2/x"], &SETTINGS));
-    let hosts = [hosts::NEW.to_owned(), format!("{} git.example.com", hosts::NEW), hosts::UNRECORDED.to_owned(), format!("{} no answer", hosts::UNCHECKED), hosts::SUMMARY.to_owned(), format!("{} {}", hosts::SUMMARY, hosts::ACCOUNT)];
+    let hosts = [hosts::NEW.to_owned(), format!("{} git.example.com", hosts::NEW), format!("{} git.example.com", hosts::KNOWN), hosts::UNRECORDED.to_owned(), format!("{} no answer", hosts::UNCHECKED), hosts::SUMMARY.to_owned(), format!("{} {}", hosts::SUMMARY, hosts::ACCOUNT)];
     out.push(with(set(hosts::SIGNIN, &["SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"], &["connect"]), hosts));
     out.push(set(elevate::PROTECTED, &["/usr/bin/sudo"], &["sudo", "su", "login", "security_authtrampoline", "authopen", "setid", "run"]));
     out.push(set(privilege::ROOT, &["/usr/bin/mount"], &["sudo", "su", "raise", "connect_out"]));
@@ -1565,13 +1585,15 @@ fn some_block_says(text: &str, sets: &[Set], whats: &std::collections::BTreeSet<
 /// What the policy's tables say `path` is, on either system, as a rule and
 /// the thing's name.
 fn kept_at(path: &str) -> Vec<(&'static str, &'static str)> {
-    use policy::{Platform, guarded_on, persist, reads, records};
+    use policy::{Platform, bundles, guarded_on, packaged, persist, reads, records};
     let mut out = Vec::new();
     for p in [Platform::MacOs, Platform::Linux] {
         for path in [path.to_owned(), path.replacen("/home/dev/", "/Users/dev/", 1)] {
             let files = [guarded_on(p, &path), reads::protected_at_on(p, &path), records::block_protected(p, &path), policy::holds_protected_on(p, &path)];
             out.extend(files.into_iter().flatten().map(|k| (k.rule, k.what)));
             out.extend([persist::planted_on(p, &path), persist::holds_planted_on(p, &path)].into_iter().flatten().map(|k| (persist::RULE, k.what)));
+            out.extend(bundles::of_on(p, &path).map(|_| (persist::RULE, bundles::APPLICATION.what)));
+            out.extend(packaged::kind_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
         }
     }
     out

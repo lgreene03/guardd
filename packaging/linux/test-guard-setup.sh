@@ -934,8 +934,8 @@ for sw in --device-capture --device-raw; do
 done
 want "$(grep -c -- '--device-capture off|told|refused' "$here/guard-setup.sh")" 2 "the choices are in the header's usage and the usage text"
 echo "== R-036's setting, --volumes, --volume and --volume-own"
-# Off by default, and said, since the daemon's own default is told.
-want "$(volumes_flags off)" " --volumes off" "off, install's default: said, as the daemon's own is told"
+# Off is said, since the daemon's own default is told.
+want "$(volumes_flags off)" " --volumes off" "off: said, as the daemon's own is told"
 want "$(volumes_flags "")" " --volumes off" "an install from before the choice: off"
 want "$(volumes_flags Told)" " --volumes off" "a word that is none of them gives off, never a flag the daemon would refuse"
 want "$(volumes_flags refused)" " --volumes off" "refused is no setting here: off, never a flag the daemon refuses"
@@ -970,12 +970,33 @@ want "$(volumes_status "$u --volumes off" off | grep -c 'cut short')" 0 "the rec
 has "$(volumes_status "$u --volumes told --volume /mnt/a --volume /mnt/b --volume-own /mnt/own" told)" "volumes: told, so a session's first write to, and first open of a file on, a removable disk or a share outside its project is let through and told, never refused; named removable: /mnt/a /mnt/b; named as the developer's own, never judged: /mnt/own" "told: said, with the lists"
 want "$(volumes_status "$u --volumes told" told | grep -c 'named')" 0 "told with no list: none named"
 has "$(volumes_status "$u" "")" "volumes: told, guardd-linux's own default, since this unit gives no --volumes" "a unit from before the choice: the daemon's own default, said"
-has "$(volumes_status "$u" "")" "upgrade writes install's default, off" "and what an upgrade does about it"
+has "$(volumes_status "$u" "")" "upgrade writes off" "and what an upgrade does about it"
 want "$(volumes_status "$u" "" | grep -c 'cut short')" 0 "and no install cut short"
 has "$(volumes_status "$u --volumes off" told)" "cut short" "the record says told, the unit off: an install cut short, said"
 has "$(volumes_status "$u" off)" "cut short" "the record says off, the unit gives none: an install cut short, said"
 # What install takes with no switch, and each switch given.
-want "$(CONF=$tmp/none.conf; install_choices --programs /x; echo "$volumes [$volume_list] [$volume_own]")" "off [] []" "install with no switch: off, nothing named"
+# The home's file system, by stand-ins for the account and for stat.
+vol_first() {
+	(
+		CONF=$tmp/none.conf
+		SUDO_USER=dev
+		user_home() { echo "/home/$1"; }
+		stat() { [ "$*" = "-L -c %m -- /home/dev" ] && echo "$vf_mount"; }
+		vf_mount=$1
+		shift
+		install_choices --programs /x "$@"
+		echo "$volumes [$volume_list] [$volume_own]"
+	)
+}
+want "$(vol_first /)" "told [] []" "a first install with no switch: told, nothing named"
+want "$(vol_first /home/dev)" "told [] [/home/dev]" "the home on a file system of its own: named as the developer's own"
+want "$(vol_first "/mnt/my disk")" "told [] []" "a mount point no list can hold: not named"
+want "$(vol_first /home/dev --volume /home/dev)" "told [/home/dev] []" "the home's named as removable: as given"
+want "$(vol_first /home/dev --volume-own /mnt/own)" "told [] [/mnt/own]" "an own list given: as given"
+want "$(vol_first /home/dev --no-volume-own)" "told [] []" "the own list cleared: nothing named"
+want "$(vol_first /home/dev --volumes told)" "told [] [/home/dev]" "told given on a first install: the home's named all the same"
+want "$(vol_first /home/dev --volumes off)" "off [] []" "off given: off"
+want "$(CONF=$tmp/none.conf; SUDO_USER=""; install_choices --programs /x; echo "$volumes [$volume_list] [$volume_own]")" "told [] []" "no account known: told, nothing named"
 want "$(CONF=$tmp/none.conf; install_choices --programs /x --volumes told --volume /mnt/a --volume /mnt/b --volume-own /mnt/own; echo "$volumes [$volume_list] [$volume_own]")" "told [/mnt/a /mnt/b] [/mnt/own]" "each given: taken as given"
 printf 'volumes=told\nvolume_list=/mnt/a /mnt/b\nvolume_own=/mnt/own\n' > "$tmp/volkept.conf"
 want "$(CONF=$tmp/volkept.conf; install_choices --programs /x; echo "$volumes [$volume_list] [$volume_own]")" "told [/mnt/a /mnt/b] [/mnt/own]" "install again with none given: the recorded setting and lists kept"
@@ -992,8 +1013,8 @@ refused_for() { (CONF=$tmp/none.conf; install_choices --programs /x "$@") 2>&1 >
 has "$(refused_for --volumes refused)" "--volumes is off or told, not refused" "refused: not a setting, with why"
 has "$(refused_for --volumes on)" "--volumes is off or told, not on" "another word"
 has "$(refused_for --volumes)" "--volumes needs off or told" "no word"
-has "$(refused_for --volume /mnt/a)" "give --volumes told too" "a list with the setting off: asked to say told"
-has "$(refused_for --volume-own /mnt/a)" "give --volumes told too" "the own list with it off"
+has "$(refused_for --volumes off --volume /mnt/a)" "give --volumes told too" "a list with the setting off: asked to say told"
+has "$(refused_for --volumes off --volume-own /mnt/a)" "give --volumes told too" "the own list with it off"
 has "$(refused_for --volumes told --volume "/mnt/my disk")" "--volume is a mount point" "a mount point with a space"
 has "$(refused_for --volumes told --volume-own 'mnt/own')" "--volume-own is a mount point" "a relative one"
 has "$(refused_for --volumes told --volume /mnt/a --volume /mnt/a)" "at most 64 different mount points" "the same twice"
@@ -3502,8 +3523,10 @@ ag_new() {
 	ag_dir=$(mktemp -d "$tmp/ag.XXXXXX")
 	mkdir -p "$ag_dir/home/dev"
 	AGENT_FOLDERS=$(printf '%s' "$ag_folders" | sed "s# /# $ag_dir/#g")
+	AGENT_PLACES=$(printf '%s' "$ag_places" | sed "s#:/#:$ag_dir/#g")
 }
 ag_folders=$AGENT_FOLDERS
+ag_places=$AGENT_PLACES
 ag_look() { agents_look "$ag_dir/home/dev"; }
 # This host's dd may have no way not to wait.
 dd() {
@@ -3519,7 +3542,8 @@ while IFS=$ag_tab read -r ag_agent ag_how ag_start ag_is ag_runs ag_by ag_held a
 	case $ag_by in
 	native) ag_put "$ag_runs" '\177ELF' ;;
 	by_python) ag_put "$ag_runs" '#!/opt/venv/bin/python\n' ;;
-	by_node) ag_put "$ag_runs" '#!/usr/bin/env node\n' ;;
+	# Cursor's launcher gives Node.js its script by its name.
+	by_node) [ "$ag_agent" = cursor_agent ] && ag_put "$ag_runs" 'import "./agent.js"\n' || ag_put "$ag_runs" '#!/usr/bin/env node\n' ;;
 	*) ag_put "$ag_runs" '#!/usr/bin/env bash\n' ;;
 	esac
 	case $ag_is in
@@ -3560,7 +3584,11 @@ ag_put '~/x/claude-linux-x64' '\177ELF'
 has "$(ag_look)" "less:Claude Code, at $ag_dir/home/dev/.local/bin/claude, is NOT held" "a program no root names: said not to be held, beside one that is"
 ag_put /usr/local/bin/goose '\177ELF'
 ag_put '~/.local/bin/amp' '\177ELF'
-want "$(ag_look | grep -c -e Goose -e Amp)" 0 "another program named goose or amp is no agent"
+ag_put '~/.local/bin/cline' '\177ELF'
+want "$(ag_look | grep -c -e Goose -e Amp -e Cline)" 0 "another program named goose, amp or cline is no agent"
+ag_put '~/work/kiro-cli' '\177ELF'
+has "$(agent_held kiro_cli "" "$ag_dir/home/dev/work/kiro-cli")" login "a program named as Kiro CLI's, where its installer puts none, loses its login"
+want "$(agent_held cursor_agent "" "$ag_dir/usr/bin/claude")" no "a program no rule of Cursor's agent names is not said to be held"
 want "$(agents_look "")" "" "no home, no look"
 ag_new
 ag_many=0
@@ -3570,13 +3598,14 @@ while [ "$ag_many" -lt 80 ]; do
 done
 want "$(agent_held() { echo "$3" >> "$ag_dir/asked"; echo yes; }; ag_look > /dev/null; wc -l < "$ag_dir/asked" | tr -d ' ')" 64 "a home of many is looked at for 64 files"
 ag_new
-ag_put '~/.opencode/bin/opencode' '\177ELF'
+ag_put '~/.amp/bin/amp' '\177ELF'
 ag_home="user_home() { echo '$ag_dir/home/dev'; }; id() { echo dev; }"
 ag_run=$(mk "$ag_home" cmd_check)
-has "$ag_run" "  less  OpenCode, at $ag_dir/home/dev/.opencode/bin/opencode, is NOT held: Guard refuses it nothing" "check names an agent Guard does not hold"
+has "$ag_run" "  less  Amp, at $ag_dir/home/dev/.amp/bin/amp, is NOT held: Guard refuses it nothing" "check names an agent Guard does not hold"
 want "$(printf '%s\n' "$ag_run" | grep -c "nothing it needs is missing")" 0 "and does not end as if all were well"
 has "$ag_run" "exit=0" "and an install may still go on"
 AGENT_FOLDERS=$ag_folders
+AGENT_PLACES=$ag_places
 
 echo "== the last screen"
 # sc_run SAID COMMAND: install_screen given SAID after COMMAND, over what a
@@ -3610,7 +3639,7 @@ want "$(printf '%s\n' "$sc_first" | grep -c -e "as good as root" -e "did not tak
 has "$sc_first" "changes as before, but for many outside its project at once" "that changing many files at once is refused, where Guard's programs for it loaded"
 want "$(printf '%s\n' "$sc_first" | grep -c "Coding agents found here")" 0 "and names no agent where none is found"
 has "$(sc_run "" 'user_home() { echo "'"$ag_dir"'/home/dev"; }')" "Coding agents found here, for dev:
-  - OpenCode, at $ag_dir/home/dev/.opencode/bin/opencode, is NOT held" "an agent found that Guard does not hold: named"
+  - Amp, at $ag_dir/home/dev/.amp/bin/amp, is NOT held" "an agent found that Guard does not hold: named"
 has "$(sc_run "" ': > "$PACKAGE_RECORD"')" "To take Guard off again: sudo apt remove guard" "the package's install names apt"
 has "$(sc_run "guardd-linux: warning: STARTS OUTSIDE THE SESSION ARE NOT REFUSED: no BTF" :)" "this kernel did not take Guard's own programs" "programs the kernel did not take: said"
 sc_told='echo "ExecStart=$BIN/guardd-linux" > "$UNIT_FILE"'

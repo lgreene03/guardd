@@ -58,6 +58,12 @@ pub const NET_MAX: usize = 4;
 /// network types.
 pub const FUSE_MAX: usize = 2;
 
+/// The most shares watched by a group of their own at once.
+pub const SHARES_MAX: usize = 16;
+
+/// How often such a share's thread looks whether it is still mounted.
+const SHARE_TICK: Duration = Duration::from_secs(10);
+
 /// How many answers of access denied end the asking: root squash on an NFS
 /// root, or a FUSE mount without `allow_other`, will not change by waiting.
 pub const DENIED_TRIES: u32 = 4;
@@ -764,6 +770,26 @@ pub trait Source {
     fn read(&self, buf: &mut [u8]) -> io::Result<Vec<Note>>;
 }
 
+/// What a file system is known by: the identifier it gives, or where it
+/// gives none, as NFS does not, its device.
+pub fn known_by(fsid: [u8; 8], dev: (u32, u32)) -> [u8; 8] {
+    if fsid != [0; 8] {
+        return fsid;
+    }
+    let mut out = [0; 8];
+    out[..4].copy_from_slice(&dev.0.to_ne_bytes());
+    out[4..].copy_from_slice(&dev.1.to_ne_bytes());
+    out
+}
+
+/// Whether a share the volumes' group could not mark is given a group of its
+/// own: one the kernel marks in no group that reports by handle, and not a
+/// FUSE mount, since a session can make one whose server never answers.
+pub fn own_group(e: &io::Error, magic: u64) -> bool {
+    const FUSE: u64 = 0x6573_5546;
+    magic != FUSE && e.raw_os_error().is_some_and(|c| [libc::ENODEV, libc::EOPNOTSUPP].contains(&c))
+}
+
 /// What a pass of the reader did.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Pass {
@@ -855,10 +881,52 @@ mod run {
 
     use super::*;
     use crate::logging::Log;
-    use crate::notes::VolumeGroup;
+    use crate::notes::{ShareGroup, VolumeGroup};
 
-    /// The attempt's three steps, on the volumes' group.
-    struct Marker(Arc<VolumeGroup>);
+    /// The attempt's three steps, on the volumes' group, and what a share's
+    /// own group needs.
+    struct Marker {
+        group: Arc<VolumeGroup>,
+        inbox: SyncSender<Candidate>,
+        dropped: Arc<AtomicU64>,
+        shares: Mutex<Vec<([u8; 8], Arc<ShareGroup>)>>,
+    }
+
+    impl Marker {
+        /// Watch the share the folder `held` is on by a group and a thread of
+        /// its own, which end when it is unmounted. One watched already, by
+        /// another mount of it, is left as it is.
+        fn watch_share(&self, held: &OwnedFd, seen: &Seen) -> io::Result<()> {
+            let mut shares = self.shares.lock().unwrap_or_else(PoisonError::into_inner);
+            shares.retain(|(_, g)| g.stands());
+            if shares.iter().any(|(fsid, _)| *fsid == seen.fsid) {
+                return Ok(());
+            }
+            if shares.len() >= SHARES_MAX {
+                return Err(io::Error::other(format!("{SHARES_MAX} shares are watched already")));
+            }
+            let group = Arc::new(ShareGroup::new(held.as_raw_fd(), seen.fsid)?);
+            let mut reader = Reader::new(self.inbox.clone(), Arc::clone(&self.dropped));
+            let own = std::process::id() as i32;
+            let watched = Arc::clone(&group);
+            std::thread::Builder::new().name("share".into()).spawn(move || {
+                while watched.stands() {
+                    watched.wait(SHARE_TICK);
+                    if let Ok(pass) = reader.pass(&*watched, Instant::now(), &crate::procfs::start_of, own) {
+                        continue_after(&pass);
+                    }
+                }
+            })?;
+            shares.push((seen.fsid, group));
+            Ok(())
+        }
+    }
+
+    impl Source for ShareGroup {
+        fn read(&self, buf: &mut [u8]) -> io::Result<Vec<Note>> {
+            ShareGroup::read(self, buf)
+        }
+    }
 
     impl Steps for Marker {
         type Held = OwnedFd;
@@ -903,11 +971,14 @@ mod run {
             };
             // SAFETY: `f_fsid` is two ints, eight bytes, read as they lie.
             let fsid = unsafe { std::ptr::read_unaligned((&st.f_fsid as *const libc::fsid_t).cast::<[u8; 8]>()) };
+            let fsid = known_by(fsid, id.dev);
             Ok(Seen { id, unique, fsid, magic: st.f_type as u64 })
         }
 
         fn mark(&self, held: &OwnedFd) -> io::Result<()> {
-            self.0.mark_fd(held.as_raw_fd())
+            let Err(e) = self.group.mark_fd(held.as_raw_fd()) else { return Ok(()) };
+            let seen = self.identity(held)?;
+            if own_group(&e, seen.magic) { self.watch_share(held, &seen) } else { Err(e) }
         }
     }
 
@@ -959,13 +1030,19 @@ mod run {
 
     fn follow(s: Setup) -> io::Result<()> {
         let group = s.group;
-        let layer: Arc<dyn Layer> = Arc::new(Checked(Marker(Arc::clone(&group))));
+        let layer: Arc<dyn Layer> = Arc::new(Checked(Marker { group: Arc::clone(&group), inbox: s.inbox.clone(), dropped: Arc::clone(&s.dropped), shares: Mutex::default() }));
         let mut follower = Follower::new(s.config.clone(), Arc::clone(&s.snapshot), Arc::clone(&s.dropped));
         let mut reader = Reader::new(s.inbox, Arc::clone(&s.dropped));
         let mut table = std::fs::File::open("/proc/self/mountinfo").ok();
         let own = std::process::id() as i32;
         let read = |p: &str| std::fs::read_to_string(p).ok();
-        let removable = |major: u32, minor: u32| crate::volumes::removable_of(&read, major, minor);
+        let removable = |major: u32, minor: u32| match crate::volumes::removable_of(&read, major, minor) {
+            Some(true) => Some(true),
+            said => {
+                let device = std::fs::canonicalize(format!("/sys/dev/block/{major}:{minor}")).ok();
+                if device.is_some_and(|d| crate::volumes::on_usb(&d.to_string_lossy())) { Some(true) } else { said }
+            }
+        };
         let mut limiter = Limiter::default();
         let mut last: Option<Instant> = None;
         let mut said_start = false;
@@ -2178,6 +2255,26 @@ mod tests {
         assert_eq!(r.pass(&q, Instant::now(), &NOW_START, OWN).expect_err("ended").kind(), io::ErrorKind::UnexpectedEof);
     }
 
+    /// NFS gives no identifier, so two shares are told apart by device.
+    #[test]
+    fn a_file_system_that_gives_no_identifier_is_known_by_its_device() {
+        assert_eq!(known_by([7; 8], (0, 52)), [7; 8]);
+        assert_ne!(known_by([0; 8], (0, 52)), known_by([0; 8], (0, 53)));
+        assert_ne!(known_by([0; 8], (0, 52)), [0; 8]);
+    }
+
+    #[test]
+    fn a_share_the_kernel_marks_by_no_handle_has_a_group_of_its_own_and_a_fuse_mount_none() {
+        const NFS: u64 = 0x6969;
+        for e in [libc::ENODEV, libc::EOPNOTSUPP] {
+            assert!(own_group(&io::Error::from_raw_os_error(e), NFS));
+            assert!(!own_group(&io::Error::from_raw_os_error(e), 0x6573_5546), "a FUSE mount");
+        }
+        for e in [libc::EACCES, libc::EPERM, libc::EINVAL, libc::EXDEV] {
+            assert!(!own_group(&io::Error::from_raw_os_error(e), NFS));
+        }
+    }
+
     /// The reader holds no more than its bound of what it has seen.
     #[test]
     fn what_the_reader_has_seen_is_bounded() {
@@ -2220,7 +2317,7 @@ mod tests {
         let src = include_str!("volfollow.rs").split("#[cfg(test)]\nmod tests").next().unwrap_or("");
         assert!(src.contains("libc::O_PATH | libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC"), "opened as a folder, not followed");
         assert!(src.contains("libc::STATX_MNT_ID, &mut stx"), "the mount's ID is asked of the descriptor");
-        assert!(src.contains("self.0.mark_fd(held.as_raw_fd())"), "marked through the descriptor");
+        assert!(src.contains("self.group.mark_fd(held.as_raw_fd())"), "marked through the descriptor");
         assert!(src.contains("libc::fstatfs(held.as_raw_fd(), &mut st)") && src.contains("STATX_MNT_ID_UNIQUE, &mut uniq"), "what the descriptor is, by the descriptor alone");
         assert!(src.contains("follower.tick_after(now, &vols, &t, &layer, recheck)"), "a change of the table is passed on, to ask the marks that stand");
         assert!(src.contains("crate::volumes::read_table_from(f, TABLE_MAX)"), "the table is read to its bound, and said where it was cut");

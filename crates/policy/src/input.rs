@@ -155,7 +155,7 @@ mod tests {
     use super::*;
     use model::{AgentKind, ProcessToken};
 
-    const EVERY_KIND: [AgentKind; 14] = [
+    const EVERY_KIND: [AgentKind; 17] = [
         AgentKind::ClaudeCode,
         AgentKind::Codex,
         AgentKind::GeminiCli,
@@ -163,6 +163,9 @@ mod tests {
         AgentKind::OpenCode,
         AgentKind::CursorAgent,
         AgentKind::Aider,
+        AgentKind::KiroCli,
+        AgentKind::Cline,
+        AgentKind::OpenClaw,
         AgentKind::InstallScript,
         AgentKind::BuildScript,
         AgentKind::SelfTest,
@@ -246,7 +249,7 @@ mod tests {
                 let want = if kind.profile().capture_refused { Verdict::Deny } else { Verdict::Log };
                 assert_eq!((d.would, d.rule), (want, Some(RULE)), "{t:?} {kind:?}");
             }
-            for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::GeminiCli, AgentKind::CopilotCli, AgentKind::OpenCode, AgentKind::CursorAgent, AgentKind::Aider, AgentKind::SelfTest] {
+            for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::GeminiCli, AgentKind::CopilotCli, AgentKind::OpenCode, AgentKind::CursorAgent, AgentKind::Aider, AgentKind::KiroCli, AgentKind::Cline, AgentKind::OpenClaw, AgentKind::SelfTest] {
                 assert_eq!(decide(t, Some(&tag(kind))).would, Verdict::Log, "{t:?} {kind:?}: told");
             }
             for kind in [AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::CiStep, AgentKind::Remote, AgentKind::Content, AgentKind::Exposed] {

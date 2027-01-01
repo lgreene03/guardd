@@ -57,7 +57,7 @@ const COLUMNS: [Column; 14] = [
     ("root_sockets_refused", |p| u8::from(p.root_sockets_refused)),
 ];
 
-/// The 196 ordered pairs of the kinds of session: a creator and a parent it names.
+/// The 289 ordered pairs of the kinds of session: a creator and a parent it names.
 fn pairs() -> Vec<(AgentTag, AgentTag)> {
     KINDS.iter().flat_map(|c| KINDS.iter().map(move |n| (tag(*c, 100), tag(*n, 200)))).collect()
 }
@@ -67,7 +67,7 @@ fn the_list_of_kinds_is_whole_and_in_order() {
     for (i, k) in KINDS.iter().enumerate() {
         assert_eq!(kind_index(*k), i);
     }
-    assert_eq!(pairs().len(), 196);
+    assert_eq!(pairs().len(), 289);
 }
 
 /// The profile a process is held by is never looser than either session's in any column, and the

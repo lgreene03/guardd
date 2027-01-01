@@ -56,7 +56,11 @@ pub fn names_on(platform: Platform, dir: &str) -> Vec<Name> {
         let deep = own.is_some() && ["\u{1}", "\u{1}/\u{1}/\u{1}"].iter().all(|below| at(&format!("{below}/{name}")) == own);
         Some(Name { name, protected, any: own.is_some(), deep })
     };
-    if folder_on(platform, dir).is_some_and(|f| f.all) { Vec::new() } else { NAMES.iter().filter_map(|n| one(n)).collect() }
+    if folder_on(platform, dir).is_some_and(|f| f.all) {
+        return Vec::new();
+    }
+    let placed = PLACED.iter().filter(|n| given(platform, dir, n) || given_file(platform, dir, n));
+    NAMES.iter().chain(placed).filter_map(|n| one(n)).collect()
 }
 
 /// Whether `name` is one a program gives its file unasked, as `ssh-keygen`
@@ -70,13 +74,13 @@ pub fn usual(name: &str) -> bool {
 /// are only so many such folders in a home.
 pub fn given(platform: Platform, dir: &str, name: &str) -> bool {
     let holds = |n: &str| holds_protected_on(platform, &format!("{dir}/{n}")).is_some();
-    NAMES.iter().any(|n| n.eq_ignore_ascii_case(name)) && holds(name) && !holds(PROBES[0])
+    NAMES.iter().chain(&PLACED).any(|n| n.eq_ignore_ascii_case(name)) && holds(name) && !holds(PROBES[0])
 }
 
 /// The same of a file of `name` in `dir`.
 pub fn given_file(platform: Platform, dir: &str, name: &str) -> bool {
     let guarded = |n: &str| guarded_on(platform, &format!("{dir}/{n}")).is_some();
-    NAMES.iter().any(|n| n.eq_ignore_ascii_case(name)) && guarded(name) && !guarded(PROBES[0])
+    NAMES.iter().chain(&PLACED).any(|n| n.eq_ignore_ascii_case(name)) && guarded(name) && !guarded(PROBES[0])
 }
 
 /// Whether this credential is an agent's own login, which the agent renews in
@@ -106,7 +110,7 @@ pub use crate::PASSWORD_STORE as DATABASE;
 /// Every name the rules give in full below a home on Linux, in lower case,
 /// and the names `ssh-keygen` gives a key, which its folder's rule takes with
 /// every other.
-const NAMES: [&str; 212] = [
+const NAMES: [&str; 213] = [
     ".aider", ".aws", ".azure", ".bitcoin", ".bluemix", ".boto", ".cargo", ".claude", ".codex", ".config", ".copilot", ".credentials.json", ".docker",
     ".electrum", ".fetchmailrc", ".gem", ".gemini", ".git-credentials", ".gnome2", ".gnupg", ".ibmcloud", ".kube", ".librewolf", ".local", ".lpass", ".mbox",
     ".mbsyncrc", ".minikube", ".mozilla", ".mozilla-thunderbird", ".msmtprc", ".mutt", ".muttrc", ".neomutt", ".neomuttrc", ".netrc", ".npmrc",
@@ -117,7 +121,7 @@ const NAMES: [&str; 212] = [
     "client", "client.key", "config", "config.json", "config.toml", "config.yaml", "config.yml", "cookies", "cookies-journal", "cookies.sqlite",
     "cookies.sqlite-wal", "credentials", "credentials.db", "credentials.db-journal", "credentials.json", "credentials.tfrc.json", "credentials.toml",
     "default", "discord", "discordcanary", "discordptb", "dmkamcknogkgcdfhhbddcghachkejeap", "doctl", "documents", "egjidjbpglichdcondbcbdnbeeppgdph",
-    "element", "enpass", "evolution", "exodus", "exodus.wallet", "figma", "firefox", "gcloud", "geary", "gemini-credentials.json", "gh", "github-copilot",
+    "element", "enpass", "evolution", "exodus", "exodus.wallet", "figma", "firefox", "gcloud", "geary", "gemini-credentials.json", "gh", "git", "github-copilot",
     "glab-cli", "google-chrome", "google-chrome-beta", "google-chrome-for-testing", "google-chrome-unstable", "gopass", "hcloud",
     "hnfanknocfeofbddgcijnmhnfnkdnaad", "hosts.json", "hosts.yml", "hub", "id_dsa", "id_ecdsa", "id_ecdsa_sk", "id_ed25519", "id_ed25519_sk", "id_rsa",
     "imapmail", "indexeddb", "isyncrc", "keepassxc", "keepassxc.ini", "key.pem", "key3.db", "key4.db", "keyrings", "kwalletd", "ledger live",
@@ -129,6 +133,16 @@ const NAMES: [&str; 212] = [
     "session storage", "share", "signal", "signet", "slack", "snap", "sources", "sparrow", "sql", "state", "storage", "stores", "stripe", "suite-desktop",
     "tdata", "teams-for-linux", "telegramdesktop", "testnet3", "thorium", "vivaldi", "wallet.dat", "wallet.dat-journal", "wallets", "web data",
     "web data-journal", "yandex-browser",
+];
+
+/// The names of the rules for agents' logins that no other rule gives. Left
+/// out of a folder whose rule takes any name, as each browser's is, which
+/// has none of these: the kernel's map has room for only so many.
+const PLACED: [&str; 27] = [
+    ".cline", ".env", ".kiro", ".openclaw", "agents", "amazon-q", "auth-profiles.json", "cline_mcp_settings.json", "connectors.db", "connectors.db-journal",
+    "connectors.db-wal", "data", "data.sqlite3", "data.sqlite3-journal", "data.sqlite3-wal", "db", "kiro-cli", "node-openclaw-id", "openclaw-agent.sqlite",
+    "openclaw-agent.sqlite-journal", "openclaw-agent.sqlite-wal", "openclaw-id", "openclaw.sqlite", "openclaw.sqlite-journal", "openclaw.sqlite-wal",
+    "secrets.json", "settings",
 ];
 
 /// How the program that makes it on Linux writes each of [`NAMES`] that has a
@@ -222,7 +236,7 @@ mod tests {
             }
         }
         assert!(folders.len() > 150, "{} folders", folders.len());
-        assert_eq!(NAMES.iter().filter(|n| !used.contains(**n)).collect::<Vec<_>>(), Vec::<&&str>::new(), "a name in no folder");
+        assert_eq!(NAMES.iter().chain(&PLACED).filter(|n| !used.contains(**n)).collect::<Vec<_>>(), Vec::<&&str>::new(), "a name in no folder");
     }
 
     #[test]
@@ -366,7 +380,10 @@ mod tests {
     #[test]
     fn a_login_an_agent_renews_is_told_apart() {
         let at = |rel: &str| protected_on(LINUX, &format!("{HOME}/{rel}")).unwrap();
-        for rel in [".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".aider/oauth-keys.env", ".local/share/opencode/auth.json", ".copilot/config.json"] {
+        for rel in [
+            ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".aider/oauth-keys.env", ".local/share/opencode/auth.json", ".copilot/config.json",
+            ".local/share/kiro-cli/data.sqlite3", ".cline/data/secrets.json", ".openclaw/state/openclaw.sqlite",
+        ] {
             assert!(renewed_in_a_session(at(rel)), "{rel}: an agent's own");
         }
         for rel in [

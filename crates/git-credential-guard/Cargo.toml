@@ -1,6 +1,6 @@
 [package]
 name = "git-credential-guard"
-description = "Guard's own credential helper for git on Linux: get, store and erase for ~/.git-credentials alone, installed set-group-ID so that guardd-linux can bind it with no sudo from the developer"
+description = "Guard's own credential helper for git on Linux: get, store and erase for ~/.git-credentials and ~/.config/git/credentials alone, installed set-group-ID so that guardd-linux can bind it with no sudo from the developer"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true

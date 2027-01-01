@@ -372,6 +372,12 @@ pub enum AgentKind {
     /// Cursor's agent on the command line, `cursor-agent`.
     CursorAgent,
     Aider,
+    /// Kiro CLI, and Amazon Q Developer CLI, which it came from.
+    KiroCli,
+    /// Cline on the command line.
+    Cline,
+    #[serde(rename = "openclaw")]
+    OpenClaw,
     /// A CI job's step, whose session `guard-session` opens through
     /// `guardd-linux`'s control socket. No root rule matches it: only an
     /// opened session has it.
@@ -406,6 +412,9 @@ impl AgentKind {
             AgentKind::OpenCode => "OpenCode",
             AgentKind::CursorAgent => "Cursor's agent",
             AgentKind::Aider => "Aider",
+            AgentKind::KiroCli => "Kiro CLI",
+            AgentKind::Cline => "Cline",
+            AgentKind::OpenClaw => "OpenClaw",
             AgentKind::CiStep => "a CI job's step",
             AgentKind::Remote => "an SSH login",
             AgentKind::Content => "a content handler",
@@ -1620,6 +1629,9 @@ mod tests {
             (AgentKind::OpenCode, "opencode"),
             (AgentKind::CursorAgent, "cursor_agent"),
             (AgentKind::Aider, "aider"),
+            (AgentKind::KiroCli, "kiro_cli"),
+            (AgentKind::Cline, "cline"),
+            (AgentKind::OpenClaw, "openclaw"),
             (AgentKind::ClaudeCode, "claude_code"),
         ] {
             assert_eq!(serde_json::to_value(kind).unwrap(), name);

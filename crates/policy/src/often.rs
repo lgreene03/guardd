@@ -140,9 +140,10 @@ pub fn engine(tag: &AgentTag, name: &'static str) -> Often {
 
 /// What sets a told destination apart from a session's others where they
 /// share one notification, by its record's target and reason: a place told
-/// once for its account has one of its own, since it is not told again.
+/// once for its account has one of its own, since it is not told again, and so
+/// has a raw socket, which is no destination.
 pub fn apart<'a>(target: &'a str, reason: Option<&str>) -> Option<&'a str> {
-    if reason.is_some_and(|r| [Class::Listener, Class::OwnListen].map(crate::net::reason).contains(&r)) {
+    if reason.is_some_and(|r| [Class::Listener, Class::OwnListen, Class::RawSocket].map(crate::net::reason).contains(&r)) {
         return Some(target);
     }
     let names = target.rsplit_once(" (")?.1.strip_suffix(')')?;
@@ -231,7 +232,7 @@ mod tests {
             assert_eq!(often(&t, true, Class::Listener, &[], 5432, true), Often::Session, "{t:?}");
         }
         let agent = tag(AGENT, None, None);
-        for class in [Class::Dns, Class::SourceRoute, Class::NamesBus, Class::Forwarder] {
+        for class in [Class::Dns, Class::SourceRoute, Class::NamesBus, Class::Forwarder, Class::RawSocket] {
             assert_eq!(often(&agent, true, class, &["nodejs.org"], 443, true), Often::Session, "{}", reason(class));
         }
     }

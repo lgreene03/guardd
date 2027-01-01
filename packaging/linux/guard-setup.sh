@@ -225,14 +225,13 @@ fi
 #             install made before them has none recorded, which reads as the
 #             defaults.
 #
-# --volumes, OFF by default, sets whether a session's first write to, and
+# --volumes, told by default, sets whether a session's first write to, and
 #             first open of a file on, a removable disk or a share outside
 #             its project is let through and told (R-036): told does,
 #             off judges none. Told only, never refused, since fanotify
-#             reports a use after it is made. It is off here until a run in
-#             a test machine shows told is safe on a kind of machine
-#             this one is; the daemon's own default, for one run by hand,
-#             is told. --volume MOUNT, which may repeat, names a mount point
+#             reports a use after it is made. A first install given no
+#             --volumes names the file system the developer's home is on,
+#             if it is not the root's, as their own. --volume MOUNT, which may repeat, names a mount point
 #             that is removable whatever its disk says, as a loopback image
 #             or a USB disk that reports itself fixed; --volume-own MOUNT,
 #             which may repeat, names one that is the developer's own and is
@@ -383,9 +382,10 @@ fi
 # --log-level with the analyser off, --network-agents and --network-remote. upgrade keeps every one as recorded.
 #
 # install runs guardd-linux as root's systemd service, guardd-linux.service,
-# in enforce mode, with the default roots (Claude Code, Codex and Gemini
-# CLI, and npm's, Cargo's and Python's package scripts) and no closed
-# folder. It records the SHA-256 of each credential's own tool it binds,
+# in enforce mode, with the default roots (Claude Code, Codex, Gemini CLI,
+# Copilot CLI, OpenCode, Cursor's agent, Aider, Kiro CLI, Cline and
+# OpenClaw, and npm's, Cargo's, Python's and Ruby's package scripts) and no
+# closed folder. It records the SHA-256 of each credential's own tool it binds,
 # Ubuntu's git and gh where their packages are installed, in
 # /etc/guard-linux/consumers, once the file is root's alone down its path
 # and its MD5 is the one its package recorded; ssh is never bound. And it adds an apt
@@ -492,8 +492,8 @@ fi
 #
 # The git helper, on unless --no-git-helper is given, binds git over HTTPS
 # with stored credentials with no machine-wide change to tracing and no
-# sudo from the developer day to day: it covers ~/.git-credentials alone,
-# and --bind-tools stays the way for
+# sudo from the developer day to day: it covers ~/.git-credentials and
+# ~/.config/git/credentials alone, and --bind-tools stays the way for
 # every other tool. It makes a group no account holds, guard-git-helper,
 # and puts Guard's own credential helper at
 # /opt/guard/bin/git-credential-guard, root's, set-group-ID to that group,
@@ -4307,12 +4307,12 @@ see_unseen() {
 # The coding agents installed here, and whether guardd-linux will hold each:
 # the commands and places guard status looks in, and those of guardd-linux's
 # own roots that name an agent. A test of guard's holds each list to its own.
-AGENT_COMMANDS="claude_code:claude codex:codex gemini_cli:gemini cursor_agent:cursor-agent copilot_cli:copilot opencode:opencode aider:aider amp:amp goose:goose"
-AGENT_FOLDERS="~/.local/bin ~/bin ~/.claude/local/node_modules/.bin ~/.npm-global/bin ~/.nvm/versions/node/*/bin ~/.local/share/fnm/node-versions/*/installation/bin ~/.fnm/node-versions/*/installation/bin ~/.asdf/installs/nodejs/*/bin ~/.local/share/mise/installs/node/*/bin ~/.bun/bin ~/.yarn/bin ~/.local/share/pnpm ~/.local/share/pnpm/bin ~/.opencode/bin ~/.amp/bin ~/.linuxbrew/bin /home/linuxbrew/.linuxbrew/bin /usr/local/bin /usr/bin"
-AGENT_PLACES="claude_code:~/.volta/tools/image/packages/@anthropic-ai/claude-code/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.local/share/pnpm/global/*/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.local/share/pnpm/global/*/*/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.npm/_npx/*/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.*/extensions/anthropic.claude-code-*/resources/native-binary/claude claude_code:~/.config/Claude/claude-code/*/claude codex:~/.volta/tools/image/packages/@openai/codex/lib/node_modules/@openai/codex/bin/codex.js codex:~/.local/share/pnpm/global/*/node_modules/@openai/codex/bin/codex.js codex:~/.local/share/pnpm/global/*/*/node_modules/@openai/codex/bin/codex.js codex:~/.*/extensions/openai.chatgpt-*/bin/*/codex gemini_cli:~/.volta/tools/image/packages/@google/gemini-cli/lib/node_modules/@google/gemini-cli/bundle/gemini.js gemini_cli:~/.local/share/pnpm/global/*/node_modules/@google/gemini-cli/bundle/gemini.js gemini_cli:~/.local/share/pnpm/global/*/*/node_modules/@google/gemini-cli/bundle/gemini.js gemini_cli:~/.npm/_npx/*/node_modules/@google/gemini-cli/bundle/gemini.js"
+AGENT_COMMANDS="claude_code:claude codex:codex gemini_cli:gemini cursor_agent:cursor-agent copilot_cli:copilot opencode:opencode aider:aider kiro_cli:kiro-cli kiro_cli:qchat cline:cline openclaw:openclaw amp:amp goose:goose"
+AGENT_FOLDERS="~/.local/bin ~/bin ~/.claude/local/node_modules/.bin ~/.npm-global/bin ~/.nvm/versions/node/*/bin ~/.local/share/fnm/node-versions/*/installation/bin ~/.fnm/node-versions/*/installation/bin ~/.asdf/installs/nodejs/*/bin ~/.local/share/mise/installs/node/*/bin ~/.bun/bin ~/.yarn/bin ~/.local/share/pnpm ~/.local/share/pnpm/bin ~/.opencode/bin ~/.openclaw/bin ~/.amp/bin ~/.linuxbrew/bin /home/linuxbrew/.linuxbrew/bin /usr/local/bin /usr/bin"
+AGENT_PLACES="claude_code:~/.volta/tools/image/packages/@anthropic-ai/claude-code/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.local/share/pnpm/global/*/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.local/share/pnpm/global/*/*/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.npm/_npx/*/node_modules/@anthropic-ai/claude-code/bin/claude.exe claude_code:~/.*/extensions/anthropic.claude-code-*/resources/native-binary/claude claude_code:~/.config/Claude/claude-code/*/claude codex:~/.volta/tools/image/packages/@openai/codex/lib/node_modules/@openai/codex/bin/codex.js codex:~/.local/share/pnpm/global/*/node_modules/@openai/codex/bin/codex.js codex:~/.local/share/pnpm/global/*/*/node_modules/@openai/codex/bin/codex.js codex:~/.*/extensions/openai.chatgpt-*/bin/*/codex gemini_cli:~/.volta/tools/image/packages/@google/gemini-cli/lib/node_modules/@google/gemini-cli/bundle/gemini.js gemini_cli:~/.local/share/pnpm/global/*/node_modules/@google/gemini-cli/bundle/gemini.js gemini_cli:~/.local/share/pnpm/global/*/*/node_modules/@google/gemini-cli/bundle/gemini.js gemini_cli:~/.npm/_npx/*/node_modules/@google/gemini-cli/bundle/gemini.js cursor_agent:~/.local/share/cursor-agent/versions/*/index.js cursor_agent:/home/linuxbrew/.linuxbrew/Caskroom/cursor-cli/*/dist-package/index.js openclaw:~/.openclaw/tools/*/lib/node_modules/openclaw/dist/entry.js"
 # The folders of a home whose extensions no session may write.
 AGENT_EDITORS=".vscode .vscode-insiders .vscode-oss .vscode-server .vscode-server-insiders .vscodium-server .cursor .cursor-server .windsurf .windsurf-server"
-AGENT_ROOTS="claude_code:path:/**/claude/versions/* claude_code:file:claude claude_code:file:claude.exe claude_code:script:/node_modules/@anthropic-ai/claude-code/cli.js codex:script:/node_modules/@openai/codex/bin/codex.js codex:file:codex codex:file:codex-* gemini_cli:script:/gemini-cli/bundle/gemini.js gemini_cli:script:/node_modules/@google/gemini-cli/dist/index.js gemini_cli:script:/node_modules/@google/gemini-cli-a2a-server/dist/a2a-server.mjs gemini_cli:file:gemini"
+AGENT_ROOTS="claude_code:path:/**/claude/versions/* claude_code:file:claude claude_code:file:claude.exe claude_code:script:/node_modules/@anthropic-ai/claude-code/cli.js codex:script:/node_modules/@openai/codex/bin/codex.js codex:file:codex codex:file:codex-* gemini_cli:script:/gemini-cli/bundle/gemini.js gemini_cli:script:/node_modules/@google/gemini-cli/dist/index.js gemini_cli:script:/node_modules/@google/gemini-cli-a2a-server/dist/a2a-server.mjs gemini_cli:file:gemini copilot_cli:script:/node_modules/@github/copilot/npm-loader.js copilot_cli:path:/**/node_modules/@github/*/copilot copilot_cli:path:/**/.local/bin/copilot copilot_cli:path:/**/Caskroom/copilot-cli/*/copilot opencode:file:opencode opencode:file:opencode.exe cursor_agent:script:/.local/share/cursor-agent/versions/*/cursor-agent cursor_agent:script:/.local/share/cursor-agent/versions/*/index.js cursor_agent:script:/Caskroom/cursor-cli/*/dist-package/cursor-agent cursor_agent:script:/Caskroom/cursor-cli/*/dist-package/index.js aider:script:/bin/aider kiro_cli:file:kiro-cli kiro_cli:file:kiro-cli-chat kiro_cli:file:qchat cline:script:/node_modules/cline/bin/cline cline:script:/node_modules/cline/dist/cli.mjs cline:path:/**/node_modules/cline/bin/* cline:path:/**/node_modules/@cline/*/bin/cline openclaw:script:/node_modules/openclaw/openclaw.mjs openclaw:script:/node_modules/openclaw/dist/index.js openclaw:script:/node_modules/openclaw/dist/entry.js"
 
 # agent_files HOME: each agent's KIND:FILE that is there, a line for each. A
 # pattern is expanded with only a line's end between words, as a home's name
@@ -4342,7 +4342,10 @@ root_takes() {
 	case $1 in
 	file:path) case $4 in $2) echo yes && return ;; esac ;;
 	file:file) case ${4##*/} in $2) echo yes && return ;; esac ;;
-	script:script) case $3$NEWLINE$4 in *"$2" | *"$2$NEWLINE"*) echo yes && return ;; esac ;;
+	script:script)
+		case $3 in *$2) echo yes && return ;; esac
+		case $4 in *$2) echo yes && return ;; esac
+		;;
 	esac
 	echo named
 }
@@ -4361,7 +4364,8 @@ agent_held() {
 	case $ah_line in
 	'#!'*node* | '#!'*bun* | '#!'*deno* | '#!'*python*) ah_as=script ;;
 	'#!'*) ah_as=shim ;;
-	*) ah_as=file ;;
+	# A launcher gives Node.js a script that need name no interpreter.
+	*) case $3 in *.js) ah_as=script ;; *) ah_as=file ;; esac ;;
 	esac
 	case ${3##*/} in volta-shim | mise | asdf | snap) ah_as=shim ;; esac
 	ah_got=$(printf '%s\n' "$AGENT_ROOTS" | tr ' ' '\n' | while IFS=: read -r ah_kind ah_how ah_rule; do
@@ -4373,9 +4377,12 @@ agent_held() {
 	*) echo no; return ;;
 	esac
 	case $1:$ah_as:$3 in
-	gemini_cli:script:* | claude_code:*:*/.local/share/claude/versions/* | claude_code:*:*/lib/node_modules/@anthropic-ai/claude-code/* | codex:*:*/lib/node_modules/@openai/codex/*) echo yes ;;
+	gemini_cli:script:* | cursor_agent:script:* | aider:script:* | openclaw:script:* | claude_code:*:*/.local/share/claude/versions/* | claude_code:*:*/lib/node_modules/@anthropic-ai/claude-code/* | codex:*:*/lib/node_modules/@openai/codex/*) echo yes ;;
 	claude_code:*:*/.npm/_npx/*/node_modules/@anthropic-ai/claude-code/* | codex:*:*/.npm/_npx/*/node_modules/@openai/codex/* | codex:*:*/.codex/packages/standalone/*) echo yes ;;
 	claude_code:*:*/.linuxbrew/Caskroom/claude-code/* | claude_code:*:*/.linuxbrew/Caskroom/claude-code@* | codex:*:*/.linuxbrew/Caskroom/codex/* | codex:*:*/.linuxbrew/Caskroom/codex@*) echo yes ;;
+	copilot_cli:*:*/lib/node_modules/@github/copilot/* | opencode:*:*/lib/node_modules/opencode-ai/* | opencode:*:*/lib/node_modules/@opencode/cli/* | cline:*:*/lib/node_modules/cline/*) echo yes ;;
+	copilot_cli:*:*/.linuxbrew/Caskroom/copilot-cli/* | opencode:*:*/.linuxbrew/Cellar/opencode/*) echo yes ;;
+	copilot_cli:*:*/.local/bin/copilot | opencode:*:*/.opencode/bin/opencode | kiro_cli:*:*/.local/bin/*) echo yes ;;
 	claude_code:*:*/extensions/anthropic.claude-code-* | codex:*:*/extensions/openai.chatgpt-*)
 		ah_editor=${3%%/extensions/*}
 		case " $AGENT_EDITORS " in *" ${ah_editor##*/} "*) echo yes ;; *) echo login ;; esac ;;
@@ -4394,6 +4401,9 @@ agent_name() {
 	copilot_cli) echo "Copilot CLI" ;;
 	opencode) echo OpenCode ;;
 	aider) echo Aider ;;
+	kiro_cli) echo "Kiro CLI" ;;
+	cline) echo Cline ;;
+	openclaw) echo OpenClaw ;;
 	amp) echo Amp ;;
 	goose) echo Goose ;;
 	esac
@@ -4402,8 +4412,8 @@ agent_name() {
 # agents_look HOME: a line for each agent found and each way Guard takes it,
 # ok:, less: or ask: as machine_look's, naming one file of that agent's. The
 # first 64 files are looked at, so that a home of many cannot hold an install
-# up. Amp's and Goose's names are other programs' too, so each is taken for the
-# agent only where its own files are.
+# up. Cline's, Amp's and Goose's names are other programs' too, so each is taken
+# for the agent only where its own files are.
 agents_look() {
 	[ -n "$1" ] || return 0
 	agent_files "$1" | awk '!said[$0]++' | head -n 64 | while IFS= read -r al_line; do
@@ -4412,7 +4422,8 @@ agents_look() {
 		al_real=$(readlink -e -- "$al_file") || continue
 		case $al_kind:$al_real in
 		amp:*/.amp/* | amp:*/@ampcode/* | amp:*/@sourcegraph/amp/* | goose:*/block-goose-cli/*) ;;
-		amp:*) continue ;;
+		cline:*/node_modules/cline/* | cline:*/node_modules/@cline/*) ;;
+		amp:* | cline:*) continue ;;
 		goose:*) [ -d "$1/.config/goose" ] || continue ;;
 		esac
 		printf '%s %s %s\n' "$al_kind" "$(agent_held "$al_kind" "$al_file" "$al_real")" "$(printf '%s' "$al_file" | tr -d '[:cntrl:]')"
@@ -5314,11 +5325,19 @@ volume_overlap() {
 	done
 }
 
+# home_volume HOME: the mount point of the file system HOME is on, or nothing
+# if that is the root's, HOME is not there, or the point is no path a list
+# can hold.
+home_volume() {
+	[ -n "$1" ] && hv_p=$(stat -L -c %m -- "$1" 2> /dev/null) && [ "$(volume_mount_ok "$hv_p")" = yes ] || return 0
+	echo "$hv_p"
+}
+
 # volumes_flags SETTING LIST OWN: R-036's setting as guardd-linux's unit
 # gives it: --volumes told, with --volume and --volume-own for each mount
-# point of the lists, or --volumes off, which is the default here and so
-# given, since the daemon's own is told; off for any word that is none of
-# them, never a flag the daemon would refuse.
+# point of the lists, or --volumes off, which must be said, since the
+# daemon's own default is told; off for any word that is none of them, never
+# a flag the daemon would refuse.
 volumes_flags() {
 	case ${1:-off} in
 	told)
@@ -5345,9 +5364,9 @@ volumes_status() {
 	[ -z "$vs_list" ] || vs_named="$vs_named; named removable: ${vs_list% }"
 	[ -z "$vs_own" ] || vs_named="$vs_named; named as the developer's own, never judged: ${vs_own% }"
 	case $vs_flag in
-	off) echo "volumes: off, so a session's use of a removable disk or a share is not judged; install's default, until a run in a test machine shows told is safe" ;;
+	off) echo "volumes: off, so a session's use of a removable disk or a share is not judged; guard-setup.sh install --volumes told tells it" ;;
 	told) echo "volumes: told, so a session's first write to, and first open of a file on, a removable disk or a share outside its project is let through and told, never refused$vs_named" ;;
-	'') echo "volumes: told, guardd-linux's own default, since this unit gives no --volumes (an install from before the choice); upgrade writes install's default, off" ;;
+	'') echo "volumes: told, guardd-linux's own default, since this unit gives no --volumes (an install from before the choice); upgrade writes off" ;;
 	*) echo "volumes: $vs_flag, which guardd-linux does not take" ;;
 	esac
 	if [ -n "$vs_flag" ] && [ "${2:-off}" != "$vs_flag" ]; then
@@ -6761,7 +6780,7 @@ EOF
 	if [ "$git_helper" = yes ]; then
 		ia_why=$(helper_blocked)
 		if [ -z "$ia_why" ]; then
-			say "git over HTTPS with stored credentials binds now, through Guard's own helper, $GIT_HELPER, at Yama's ptrace_scope $(proc_value "$SCOPE"), with no sudo from you day to day: gdb and strace keep working. It covers ~/.git-credentials alone; every other tool binds only with --bind-tools"
+			say "git over HTTPS with stored credentials binds now, through Guard's own helper, $GIT_HELPER, at Yama's ptrace_scope $(proc_value "$SCOPE"), with no sudo from you day to day: gdb and strace keep working. It covers ~/.git-credentials and ~/.config/git/credentials alone; every other tool binds only with --bind-tools"
 			say "guardd-linux binds only a program it saw start, so start again any agent session running now"
 		else
 			say "warning: the git helper cannot bind yet:"
@@ -6942,7 +6961,7 @@ install_choices() {
 	session_tools=""
 	device_capture=""
 	device_raw=""
-	# Off unless given, the lists as recorded unless given or cleared.
+	# As given or recorded, the lists as recorded unless given or cleared.
 	volumes=""
 	volume_list=""
 	volume_own=""
@@ -7242,10 +7261,10 @@ install_choices() {
 	case $tripwire in off) [ -z "$tripwire_threshold$tripwire_window" ] || usage "--tripwire-threshold and --tripwire-window-s set the tripwire's count; with --tripwire off nothing is counted" ;; esac
 	tripwire_threshold=${tripwire_threshold:-5}
 	tripwire_window=${tripwire_window:-600}
-	# The volumes: what is recorded where not given, off where none is. The
-	# lists are kept with the setting off, as the record of what a later
-	# --volumes told takes up again; the unit gives none with off, which the
-	# daemon would refuse.
+	# The volumes: what is recorded where not given; told on a first install,
+	# and off over an install that records none. The lists are kept with the
+	# setting off, as the record of what a later --volumes told takes up
+	# again; the unit gives none with off, which the daemon would refuse.
 	iv_set=""
 	iv_list=""
 	iv_own=""
@@ -7253,6 +7272,13 @@ install_choices() {
 		iv_set=$(conf_value volumes)
 		iv_list=$(conf_value volume_list)
 		iv_own=$(conf_value volume_own)
+	fi
+	if [ ! -f "$CONF" ]; then
+		volumes=${volumes:-told}
+		if [ "$volumes$volume_own_given" = toldno ]; then
+			iv_own=$(home_volume "$(user_home "${developer:-${SUDO_USER:-}}")")
+			case " $volume_list " in *" $iv_own "*) iv_own="" ;; esac
+		fi
 	fi
 	volumes=${volumes:-${iv_set:-off}}
 	case $volumes in
@@ -7347,7 +7373,7 @@ install_screen() {
 	echo
 	echo "Guard is on, and starts with this machine."
 	echo
-	echo "Refused from now on, to coding agents (Claude Code, Codex, Gemini CLI) and to install and build scripts (npm, cargo, Python):"
+	echo "Refused from now on, to coding agents (Claude Code, Codex, Gemini CLI, Copilot CLI, OpenCode, Cursor's agent, Aider, Kiro CLI, Cline, OpenClaw) and to install and build scripts (npm, cargo, Python, Ruby):"
 	echo "  - reading your credentials: SSH keys, cloud, git and GitHub logins, browser passwords and the like"
 	echo "  - planting code that runs later: shell profiles, autostart, cron, services"
 	echo "  - sudo, and stopping or changing Guard"
@@ -7638,8 +7664,7 @@ reconcile_recorded() {
 	case $device_capture in off | told | refused) ;; '') device_capture=told ;; *) die "$CONF records $device_capture for the devices a session captures with, neither off, told nor refused" ;; esac
 	device_raw=$(conf_value device_raw)
 	case $device_raw in off | told | refused) ;; '') device_raw=refused ;; *) die "$CONF records $device_raw for the raw devices a session opens, neither off, told nor refused" ;; esac
-	# An install from before R-036's setting: off, as install's default is,
-	# which the unit is then written as.
+	# An install that records none: off, which the unit is then written as.
 	volumes=$(conf_value volumes)
 	case $volumes in off | told) ;; '') volumes=off ;; *) die "$CONF records $volumes for the volumes, neither off nor told" ;; esac
 	volume_list=$(conf_value volume_list)

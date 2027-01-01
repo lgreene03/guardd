@@ -77,7 +77,7 @@ Leave an option out to have its usual setting. Most settings you chose before ar
 | `--tripwire` | `told`, `paused`, `stopped`, `off` | What happens to a session that seems to be searching for a gap. |
 | `--remote-sessions` | macOS `told`, Linux `off`; `refused` | Logins over SSH. On Linux either setting makes every such login a session, which cannot use `sudo` or change Guard. **Never turn it on for a Linux machine you reach only over SSH.** On macOS only `refused` stops `sudo`. |
 | `--exposed-sessions` | `told`, `refused`, `off` | What is started by a program that other machines can reach. |
-| `--volumes` | macOS `told`, Linux `off`; on macOS also `refused` | USB drives and shared folders. `refused` stops only writing there, and only by install scripts and by what a program that other machines can reach starts, not by an agent. |
+| `--volumes` | `told`; on macOS also `refused` | USB drives and shared folders. `refused` stops only writing there, and only by install scripts and by what a program that other machines can reach starts, not by an agent. |
 | `--disguise` | `told`, `off` | Files whose names hide what they are. |
 | `--root-sockets` | `told`, `scripts`, `all` | Linux only: Docker and similar. `all` refuses them. |
 | `--bind-tools` | off unless given | On macOS, lets Homebrew’s `gh` use its login in a session, until Homebrew upgrades it: then run `guard-setup bind-tools`, above. On Linux, lets Ubuntu’s `git` and `gh` use theirs, at a cost to debugging on the whole machine. |

@@ -8,9 +8,10 @@
 //! keyed by its [`ProcessKey`], which every platform has; tokens and keys are
 //! plain values, so recorded decision logs replay in tests on any machine.
 //!
-//! In a session an agent that is a script started, the tracker also knows
-//! which processes are the agent's own ([`Tracker::is_own`]), since a script
-//! has no code identity to name it by.
+//! In a session an agent that is a script started, or one known by its
+//! program's name or place alone ([`known_by_program`]), the tracker also
+//! knows which processes are the agent's own ([`Tracker::is_own`]), since
+//! neither has a code identity to name it by.
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -26,7 +27,8 @@ pub enum Matcher {
     /// ([`path_matches`]), for an agent whose own installer puts its binary
     /// in a folder named by its version, as Claude Code's does on Linux
     /// (`~/.local/share/claude/versions/VERSION`); a pattern that starts
-    /// `/**/` names the end of the path, in whatever folder it lies. A false
+    /// `/**/` names the end of the path, in whatever folder it lies. A pattern
+    /// also takes `PATH (deleted)`, as [`Matcher::FileName`] does. A false
     /// match only puts a program under the boundary.
     Path(String),
     /// The last path component only, or what it starts with where the rule
@@ -97,6 +99,13 @@ pub enum Matcher {
     /// mark only makes what it starts stricter. A content handler's images are
     /// named so on Linux; no root rule uses it.
     Packaged { path: String, file: Option<FileId> },
+}
+
+/// Whether a root rule by path or file name makes the agent `kind`'s program
+/// its session's own ([`Tracker::is_own`]): Kiro CLI and Cline, native
+/// programs whose makers publish no signing identity to know them by.
+fn known_by_program(kind: AgentKind) -> bool {
+    matches!(kind, AgentKind::KiroCli | AgentKind::Cline)
 }
 
 /// Interpreters whose arguments name the script they run
@@ -545,7 +554,7 @@ pub const NPM_INSTALL_EVENTS: [&str; 8] = [
 impl Matcher {
     pub fn matches(&self, e: &Exec<'_>) -> bool {
         match self {
-            Matcher::Path(p) => p == e.path || path_matches(e.path, p),
+            Matcher::Path(p) => p == e.path || path_matches(e.path.strip_suffix(" (deleted)").unwrap_or(e.path), p),
             Matcher::FileName(n) => {
                 let name = e.path.rsplit('/').next().unwrap_or_default();
                 let name = name.strip_suffix(" (deleted)").unwrap_or(name);
@@ -945,9 +954,10 @@ struct Image {
 
 /// The first rule an image matches, and the first rule of a kind whose
 /// profile nests, a script's (`model::Profile::nests`); and, for
-/// the agents that are scripts ([`Matcher::Script`]), the agent whose root
-/// rule its script matches, and the agent whose script it runs by its real
-/// path.
+/// the agents that are scripts ([`Matcher::Script`]) or known by their
+/// programs ([`known_by_program`]), the agent whose root rule its script or
+/// program matches, and the agent whose script it runs by its real path, or
+/// whose program it is.
 #[derive(Clone, Copy, Debug)]
 struct Matched {
     any: Option<usize>,
@@ -2003,6 +2013,11 @@ impl Tracker {
                     .map(|r| r.kind)
             })
         };
+        let program_rule = self
+            .rules
+            .iter()
+            .find(|r| known_by_program(r.kind) && matches!(r.matcher, Matcher::Path(_) | Matcher::FileName(_)) && r.matcher.matches(e))
+            .map(|r| r.kind);
         let bits = |pick: &dyn Fn(&Handler) -> &[Matcher]| {
             self.handlers
                 .iter()
@@ -2013,8 +2028,8 @@ impl Tracker {
         Matched {
             any: self.rules.iter().position(|r| r.matcher.matches(e)),
             script: self.rules.iter().position(|r| r.kind.profile().nests && r.matcher.matches(e)),
-            script_agent: script_rule(e.script).or_else(|| script_rule(e.real_script)),
-            runs: script_rule(e.real_script),
+            script_agent: script_rule(e.script).or_else(|| script_rule(e.real_script)).or(program_rule),
+            runs: script_rule(e.real_script).or(program_rule),
             own: bits(&|h| &h.own),
             child: bits(&|h| &h.children),
             judged: bits(&|h| &h.judged),
@@ -2621,13 +2636,15 @@ impl Tracker {
 
     /// Whether the process image is its session's own agent process, in a
     /// session an agent that is a script started (a [`Matcher::Script`]
-    /// root). A script has no code identity, so this stands for one. The
+    /// root), or one known by its program's name or place
+    /// ([`known_by_program`]). Neither has a code identity, so this stands
+    /// for one. The
     /// session's root is the agent's own; a fork copies its parent's
     /// own-ness; and an exec makes the new image the agent's own only if
-    /// the image it replaced was, and the new image runs the agent's
-    /// script: the file Endpoint Security names for a script run through
-    /// its first line, or an interpreter's absolute script argument, each
-    /// as its real path ([`Exec::real_script`]). Nothing else is: not a
+    /// the image it replaced was, and the new image is the agent's program
+    /// or runs its script: the file Endpoint Security names for a script run
+    /// through its first line, or an interpreter's absolute script argument,
+    /// each as its real path ([`Exec::real_script`]). Nothing else is: not a
     /// shell or any other program, and not what is exec'd from one, so
     /// nothing a tool in the session runs can pass for the agent. A process
     /// never recorded, and an image whose exec is still pending, is not.
@@ -2957,6 +2974,9 @@ mod tests {
         let any = Matcher::FileName("codex-*".into());
         assert!(any.matches(&e("/x/codex-app-server")) && any.matches(&e("/x/codex-x86_64-unknown-linux-musl (deleted)")));
         assert!(!any.matches(&e("/x/codex")) && !any.matches(&e("/x/codex-")) && !any.matches(&e("/x/codex-/y")) && !any.matches(&e("/x/my-codex-a")));
+        let place = Matcher::Path("/**/node_modules/@github/*/copilot".into());
+        assert!(place.matches(&e("/p/node_modules/@github/copilot-linux-x64/copilot (deleted)")));
+        assert!(!place.matches(&e("/p/node_modules/@github/copilot-linux-x64/copilot2 (deleted)")));
     }
 
     /// An interpreter given a link to an agent's script, as npm puts one on
@@ -4100,6 +4120,50 @@ mod tests {
         tr.on_fork(t(602, 1), t(600, 2));
         let (tag, own) = run_node(&mut tr, t(602, 2), t(602, 1), t(600, 2), &["node", &g.link]);
         assert_eq!((tag.map(|s| s.kind), own), (Some(AgentKind::Aider), false));
+    }
+
+    /// Kiro CLI and Cline, which are native programs known by their place: the
+    /// root is the agent's own, and so is the program it starts itself of
+    /// the same agent, as `kiro-cli` starts `kiro-cli-chat` and Cline's script
+    /// its native build. A shell, what the shell runs, the agent's program
+    /// among it, and another agent's program are not.
+    #[test]
+    fn an_agent_known_by_its_programs_name_has_an_own_process_too() {
+        let rules = || {
+            [
+                (AgentKind::KiroCli, Matcher::FileName("kiro-cli".into())),
+                (AgentKind::KiroCli, Matcher::FileName("kiro-cli-chat".into())),
+                (AgentKind::Cline, Matcher::Script("/node_modules/cline/bin/cline".into())),
+                (AgentKind::Cline, Matcher::Path("/**/node_modules/cline/bin/*".into())),
+                (AgentKind::ClaudeCode, Matcher::FileName("claude".into())),
+            ]
+            .map(|(kind, matcher)| RootRule { kind, matcher })
+            .to_vec()
+        };
+        let mut tr = Tracker::new(rules());
+        let bin = "/home/dev/.local/bin";
+        let run = |tr: &mut Tracker, pid, prior: ProcessToken, parent: ProcessToken, path: &str| {
+            let tag = tr.on_exec(&exec(t(pid, 2), Some(prior), Some(parent), path));
+            (tag.map(|s| s.kind), tr.is_own(k(pid, 2)))
+        };
+        assert_eq!(run(&mut tr, 200, t(200, 1), t(100, 1), &format!("{bin}/kiro-cli")), (Some(AgentKind::KiroCli), true));
+        tr.on_fork(t(201, 1), t(200, 2));
+        assert_eq!(run(&mut tr, 201, t(201, 1), t(200, 2), &format!("{bin}/kiro-cli-chat")), (Some(AgentKind::KiroCli), true));
+        tr.on_fork(t(202, 1), t(201, 2));
+        assert_eq!(run(&mut tr, 202, t(202, 1), t(201, 2), "/bin/bash"), (Some(AgentKind::KiroCli), false));
+        tr.on_fork(t(203, 1), t(202, 2));
+        assert_eq!(run(&mut tr, 203, t(203, 1), t(202, 2), &format!("{bin}/kiro-cli-chat")), (Some(AgentKind::KiroCli), false), "from its shell");
+        tr.on_fork(t(204, 1), t(201, 2));
+        assert_eq!(run(&mut tr, 204, t(204, 1), t(201, 2), &format!("{bin}/claude")), (Some(AgentKind::KiroCli), false), "another agent's");
+
+        let cline = "/usr/lib/node_modules/cline/bin/cline";
+        let script = Exec { script: Some(cline), real_script: Some(cline), ..exec(t(300, 2), Some(t(300, 1)), Some(t(100, 1)), "/usr/bin/node") };
+        assert_eq!(tr.on_exec(&script).map(|s| s.kind), Some(AgentKind::Cline));
+        tr.on_fork(t(301, 1), t(300, 2));
+        assert_eq!(run(&mut tr, 301, t(301, 1), t(300, 2), "/usr/lib/node_modules/cline/bin/.cline"), (Some(AgentKind::Cline), true));
+
+        // A signed agent is known by its signature, so no name makes one.
+        assert_eq!(run(&mut tr, 400, t(400, 1), t(100, 1), &format!("{bin}/claude")), (Some(AgentKind::ClaudeCode), false));
     }
 
     /// The seed marks the same processes its own as live tracking would:

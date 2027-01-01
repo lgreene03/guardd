@@ -163,7 +163,9 @@ off=$(section 'echo "== off"' 'echo "== observe"')
 observe=$(section 'echo "== observe"' 'echo "== the lock-out guard"')
 late=$(section 'echo "== the lock-out guard"' 'echo "== a system place"')
 place=$(section 'echo "== a system place"' 'echo "== further start-up files"')
-starts=$(section 'echo "== further start-up files"' 'echo "== ordinary development"')
+starts=$(section 'echo "== further start-up files"' 'echo "== the boot files"')
+boot=$(section 'echo "== the boot files"' 'echo "== the files a package install changes too"')
+packaged=$(section 'echo "== the files a package install changes too"' 'echo "== ordinary development"')
 everyday=$(section 'echo "== ordinary development"' 'echo "== the conflict"')
 count() { printf '%s\n' "$1" | grep -c -E -e "$2"; }
 if [ "$(count "$refused" '^denied "')" -ge 3 ] && [ "$(count "$refused" 'rule=R-101 would=deny kind=claude_code')" -ge 2 ] && [ "$(count "$refused" 'ln \$G/key \$G/linked')" = 1 ]; then
@@ -210,6 +212,16 @@ if [ "$(count "$starts" 'denied ')" = 2 ] && [ "$(count "$starts" 'rule=R-013 wo
 	pass "the start-up files section refuses a session root's and the account's, and lets the developer's write through"
 else
 	fail "the start-up files section's cases"
+fi
+if [ "$(count "$boot" '^denied ')" = 1 ] && [ "$(count "$boot" 'rule=R-013 would=deny kind=claude_code')" = 1 ] && [ "$(count "$boot" '^allowed ')" = 1 ]; then
+	pass "the boot files section refuses a session root's write, and lets the developer's through"
+else
+	fail "the boot files section's cases"
+fi
+if [ "$(count "$packaged" 'rule=R-013 would=log kind=claude_code')" = 2 ] && [ "$(count "$packaged" 'told_times "\$from"')" = 1 ] && [ "$(count "$packaged" '^no_record ')" = 1 ] && [ "$(count "$packaged" 'for made in "\$MODULE" "\$CERT" "\$UNIT" "\$RULE"')" = 1 ]; then
+	pass "the packaged files section tells of a session root's changes, of the accounts once, and not of the developer's"
+else
+	fail "the packaged files section's cases"
 fi
 # The section's own lines are run over a stand-in for the acts' script.
 if [ -f "$here/../everyday-acts.sh" ] && [ "$(count "$everyday" 'runuser -u "\$U"')" = 1 ]; then pass "the ordinary development section runs everyday-acts.sh as the account"; else fail "the ordinary development section's run"; fi

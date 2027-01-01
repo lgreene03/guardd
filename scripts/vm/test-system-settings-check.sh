@@ -32,7 +32,7 @@ syntax "$driver" "$guest"
 
 # The floor is what the script's cases make: three passes for each refused
 # case of the tools step, two for its told case, one for each read verb, two
-# certain ones for each place, and the host's own two. The start line's, the
+# certain ones for each place and each removal, and the host's own two. The start line's, the
 # quarantine arm's and the devices arm's passes are conditional and counted
 # for nothing.
 section() { awk -v s="$2" '$0 ~ "^" s "\\)$" {f = 1; next} f && /^\t;;$/ {exit} f {print}' "$1"; }
@@ -41,8 +41,9 @@ refused=$(printf '%s\n' "$tools" | grep -c '^	refused_pair ')
 told=$(printf '%s\n' "$tools" | grep -c '^	paired ')
 reads=$(printf '%s\n' "$tools" | grep -c '^	let_through ')
 places=$(section "$guest" places | grep -c '^	place_pair ')
+deletes=$(section "$guest" places | grep -c '^	delete_pair ')
 floor=$(sed -n 's/^FLOOR=//p' "$driver")
-[ "$floor" = $((refused * 3 + told * 2 + reads + places * 2 + 2)) ] && pass "the floor, $floor, is the guest's $refused refused cases of three passes, $told told case of two, $reads reads, $places places of two and the host's two" || fail "the floor $floor is not $refused refused x 3, $told told x 2, $reads reads, $places places x 2 and 2"
+[ "$floor" = $((refused * 3 + told * 2 + reads + places * 2 + deletes * 2 + 2)) ] && pass "the floor, $floor, is the guest's $refused refused cases of three passes, $told told case of two, $reads reads, $places places and $deletes removals of two and the host's two" || fail "the floor $floor is not $refused refused x 3, $told told x 2, $reads reads, $places places x 2, $deletes removals x 2 and 2"
 grep -q 'PROVISIONAL' "$driver" && pass "the floor says it is provisional" || fail "the floor does not say it is provisional"
 grep -q '^# RUN on macOS 26 and 27' "$driver" && pass "the check says where it has run" || fail "the check does not say where it has run"
 

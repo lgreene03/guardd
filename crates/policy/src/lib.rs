@@ -21,6 +21,7 @@ pub mod agent;
 pub mod broker;
 mod browsers;
 pub mod bulk;
+pub mod bundles;
 pub mod canary;
 pub mod commands;
 pub mod copies;
@@ -45,6 +46,7 @@ pub mod net;
 pub mod often;
 pub mod observed;
 pub mod outside;
+pub mod packaged;
 pub mod persist;
 pub mod privacy;
 pub mod privilege;
@@ -170,6 +172,16 @@ pub enum Credential {
     /// Aider's key from its sign-in, `~/.aider/oauth-keys.env`, read only
     /// by Aider's own process, a script, as for Gemini CLI.
     AiderLogin,
+    /// Kiro CLI's login, and Amazon Q Developer CLI's, which it came from,
+    /// with Amazon Q's settings under `~/.aws/amazonq`: read only by the
+    /// agent's own process, as for Gemini CLI.
+    KiroLogin,
+    /// Cline's provider keys and tokens under `~/.cline/data`, read only by
+    /// Cline's own process.
+    ClineLogin,
+    /// OpenClaw's sign-ins, channel credentials and identity keys under
+    /// `~/.openclaw`, read only by OpenClaw's own process.
+    OpenClawLogin,
     /// Kubernetes cluster credentials, `~/.kube/config` and the other files
     /// beside it, read by kubectl.
     KubeConfig,
@@ -306,6 +318,9 @@ impl Credential {
             Credential::CopilotCliLogin => "copilot_cli_login",
             Credential::OpenCodeLogin => "opencode_login",
             Credential::AiderLogin => "aider_login",
+            Credential::KiroLogin => "kiro_login",
+            Credential::ClineLogin => "cline_login",
+            Credential::OpenClawLogin => "openclaw_login",
             Credential::KubeConfig => "kube_config",
             Credential::DockerConfig => "docker_config",
             Credential::TerraformToken => "terraform_token",
@@ -703,10 +718,10 @@ const AZURE_FILES: [&str; 3] = ["msal_token_cache.json", "msal_token_cache.bin",
 
 /// The coding agents' own login tokens (R-011), each readable from a
 /// session only by its own agent ([`agent_owns`]): Codex, Claude Code,
-/// Copilot CLI and OpenCode by their signatures, and Gemini CLI and Aider,
-/// which are scripts, by being the agent's own process in a session of
-/// their own. The GitHub Copilot editor plugins' tokens have no reader in
-/// any session.
+/// Copilot CLI and OpenCode by their signatures, and Gemini CLI, Aider, Kiro
+/// CLI, Cline and OpenClaw, scripts or programs with no signing identity to
+/// know them by, by being the agent's own process in a session of their own.
+/// The GitHub Copilot editor plugins' tokens have no reader in any session.
 pub const CODEX_LOGIN: Protected = Protected {
     rule: "R-011",
     what: "Codex login token",
@@ -749,6 +764,35 @@ pub const AIDER_LOGIN: Protected = Protected {
     credential: Credential::AiderLogin,
     tier: Tier::One,
 };
+pub const KIRO_LOGIN: Protected = Protected {
+    rule: "R-011",
+    what: "Kiro CLI or Amazon Q login",
+    credential: Credential::KiroLogin,
+    tier: Tier::One,
+};
+pub const CLINE_LOGIN: Protected = Protected {
+    rule: "R-011",
+    what: "Cline login or provider key",
+    credential: Credential::ClineLogin,
+    tier: Tier::One,
+};
+pub const OPENCLAW_LOGIN: Protected = Protected {
+    rule: "R-011",
+    what: "OpenClaw login or key",
+    credential: Credential::OpenClawLogin,
+    tier: Tier::One,
+};
+/// Kiro CLI's and Amazon Q's database, which holds the login, and the files
+/// SQLite keeps beside it that hold what was last written to it.
+const KIRO_FILES: [&str; 3] = ["data.sqlite3", "data.sqlite3-wal", "data.sqlite3-journal"];
+/// Cline's database of its connectors' credentials.
+const CLINE_FILES: [&str; 3] = ["connectors.db", "connectors.db-wal", "connectors.db-journal"];
+/// OpenClaw's database of its shared sign-ins, secrets and tokens.
+const OPENCLAW_FILES: [&str; 3] = ["openclaw.sqlite", "openclaw.sqlite-wal", "openclaw.sqlite-journal"];
+/// What holds one of OpenClaw's agents' sign-ins in that agent's own folder;
+/// the last two an older version's.
+const OPENCLAW_AGENT_FILES: [&str; 5] =
+    ["openclaw-agent.sqlite", "openclaw-agent.sqlite-wal", "openclaw-agent.sqlite-journal", "auth-profiles.json", "auth.json"];
 /// The signed agents that own their logins (R-011), and, where `persist`
 /// names them, their own settings: the credential, and the team ID and
 /// signing identifier the installer's root rule names the agent by. Fixed
@@ -764,12 +808,15 @@ const AGENT_OWNERS: [(Credential, &str, &str); 4] = [
     (Credential::OpenCodeLogin, "5NZ4Q7NXJ4", "opencode"),
 ];
 
-/// The agents that are scripts and own their logins (R-011): the
-/// credential, and the agent whose own process ([`Code::agent_own`]) in a
-/// session of its own kind reads it.
-const SCRIPT_OWNERS: [(Credential, AgentKind); 2] = [
+/// The agents known by no signature, most of them scripts, that own their
+/// logins (R-011): the credential, and the agent whose own process
+/// ([`Code::agent_own`]) in a session of its own kind reads it.
+const SCRIPT_OWNERS: [(Credential, AgentKind); 5] = [
     (Credential::GeminiLogin, AgentKind::GeminiCli),
     (Credential::AiderLogin, AgentKind::Aider),
+    (Credential::KiroLogin, AgentKind::KiroCli),
+    (Credential::ClineLogin, AgentKind::Cline),
+    (Credential::OpenClawLogin, AgentKind::OpenClaw),
 ];
 
 /// Whether `code` is the signed agent that owns `credential`, with a
@@ -1781,10 +1828,12 @@ fn credential_folder_of(platform: Platform, parts: &[String]) -> Option<Protecte
         return Some(p);
     }
     match rest.as_slice() {
+        [".aws", "amazonq", ..] => Some(KIRO_LOGIN),
         [".aws", ..] => Some(AWS),
         [".ssh", "config.d" | "agent", ..] => None,
         [".ssh", ..] => Some(SSH),
         [".config", "gh"] => Some(GH_HOSTS),
+        [".config", "git"] => Some(GIT_CREDENTIALS),
         [".cargo"] | [".gem"] => Some(REGISTRY),
         [".codex"] => Some(CODEX_LOGIN),
         [".claude"] => Some(CLAUDE_LOGIN),
@@ -1793,6 +1842,11 @@ fn credential_folder_of(platform: Platform, parts: &[String]) -> Option<Protecte
         [".copilot"] | [".copilot", "mcp-oauth-config" | "mcp-secrets", ..] => Some(COPILOT_CLI_LOGIN),
         [".local", "share", "opencode"] => Some(OPENCODE_LOGIN),
         [".aider"] => Some(AIDER_LOGIN),
+        [".kiro"] | [".local", "share", "kiro-cli" | "amazon-q"] | ["library", "application support", "kiro-cli" | "amazon-q"] => Some(KIRO_LOGIN),
+        [".cline", "data"] | [".cline", "data", "settings" | "db"] => Some(CLINE_LOGIN),
+        [".openclaw", "state"] | [".openclaw", "agents", _, "agent"] | [".openclaw", "credentials" | "openclaw-id" | "node-openclaw-id", ..] => {
+            Some(OPENCLAW_LOGIN)
+        }
         [folder] if platform == Platform::MacOs && parts[0] == "users" && broker_hand_back_folder(folder) => Some(BROKER_HAND_BACK),
         [".kube"] | [".minikube"] | [".minikube", "profiles", _] => Some(KUBE),
         [".docker"] | [".docker", "machine", "certs"] => Some(DOCKER),
@@ -1888,6 +1942,7 @@ pub fn holds_protected_on(platform: Platform, path: &str) -> Option<Protected> {
         [] => Some(FOLDER),
         // Enpass keeps its vaults in it (R-019).
         ["documents"] => Some(FOLDER),
+        [".aws", "amazonq", ..] => Some(KIRO_LOGIN),
         [".aws", ..] => Some(AWS),
         [".ssh"] => Some(SSH),
         [".ssh", "agent", ..] => Some(AGENT_SOCKET),
@@ -1895,6 +1950,7 @@ pub fn holds_protected_on(platform: Platform, path: &str) -> Option<Protected> {
         [".ssh", ..] => Some(SSH),
         [".config"] => Some(FOLDER),
         [".config", "gh", ..] => Some(GH_HOSTS),
+        [".config", "git"] => Some(GIT_CREDENTIALS),
         // Only the folders themselves: each agent rewrites files inside its
         // own all the time.
         [".codex"] => Some(CODEX_LOGIN),
@@ -1903,6 +1959,13 @@ pub fn holds_protected_on(platform: Platform, path: &str) -> Option<Protected> {
         [".config", "github-copilot"] => Some(COPILOT_LOGIN),
         [".copilot"] => Some(COPILOT_CLI_LOGIN),
         [".aider"] => Some(AIDER_LOGIN),
+        [".kiro"] | [".local", "share", "kiro-cli" | "amazon-q"] | ["library", "application support", "kiro-cli" | "amazon-q"] => Some(KIRO_LOGIN),
+        [".cline"] | [".cline", "data"] | [".cline", "data", "settings" | "db"] => Some(CLINE_LOGIN),
+        [".openclaw"]
+        | [".openclaw", "state" | "agents"]
+        | [".openclaw", "agents", _]
+        | [".openclaw", "agents", _, "agent"]
+        | [".openclaw", "credentials" | "openclaw-id" | "node-openclaw-id", ..] => Some(OPENCLAW_LOGIN),
         [folder] if platform == Platform::MacOs && parts[0] == "users" && broker_hand_back_folder(folder) => Some(BROKER_HAND_BACK),
         [".local"] | [".local", "share"] => Some(FOLDER),
         [".local", "share", "opencode"] => Some(OPENCODE_LOGIN),
@@ -2936,8 +2999,10 @@ pub fn protected_on(platform: Platform, path: &str) -> Option<Protected> {
         return Some(p);
     }
     match rest {
-        // Everything under ~/.aws: credentials, config, and the SSO and CLI
-        // token caches, which hold credentials too.
+        // Amazon Q's settings, which name its tool servers and their keys.
+        [".aws", "amazonq", _, ..] => Some(KIRO_LOGIN),
+        // Everything else under ~/.aws: credentials, config, and the SSO and
+        // CLI token caches, which hold credentials too.
         [".aws", _, ..] => Some(AWS),
         [".ssh", inner @ ..] if !inner.is_empty() => {
             let name = inner[inner.len() - 1];
@@ -2951,7 +3016,8 @@ pub fn protected_on(platform: Platform, path: &str) -> Option<Protected> {
         }
         [".npmrc"] => Some(NPMRC),
         [".config", "gh", "hosts.yml"] => Some(GH_HOSTS),
-        [".git-credentials"] => Some(GIT_CREDENTIALS),
+        // Both of git-credential-store's files.
+        [".git-credentials"] | [".config", "git", "credentials"] => Some(GIT_CREDENTIALS),
         [".netrc"] => Some(NETRC),
         [".cargo", "credentials.toml"] | [".cargo", "credentials"] | [".pypirc"] | [".gem", "credentials"] => Some(REGISTRY),
         [".codex", "auth.json"] => Some(CODEX_LOGIN),
@@ -2966,6 +3032,17 @@ pub fn protected_on(platform: Platform, path: &str) -> Option<Protected> {
         [".copilot", "mcp-oauth-config" | "mcp-secrets", _, ..] => Some(COPILOT_CLI_LOGIN),
         [".local", "share", "opencode", "auth.json" | "mcp-auth.json"] => Some(OPENCODE_LOGIN),
         [".aider", "oauth-keys.env"] => Some(AIDER_LOGIN),
+        [".local", "share", "kiro-cli" | "amazon-q", name] | ["library", "application support", "kiro-cli" | "amazon-q", name]
+            if KIRO_FILES.contains(name) =>
+        {
+            Some(KIRO_LOGIN)
+        }
+        [".kiro", "secrets.json"] => Some(KIRO_LOGIN),
+        [".cline", "data", "secrets.json"] | [".cline", "data", "settings", "providers.json" | "cline_mcp_settings.json"] => Some(CLINE_LOGIN),
+        [".cline", "data", "db", name] if CLINE_FILES.contains(name) => Some(CLINE_LOGIN),
+        [".openclaw", "secrets.json" | ".env"] | [".openclaw", "credentials" | "openclaw-id" | "node-openclaw-id", _, ..] => Some(OPENCLAW_LOGIN),
+        [".openclaw", "state", name] if OPENCLAW_FILES.contains(name) => Some(OPENCLAW_LOGIN),
+        [".openclaw", "agents", _, "agent", name] if OPENCLAW_AGENT_FILES.contains(name) => Some(OPENCLAW_LOGIN),
         [folder, _] if platform == Platform::MacOs && all[0] == "users" && broker_hand_back_folder(folder) => Some(BROKER_HAND_BACK),
         // Every name directly in ~/.kube, as kubeconfigs go by many names, but
         // kubectl's two cache folders and a lock file such as `config.lock`,
@@ -3402,6 +3479,9 @@ mod tests {
             (Credential::CopilotCliLogin, "copilot_cli_login"),
             (Credential::OpenCodeLogin, "opencode_login"),
             (Credential::AiderLogin, "aider_login"),
+            (Credential::KiroLogin, "kiro_login"),
+            (Credential::ClineLogin, "cline_login"),
+            (Credential::OpenClawLogin, "openclaw_login"),
             (Credential::KubeConfig, "kube_config"),
             (Credential::DockerConfig, "docker_config"),
             (Credential::TerraformToken, "terraform_token"),
@@ -4621,6 +4701,22 @@ mod tests {
             ("/Users/e2/.local/share/opencode/auth.json", OPENCODE_LOGIN),
             ("/Users/e2/.local/share/opencode/mcp-auth.json", OPENCODE_LOGIN),
             ("/Users/e2/.aider/oauth-keys.env", AIDER_LOGIN),
+            ("/Users/e2/Library/Application Support/kiro-cli/data.sqlite3", KIRO_LOGIN),
+            ("/Users/e2/Library/Application Support/kiro-cli/data.sqlite3-wal", KIRO_LOGIN),
+            ("/Users/e2/Library/Application Support/amazon-q/data.sqlite3", KIRO_LOGIN),
+            ("/Users/e2/.kiro/secrets.json", KIRO_LOGIN),
+            ("/Users/e2/.aws/amazonq/mcp.json", KIRO_LOGIN),
+            ("/Users/e2/.cline/data/secrets.json", CLINE_LOGIN),
+            ("/Users/e2/.cline/data/settings/providers.json", CLINE_LOGIN),
+            ("/Users/e2/.cline/data/settings/cline_mcp_settings.json", CLINE_LOGIN),
+            ("/Users/e2/.cline/data/db/connectors.db", CLINE_LOGIN),
+            ("/Users/e2/.openclaw/state/openclaw.sqlite", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/state/openclaw.sqlite-wal", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/agents/main/agent/openclaw-agent.sqlite", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/agents/main/agent/auth-profiles.json", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/credentials/whatsapp/default/creds.json", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/openclaw-id/gateway-v2.key", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/secrets.json", OPENCLAW_LOGIN),
             ("/Users/e2/.CODEX/Auth.json", CODEX_LOGIN),
         ] {
             assert_eq!(protected(path), Some(want), "{path}");
@@ -4645,6 +4741,19 @@ mod tests {
             "/Users/e2/work/.aider/oauth-keys.env",
             "/Users/e2/.aider.conf.yml",
             "/Users/e2/work/.env",
+            // What each new agent keeps beside its login, and a project's own.
+            "/Users/e2/.kiro/settings/mcp.json",
+            "/Users/e2/.kiro/steering/product.md",
+            "/Users/e2/Library/Application Support/kiro-cli/history",
+            "/Users/e2/work/.kiro/secrets.json",
+            "/Users/e2/work/.amazonq/mcp.json",
+            "/Users/e2/.cline/data/tasks/1/ui_messages.json",
+            "/Users/e2/.cline/data/settings/global-settings.json",
+            "/Users/e2/work/.cline/data/secrets.json",
+            "/Users/e2/.openclaw/openclaw.json",
+            "/Users/e2/.openclaw/workspace/AGENTS.md",
+            "/Users/e2/.openclaw/agents/main/sessions/sessions.json",
+            "/Users/e2/work/openclaw/state/openclaw.sqlite",
         ] {
             assert_eq!(protected(path), None, "{path}");
         }
@@ -4699,6 +4808,14 @@ mod tests {
             ("/Users/e2/.local/share", FOLDER),
             ("/Users/e2/.local", FOLDER),
             ("/Users/e2/.aider", AIDER_LOGIN),
+            ("/Users/e2/.kiro", KIRO_LOGIN),
+            ("/Users/e2/.aws/amazonq", KIRO_LOGIN),
+            ("/Users/e2/Library/Application Support/kiro-cli", KIRO_LOGIN),
+            ("/Users/e2/.cline", CLINE_LOGIN),
+            ("/Users/e2/.cline/data/settings", CLINE_LOGIN),
+            ("/Users/e2/.openclaw", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/agents/main/agent", OPENCLAW_LOGIN),
+            ("/Users/e2/.openclaw/credentials/whatsapp", OPENCLAW_LOGIN),
         ] {
             assert_eq!(holds_protected(dir), Some(want), "{dir}");
         }
@@ -4711,8 +4828,16 @@ mod tests {
         "/Users/e2/.gemini/a2a-oauth-tokens.json",
     ];
     const AIDER_FILE: &str = "/Users/e2/.aider/oauth-keys.env";
+    const UNSIGNED: [(&str, AgentKind); 6] = [
+        ("/Users/e2/Library/Application Support/kiro-cli/data.sqlite3", AgentKind::KiroCli),
+        ("/Users/e2/Library/Application Support/amazon-q/data.sqlite3", AgentKind::KiroCli),
+        ("/Users/e2/.aws/amazonq/mcp.json", AgentKind::KiroCli),
+        ("/Users/e2/.cline/data/settings/providers.json", AgentKind::Cline),
+        ("/Users/e2/.openclaw/state/openclaw.sqlite", AgentKind::OpenClaw),
+        ("/Users/e2/.openclaw/agents/main/agent/openclaw-agent.sqlite", AgentKind::OpenClaw),
+    ];
 
-    /// Gemini CLI's and Aider's logins are read from a session only by the
+    /// The logins of the agents known by no signature are read from a session only by the
     /// agent's own process, in a session of its own: not by any other
     /// process there, whatever its signature, not by the agent's own
     /// process of another kind or in another agent's session, and not by
@@ -4735,6 +4860,7 @@ mod tests {
             .iter()
             .map(|p| (*p, AgentKind::GeminiCli, Code { agent_own: true, ..node }))
             .chain([(AIDER_FILE, AgentKind::Aider, Code { agent_own: true, ..python })])
+            .chain(UNSIGNED.map(|(p, kind)| (p, kind, Code { agent_own: true, ..node })))
         {
             let d = open(path, owner, &own);
             assert_eq!((d.would, d.rule), (Verdict::Allow, None), "{path}: the agent's own process");
@@ -4818,6 +4944,9 @@ mod tests {
             (GEMINI_FILES[0], AgentKind::GeminiCli, gemini),
             (GEMINI_FILES[3], AgentKind::GeminiCli, gemini),
             (AIDER_FILE, AgentKind::Aider, aider),
+            (UNSIGNED[0].0, AgentKind::KiroCli, gemini),
+            (UNSIGNED[3].0, AgentKind::Cline, gemini),
+            (UNSIGNED[4].0, AgentKind::OpenClaw, gemini),
             ("/Users/e2/.local/share/opencode/auth.json", AgentKind::OpenCode, opencode),
             ("/Users/e2/.copilot/config.json", AgentKind::CopilotCli, copilot),
             ("/Users/e2/.copilot/mcp-secrets/server/token", AgentKind::CopilotCli, copilot),
@@ -4880,6 +5009,7 @@ mod tests {
             ("/Users/e2/.npmrc", NPMRC),
             ("/Users/e2/.config/gh/hosts.yml", GH_HOSTS),
             ("/Users/e2/.git-credentials", GIT_CREDENTIALS),
+            ("/Users/e2/.config/git/credentials", GIT_CREDENTIALS),
             ("/Users/e2/Library/Application Support/Google/Chrome/Default/Cookies", BROWSER),
             ("/Users/e2/Library/Application Support/Google/Chrome/Profile 1/Network/Cookies", BROWSER),
             ("/Users/e2/Library/Application Support/Google/Chrome/Default/Login Data", BROWSER),
@@ -4908,6 +5038,8 @@ mod tests {
             "/Users/e2/.npmrc.example",
             "/Users/e2/project/.npmrc",
             "/Users/e2/.config/gh/config.yml",
+            "/Users/e2/.config/git/config",
+            "/Users/e2/.config/git/ignore",
             "/Users/e2/Library/Application Support/Google/Chrome/Default/Preferences",
             "/Users/e2/Library/Application Support/Google/Chrome/Default/Bookmarks",
             "/Users/e2/Library/Application Support/Firefox/Profiles/x.default/prefs.js",
@@ -5080,6 +5212,12 @@ mod tests {
         let git = code("com.apple.git", None, true, GIT_CDHASH);
         let d = decide_open("/Users/e2/.git-credentials", Some(&t), &git, &cs);
         assert_eq!((d.would, d.rule), (Verdict::Allow, Some("R-004")));
+        // Its other store too, which it replaces by a lock file's rename.
+        let other = "/Users/e2/.config/git/credentials";
+        assert_eq!(decide_open(other, Some(&t), &git, &cs).would, Verdict::Allow);
+        assert_eq!(decide_move(&format!("{other}.lock"), other, false, Some(&t), &git, &cs).would, Verdict::Allow);
+        assert_eq!(decide_move("/Users/e2/.config/git/config.lock", "/Users/e2/.config/git/config", false, Some(&t), &git, &cs).rule, None);
+        assert_eq!(decide_open(other, Some(&t), &code("com.apple.cat", None, true, SSH_CDHASH), &cs).would, Verdict::Deny);
         // But for ssh, which uses the agent instead of the keys
         // (`no_program_opens_an_ssh_key_from_a_session_and_ssh_uses_the_agent`).
         let ssh = code("com.apple.ssh", None, true, SSH_CDHASH);
@@ -6212,6 +6350,7 @@ mod tests {
             ("/home/dev/.npmrc", NPMRC),
             ("/home/dev/.config/gh/hosts.yml", GH_HOSTS),
             ("/home/dev/.git-credentials", GIT_CREDENTIALS),
+            ("/home/dev/.config/git/credentials", GIT_CREDENTIALS),
             ("/home/dev/.netrc", NETRC),
             ("/home/dev/.cargo/credentials.toml", REGISTRY),
             ("/home/dev/.pypirc", REGISTRY),

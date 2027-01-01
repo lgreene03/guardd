@@ -182,6 +182,9 @@ mod tests {
             AgentKind::OpenCode,
             AgentKind::CursorAgent,
             AgentKind::Aider,
+            AgentKind::KiroCli,
+            AgentKind::Cline,
+            AgentKind::OpenClaw,
             AgentKind::CiStep,
             AgentKind::Remote,
             AgentKind::Content,
@@ -199,6 +202,9 @@ mod tests {
                 | AgentKind::OpenCode
                 | AgentKind::CursorAgent
                 | AgentKind::Aider
+                | AgentKind::KiroCli
+                | AgentKind::Cline
+                | AgentKind::OpenClaw
                 | AgentKind::CiStep
                 | AgentKind::Remote
                 | AgentKind::Content
@@ -294,7 +300,8 @@ mod tests {
         assert!(refused(Platform::MacOs, "/opt/homebrew/bin/guard", false, kind));
         assert!(!refused(Platform::Linux, "/opt/homebrew/bin/guard", false, kind));
         assert!(refused(Platform::Linux, "/home/dev/.nvm/versions/node/v22.11.0/bin/guard", false, kind));
-        assert!(!refused(Platform::MacOs, "/Users/e2/.nvm/versions/node/v22.11.0/bin/guard", false, kind));
+        assert!(!refused(Platform::MacOs, "/home/dev/.nvm/versions/node/v22.11.0/bin/guard", false, kind));
+        assert!(refused(Platform::MacOs, "/Users/e2/.nvm/versions/node/v22.11.0/bin/guard", false, kind), "nvm's is on both");
     }
 
     /// The Mac's own links are R-008's: this rule leaves them to it, and on

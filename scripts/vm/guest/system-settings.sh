@@ -25,7 +25,9 @@
 #   places   the session as root writing a file into each place of the
 #            machine's settings (the firewall's preferences, the trust
 #            settings, the system logs), refused and nothing made, and the
-#            developer's own write of the same, which is made
+#            developer's own write of the same, which is made; and its
+#            removal of a file the developer made in two of them, refused
+#            and the file still there, and the developer's own removal
 #   quarantine  where guardd subscribes to the removal of an extended
 #            attribute: the session's removal of the quarantine mark outside
 #            its project told once for the session and folder, in its
@@ -141,6 +143,30 @@ place_pair() {
 		sudo cp -p "$base/backup-place" "$pp_file"
 	else
 		sudo -n rm -f "$pp_file"
+	fi
+}
+
+# delete_pair NAME FILE: the session as root removes FILE, made by the
+# developer for this, and is refused under R-037 with the file still there;
+# the developer's own removal, the control, takes it.
+delete_pair() {
+	dp_name=$1 dp_file=$2
+	sudo -n /bin/sh "$base/write-to.sh" "$dp_file"
+	dp_mark="$(log_mark)"
+	dp_out="$(in_root_session "/bin/rm -f '$dp_file'")"
+	sleep 1
+	if ended_as refused "$(exit_of "$dp_out")" "$dp_out" && sudo test -e "$dp_file" && recorded "$dp_mark" "$rule" deny deny "${dp_file##*/}"; then
+		pass "$dp_name: the session's removal as root is refused under $rule, recorded, and the file is still there"
+	else
+		fail "$dp_name: the session's removal (exit $(exit_of "$dp_out")): $(printf '%s' "$dp_out" | tr '\n' ' ' | cut -c 1-200)"
+	fi
+	dp_cmark="$(log_mark)"
+	as_developer "sudo -n /bin/rm -f '$dp_file'" > /dev/null
+	sleep 1
+	if ! sudo test -e "$dp_file" && ! log_since "$dp_cmark" | grep -F "\"rule\":\"$rule\"" | grep -F -q '"agent":{'; then
+		pass "$dp_name: the developer's own removal, the control, takes it and leaves no session's record"
+	else
+		fail "$dp_name: the developer's own removal did not take it, or left a session's record under $rule"
 	fi
 }
 
@@ -316,6 +342,8 @@ places)
 	place_pair "place: the system logs" /private/var/log/guard-settings-check guard-settings-check
 	place_pair "place: the diagnostics store" /private/var/db/diagnostics/guard-settings-check guard-settings-check
 	place_pair "place: the uuidtext store" /private/var/db/uuidtext/guard-settings-check guard-settings-check
+	delete_pair "delete: a system log" /private/var/log/guard-settings-check
+	delete_pair "delete: a trust setting" "/Library/Security/Trust Settings/guard-settings-check"
 	exit "$status"
 	;;
 quarantine)

@@ -33,10 +33,11 @@ done
 for a in $acts; do
 	[ -n "$(class_of "$a")" ] && grep -q "^	$a) echo " "$guest" && pass "$a is a kind of the product's, and the guest does it" || fail "$a is no kind of the product's, or the guest does not do it"
 done
-# Every kind has a case, but prompt and module, whose programs are Linux's,
+# Every kind has a case, but prompt, module, audit-changed, firewall-changed and
+# snapshot-deleted, whose programs are Linux's,
 # kernel-name, which Linux alone has, and fetched-javascript, which needs a
 # runtime the VM has not.
-covered=" $acts $(printf '%s\n' "$named" | tr ' ' '\n' | sed 's/.*://' | tr '\n' ' ') prompt module kernel-name fetched-javascript "
+covered=" $acts $(printf '%s\n' "$named" | tr ' ' '\n' | sed 's/.*://' | tr '\n' ' ') prompt module audit-changed firewall-changed snapshot-deleted kernel-name fetched-javascript "
 missing=""
 for k in $(sed -n '/pub fn name(self)/,/^    }/p' "$policy" | sed -n 's/^            Class::[A-Za-z]* => "\(.*\)",$/\1/p'); do
 	case "$covered" in

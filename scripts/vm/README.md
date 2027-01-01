@@ -53,7 +53,7 @@ For a long run, start the scripts from a copy of the repository, so that an edit
 | `boundary` | Agents’ logins, startup places, git hooks, bulk changes and exceptions |
 | `pm` | Install scripts under pnpm, Yarn and Bun |
 | `terminal` | Other processes’ terminals, tmux and editors, and slow decisions |
-| `sshagent`, `signin` | Signing in through the SSH agent, and first sign-ins to a new host |
+| `sshagent`, `signin` | Signing in through the SSH agent, and a session’s first sign-in to each host |
 | `breadth` | The other agents, and cloud and container credentials |
 | `privacy`, `diagnose` | What another account sees, and what a bug report holds |
 | `canary`, `tripwire` | Decoy credentials, and a session that probes |

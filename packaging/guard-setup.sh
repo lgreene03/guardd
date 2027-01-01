@@ -4435,8 +4435,13 @@ EOF
 	echo "2. The configuration"
 	# OpenCode, and the native binary Copilot CLI's npm loader starts, are
 	# signed by their teams. Gemini CLI, Copilot CLI's loader, Cursor's
-	# agent and Aider are scripts, named by the end of their script's path
-	# whatever the folder npm or Homebrew put them in and their version.
+	# agent, Aider, Cline's launcher and OpenClaw are scripts, named by the
+	# end of their script's path whatever the folder npm, Homebrew, uv or
+	# pipx put them in and their version. No team is published for Kiro CLI,
+	# Amazon Q before it or Cline's native program, so the first two go by
+	# their programs' names and the last by its npm package. Neither `q` nor
+	# `cline` alone is an agent, nor `kiro`, the editor, nor `kiro-cli-term`
+	# and `qterm`, which the developer's own shell runs in.
 	roots="$(printf '%s\n' \
 		claude_code:team:Q6L2SF6YDW:com.anthropic.claude-code codex:team:2DC432GLL2:codex \
 		opencode:team:5NZ4Q7NXJ4:opencode \
@@ -4445,7 +4450,16 @@ EOF
 		"copilot_cli:script:/node_modules/@github/copilot/npm-loader.js" \
 		"cursor_agent:script:/.local/share/cursor-agent/versions/*/cursor-agent" \
 		"cursor_agent:script:/.local/share/cursor-agent/versions/*/index.js" \
-		"aider:script:/Cellar/aider/*/libexec/bin/aider" \
+		"cursor_agent:script:/Caskroom/cursor-cli/*/dist-package/cursor-agent" \
+		"cursor_agent:script:/Caskroom/cursor-cli/*/dist-package/index.js" \
+		"aider:script:/bin/aider" \
+		kiro_cli:file:kiro-cli kiro_cli:file:kiro-cli-chat kiro_cli:file:qchat \
+		"cline:script:/node_modules/cline/bin/cline" \
+		"cline:script:/node_modules/cline/dist/cli.mjs" \
+		"cline:path:/**/node_modules/cline/bin/*" "cline:path:/**/node_modules/@cline/*/bin/cline" \
+		"openclaw:script:/node_modules/openclaw/openclaw.mjs" \
+		"openclaw:script:/node_modules/openclaw/dist/index.js" \
+		"openclaw:script:/node_modules/openclaw/dist/entry.js" \
 		install_script:npm build_script:cargo build_script:python build_script:ruby "self_test:path:$bin/guard-probe" "$extra_roots" | json_lines)"
 	# kubectl, the Docker CLI and, where asked, gh, bound only from where
 	# find_consumers says.

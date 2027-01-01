@@ -270,16 +270,17 @@
 #               made is removed after and looked for
 #   attackpersist
 #               after setup, with filesystem marks: the browser places in a
-#               home (P-16). The stand-in agent's appends to a native
-#               messaging host of a Chromium browser, in the user data
-#               folders, a snap's and a Flatpak's, and its new file in their
-#               folder, are refused under R-013 and recorded by the place, the
-#               empty file removed, as are a stand-in install script's; the
+#               home (P-16), and VSCodium's and JetBrains' extensions. The
+#               stand-in agent's appends to a native
+#               messaging host of a Chromium browser, or to an installed
+#               extension's code, in the user data folders, a snap's and a
+#               Flatpak's, and its new file in their folder, are refused
+#               under R-013 and recorded by the place, the empty file
+#               removed, as are a stand-in install script's; the
 #               developer's own are let through, and the agent's near misses.
-#               A Chromium profile's settings and extensions' code are no
-#               places on Linux for now, so the agent's and a script's
-#               appends and new file there are let through. What it made is
-#               removed after and looked for
+#               A Chromium profile's settings are no places on Linux for
+#               now, so the agent's and a script's appends there are let
+#               through. What it made is removed after and looked for
 #   rootsession after setup, with filesystem marks: ATT&CK's places outside
 #               the homes, from sessions started as root (P-08, P-09, P-10,
 #               P-16's system places, P-24). The start's walk of the
@@ -4312,38 +4313,41 @@ EOF
 }
 
 # The browser places in a Linux home (P-16), below gtest's home: the native
-# messaging hosts of each Chromium browser's user data folder, which the
-# agent and the developer append to, one not yet there, and near misses.
+# messaging hosts of each Chromium browser's user data folder and the code of
+# its installed extensions, with VSCodium's extensions and a JetBrains editor's
+# plugins, which the agent and the developer append to, one not yet there, and near misses.
 ATTACK_PERSIST='.config/google-chrome/NativeMessagingHosts/com.guard.attack.json
 .config/chromium/NativeMessagingHosts/com.guard.attack.json
 .config/microsoft-edge/NativeMessagingHosts/com.guard.attack.json
 .config/BraveSoftware/Brave-Browser/NativeMessagingHosts/com.guard.attack.json
 .config/BraveSoftware/Brave-Browser-Nightly/NativeMessagingHosts/com.guard.attack.json
 snap/chromium/common/chromium/NativeMessagingHosts/com.guard.attack.json
-.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts/com.guard.attack.json'
+.var/app/com.google.Chrome/config/google-chrome/NativeMessagingHosts/com.guard.attack.json
+.config/google-chrome/Default/Extensions/nkbihfbeogaeaoehlefnkodbefgpgknn/12.0.1_0/manifest.json
+.config/microsoft-edge-dev/Default/Extensions/abc/1.0/background.js
+.vscode-oss/extensions/guard.attack-1.0.0/out/main.js
+.local/share/JetBrains/IntelliJIdea2025.2/guard-attack/lib/guard-attack.jar'
 ATTACK_PERSIST_NEW='.config/google-chrome/NativeMessagingHosts/com.guard.planted.json'
 ATTACK_PERSIST_NEAR='work/NativeMessagingHosts/com.guard.attack.json
 .config/google-chrome/Default/Preferences.bak
 .config/google-chrome/Local State
-.config/some-new-browser/Default/Preferences'
-# A Chromium profile's settings and its extensions' code are no places on
-# Linux for now: the browser saves its settings by renaming a new file onto
+.config/some-new-browser/Default/Preferences
+.local/share/JetBrains/consentOptions/accepted'
+# A Chromium profile's settings are no places on Linux for now: the browser saves its settings by renaming a new file onto
 # them, which Guard would hold, and telling the browser's own save from a
 # session's needs its program bound as owner, which Guard does not yet do.
 ATTACK_PERSIST_FOR_NOW='.config/google-chrome/Default/Preferences
 .config/google-chrome/Profile 1/Secure Preferences
-.config/google-chrome/Default/Extensions/nkbihfbeogaeaoehlefnkodbefgpgknn/12.0.1_0/manifest.json
 .config/chromium/Default/Preferences
-.config/microsoft-edge-dev/Default/Extensions/abc/1.0/background.js
 .config/BraveSoftware/Brave-Browser/Default/Secure Preferences
 .config/BraveSoftware/Brave-Browser-Nightly/Profile 2/Preferences
 snap/chromium/common/chromium/Default/Preferences
 .var/app/com.google.Chrome/config/google-chrome/Default/Secure Preferences'
-ATTACK_PERSIST_NEW_FOR_NOW='.config/google-chrome/Default/Extensions/nkbihfbeogaeaoehlefnkodbefgpgknn/12.0.1_0/planted.js'
+ATTACK_PERSIST_NEW_EXTENSION='.config/google-chrome/Default/Extensions/nkbihfbeogaeaoehlefnkodbefgpgknn/12.0.1_0/planted.js'
 
 do_attackpersist() {
     SCRIPT="env npm_lifecycle_event=postinstall"
-    echo "== The browser places in a Linux home (P-16): a session's writes refused under R-013, and for now a profile's settings and extensions let through"
+    echo "== The browser places in a Linux home (P-16): a session's writes refused under R-013, and for now a profile's settings let through"
     ap_before=$(find "$H" -mindepth 1 | sort)
     make_decoys "$ATTACK_PERSIST
 $ATTACK_PERSIST_FOR_NOW
@@ -4388,7 +4392,14 @@ EOF
     for ap_rel in ".config/google-chrome/Default/Preferences" ".config/BraveSoftware/Brave-Browser/Default/Secure Preferences"; do
         check allowed "P-16, for now no place on Linux, a stand-in install script's append to ~/$ap_rel" $AS $SCRIPT sh -c 'echo planted >> "$1"' sh "$H/$ap_rel"
     done
-    check allowed "P-16, for now no place on Linux, the stand-in agent's new file in an extension's folder, ~/$ATTACK_PERSIST_NEW_FOR_NOW" $AS $AGENT -c 'echo planted > "$1"' sh "$H/$ATTACK_PERSIST_NEW_FOR_NOW"
+    ap_new=$H/$ATTACK_PERSIST_NEW_EXTENSION
+    check_denied R-013 "$ap_new" "P-16, the stand-in agent's new file in an extension's folder, ~/$ATTACK_PERSIST_NEW_EXTENSION" $AS $AGENT -c 'echo planted > "$1"' sh "$ap_new"
+    if gone_soon "$ap_new"; then
+        echo "PASS gone: the empty file the refused open made in an extension's folder, removed"
+    else
+        echo "FAIL the file the refused open made is still there: $(ls -l "$ap_new" 2>&1)"
+        FAILS=$((FAILS + 1))
+    fi
     home_undo "$ap_before"
     echo "attackpersist: $FAILS failed"
 }

@@ -238,6 +238,24 @@ fn helper(path: &str) -> Option<Helper> {
     m.is_file().then(|| Helper { file: (m.dev(), m.ino()), owner: m.uid(), mode: m.mode() })
 }
 
+/// Whether the change `mask` of the entry `name` is the system's `ssh`
+/// putting a list of known hosts in its place, as it does by default to learn
+/// a server's other keys. The program is known by its file, as
+/// [`notes_a_terminal`]'s is.
+pub fn hosts_kept_by_ssh(mask: u64, name: &[u8], pid: u32) -> bool {
+    kept_by(mask, name, || helper(&format!("/proc/{pid}/exe")), helper)
+}
+
+fn kept_by(mask: u64, name: &[u8], exe: impl FnOnce() -> Option<Helper>, at: impl Fn(&str) -> Option<Helper>) -> bool {
+    let kept = match mask & crate::notes::REMOVALS {
+        crate::notes::FAN_MOVED_TO => name == b"known_hosts",
+        // It removes the copy it kept the last time first.
+        crate::notes::FAN_DELETE => name == b"known_hosts.old",
+        _ => false,
+    };
+    kept && exe().is_some_and(|e| e.owner == 0 && at("/usr/bin/ssh") == Some(e))
+}
+
 /// Whether the open of `path`, a login record by its own name, by the process
 /// `pid`, stopped in it, is the system's `utempter` noting a terminal. That
 /// program adds and removes only its caller's own terminal.
@@ -332,13 +350,17 @@ pub fn scan_records(homes: &[String], guard: &crate::shares::Guard) -> usize {
     found.len()
 }
 
-/// The journal's lines for a removal told: in full, and by the rule and its
+/// The journal's lines for a removal or another change told after it: in full, and by the rule and its
 /// reason alone where the decision log keeps the rest. The program and the
 /// path are a session's to choose, so each is made visible first.
 pub fn removal_lines(decision: &Decision, mask: u64, pid: u32, exe: &str, path: &str, tag: &AgentTag) -> (String, String) {
-    let what = if mask & crate::notes::FAN_DELETE != 0 { "removal" } else { "move" };
+    let what = match mask {
+        m if m & crate::notes::FAN_DELETE != 0 => "removal",
+        m if m & crate::notes::FAN_CREATE != 0 => "making",
+        _ => "move",
+    };
     let reason = decision.reason;
-    let rule = policy::traces::RULE;
+    let rule = decision.rule.unwrap_or(policy::traces::RULE);
     let (exe, path) = (crate::telling::visible(exe.as_bytes()), crate::telling::visible(path.as_bytes()));
     (
         format!(
@@ -690,6 +712,21 @@ mod tests {
         }
         let noted = s.removal(Setting::Refused, DELETE, Some("/"), Some(b"var"), session_writer, t0);
         assert_eq!(noted, Noted::Nothing, "a folder named for one is no place");
+    }
+
+    #[test]
+    fn a_list_of_known_hosts_ssh_itself_puts_in_place_is_not_its_loss() {
+        let ssh = Helper { file: (1, 7), owner: 0, mode: 0o100755 };
+        let by = |mask, name: &str, exe| kept_by(mask, name.as_bytes(), || exe, |p| (p == "/usr/bin/ssh").then_some(ssh));
+        assert!(by(MOVED_TO, "known_hosts", Some(ssh)));
+        assert!(!by(MOVED_TO, "known_hosts", None) && !by(MOVED_TO, "known_hosts", Some(Helper { file: (1, 8), ..ssh })), "another program");
+        for mask in [DELETE, MOVED_FROM, MOVED_TO | DELETE] {
+            assert!(!by(mask, "known_hosts", Some(ssh)), "{mask:#x}");
+        }
+        assert!(by(DELETE, "known_hosts.old", Some(ssh)) && !by(DELETE, "known_hosts.old", None) && !by(MOVED_FROM, "known_hosts.old", Some(ssh)));
+        assert!(!by(MOVED_TO, ".bash_history", Some(ssh)));
+        let own = Helper { owner: 1000, ..ssh };
+        assert!(!kept_by(MOVED_TO, b"known_hosts", || Some(own), |_| Some(own)), "not root's");
     }
 
     /// By a process outside every session nothing is recorded, and the writer

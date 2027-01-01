@@ -59,6 +59,9 @@ pub(crate) const CURSOR: &str = "Cursor's agent";
 pub(crate) const GEMINI: &str = "Gemini CLI";
 pub(crate) const COPILOT: &str = "GitHub Copilot CLI";
 pub(crate) const OPENCODE: &str = "OpenCode";
+pub(crate) const KIRO: &str = "Kiro CLI";
+pub(crate) const CLINE: &str = "Cline";
+pub(crate) const OPENCLAW: &str = "OpenClaw";
 
 /// What a place holds, and how much of it is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1406,7 +1409,7 @@ mod tests {
             assert!(policy::guarded(&path).is_none(), "{path}");
             assert!(agents.contains(&p.agent), "{}", p.agent);
         }
-        assert_eq!(agents, ["Claude Code", "Codex CLI", "Cursor's agent", "Gemini CLI", "GitHub Copilot CLI", "OpenCode", "Aider"]);
+        assert_eq!(agents, ["Claude Code", "Codex CLI", "Cursor's agent", "Gemini CLI", "GitHub Copilot CLI", "OpenCode", "Aider", "Kiro CLI", "Cline", "OpenClaw"]);
     }
 
     /// Each recognised agent has a section, in the report's order, saying
@@ -1421,7 +1424,7 @@ mod tests {
         let titles: Vec<&str> = a.sections.iter().map(|x| x.title.as_str()).collect();
         assert_eq!(
             titles,
-            ["Claude Code", "Codex CLI (1 MCP server, 1 file)", "Cursor's agent", "Gemini CLI", "GitHub Copilot CLI", "OpenCode", "Aider"]
+            ["Claude Code", "Codex CLI (1 MCP server, 1 file)", "Cursor's agent", "Gemini CLI", "GitHub Copilot CLI", "OpenCode", "Aider", "Kiro CLI", "Cline", "OpenClaw"]
         );
         assert_eq!(a.sections[0].empty.as_deref(), Some("none of its files that Guard knows of is here"));
         assert_eq!(a.sections[5].empty.as_deref(), Some("none of its files that Guard knows of is here"));

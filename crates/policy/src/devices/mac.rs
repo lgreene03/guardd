@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn an_agents_open_of_a_packet_device_is_told_and_a_scripts_refused() {
-        for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::GeminiCli, AgentKind::CopilotCli, AgentKind::OpenCode, AgentKind::CursorAgent, AgentKind::Aider] {
+        for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::GeminiCli, AgentKind::CopilotCli, AgentKind::OpenCode, AgentKind::CursorAgent, AgentKind::Aider, AgentKind::KiroCli, AgentKind::Cline, AgentKind::OpenClaw] {
             let d = decide(Some(&tag(kind)));
             assert_eq!((d.would, d.rule), (Verdict::Log, Some(RULE)), "{kind:?}");
         }

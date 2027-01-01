@@ -32,7 +32,7 @@ You see each refusal as a notification and in `guard log`, Claude Code and Codex
 | | macOS | Linux |
 |---|---|---|
 | Where it runs | Test machines on macOS 26.6.2 and 27.2, System Integrity Protection off | Ubuntu 24.04 alone, as a preview |
-| Agents held | Claude Code, Codex, Gemini CLI, Cursor’s command-line agent, GitHub Copilot CLI, OpenCode, Aider | Claude Code, Codex, Gemini CLI |
+| Agents held | Claude Code, Codex, Gemini CLI, Cursor’s command-line agent, GitHub Copilot CLI, OpenCode, Aider, Kiro CLI, Cline’s CLI, OpenClaw | The same |
 | Connections | Told. The filter that could refuse them has never been activated | Told; refused only if you set it so |
 | Programs that other machines reach | Told: what a remote login starts, or a program that other machines can connect to | Told for a program that other machines can connect to; a remote login only if you ask |
 
@@ -42,10 +42,10 @@ Measured against the MITRE ATT&CK techniques that apply to each system, **most o
 
 | Techniques | Refused | Told | Partial | Nothing |
 |---|---|---|---|---|
-| macOS, of 357 | 21 | 5 | 274 | 57 |
-| Linux, of 356 | 22 | 3 | 292 | 39 |
+| macOS, of 357 | 34 | 23 | 243 | 57 |
+| Linux, of 356 | 22 | 34 | 261 | 39 |
 
-Partial means that some of the ways to do it are refused or told, not all. The counts take in a technique with anything built against it, however little, and with settings that are off by default. They are not a share of attacks stopped. [Where each system stands](docs/where-each-os-stands.md) says what the counts hold, what is built in each area, and what has run in a virtual machine or on the host alone.
+Refused and told mean that the usual ways to do it are, and each row names what is left. Partial means that only some of them are. The counts take in a technique with anything built against it, however little, and with settings that are off by default. They are not a share of attacks stopped. [Where each system stands](docs/where-each-os-stands.md) says what the counts hold, what is built in each area, and what has run in a virtual machine or on the host alone.
 
 ## What it does not do
 

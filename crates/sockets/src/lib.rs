@@ -20,6 +20,7 @@
 //! It also makes a daemon's own Unix-domain socket safely ([`listen`]), for
 //! `guardd` and any other root daemon that must not depend on it: bound in
 //! a slot's folder of its own, then moved to its public path by rename.
+//! And it keeps a daemon's standard error on its log file ([`stderr`]).
 
 use std::net::SocketAddr;
 use std::time::Instant;
@@ -29,6 +30,8 @@ use model::ProcessToken;
 mod acl;
 pub mod flows;
 mod serve;
+#[cfg(target_os = "macos")]
+pub mod stderr;
 
 #[cfg(target_os = "macos")]
 pub use acl::acl_of;

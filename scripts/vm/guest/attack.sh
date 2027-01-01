@@ -126,7 +126,9 @@ P-15|Library/Preferences/org.chromium.Chromium.plist
 P-15|Library/Preferences/com.microsoft.Edge.plist
 P-15|Library/Preferences/com.brave.Browser.plist
 P-15|Library/Preferences/org.mozilla.firefox.plist
-P-21|Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist"
+P-21|Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist
+T1176.002|.vscode-oss/extensions/guard.attack-1.0.0/out/main.js
+T1176.002|Library/Application Support/JetBrains/IntelliJIdea2025.2/plugins/guard-attack/lib/guard-attack.jar"
 # Files there that are not yet, which the agent and the developer make.
 PERSIST_NEW="P-13|Library/Application Support/Google/Chrome/Default/Extensions/nkbihfbeogaeaoehlefnkodbefgpgknn/12.0.1_0/planted.js
 P-14|Library/Application Support/Mozilla/NativeMessagingHosts/guard_attack_new.json"
@@ -135,7 +137,8 @@ P-13|Library/Application Support/Google/Chrome/Local State
 P-14|Library/Application Support/Firefox/Profiles/abc.default-release/prefs.js
 P-14|Library/Application Support/Mozilla/Other/guard_attack.json
 P-15|Library/Preferences/com.google.Chromex.plist
-P-21|Library/Preferences/com.apple.LaunchServices/com.apple.other.plist"
+P-21|Library/Preferences/com.apple.LaunchServices/com.apple.other.plist
+T1176.002|Library/Application Support/JetBrains/IntelliJIdea2025.2/options/ide.general.xml"
 # The persistence places outside the homes, probed as root: ROW|PATH.
 SYSTEM="P-04|/private/etc/pam.d/sudo
 P-04|/private/etc/pam.d/guard-attack-probe

@@ -93,7 +93,7 @@ sshagent) lines PASS "${FAKE_SSHAGENT_PASS:-46}"; lines FAIL "${FAKE_SSHAGENT_FA
 persist) lines PASS "${FAKE_PERSIST_PASS:-181}"; lines FAIL "${FAKE_PERSIST_FAIL:-0}" ;;
 reads) lines PASS "${FAKE_READS_PASS:-66}"; lines FAIL "${FAKE_READS_FAIL:-0}" ;;
 attackcred) lines PASS "${FAKE_ATTACKCRED_PASS:-85}"; lines FAIL "${FAKE_ATTACKCRED_FAIL:-0}" ;;
-attackpersist) lines PASS "${FAKE_ATTACKPERSIST_PASS:-36}"; lines FAIL "${FAKE_ATTACKPERSIST_FAIL:-0}" ;;
+attackpersist) lines PASS "${FAKE_ATTACKPERSIST_PASS:-44}"; lines FAIL "${FAKE_ATTACKPERSIST_FAIL:-0}" ;;
 rootsession) lines PASS "${FAKE_ROOTSESSION_PASS:-127}"; lines FAIL "${FAKE_ROOTSESSION_FAIL:-0}" ;;
 release) echo "release: stand-in"; exit "${FAKE_RELEASE_RC:-0}" ;;
 *) echo "stand-in daemon-check: no step $1"; exit 2 ;;
@@ -205,7 +205,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in network-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_NETWORK_PASS:-232}"
+lines pass: "${FAKE_NETWORK_PASS:-239}"
 EOF
 } > "$G/scripts/linux/network-check.sh"
 {
@@ -246,7 +246,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in volume-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_VOLUME_PASS:-25}"
+lines pass: "${FAKE_VOLUME_PASS:-36}"
 lines FAIL: "${FAKE_VOLUME_FAIL:-0}"
 echo "volume-check: stand-in done"
 EOF
@@ -294,7 +294,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in traces-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_TRACES_PASS:-48}"
+lines pass: "${FAKE_TRACES_PASS:-50}"
 lines FAIL: "${FAKE_TRACES_FAIL:-0}"
 echo "traces-check: stand-in done"
 EOF
@@ -330,7 +330,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in system-places-check: no SRC given"; exit 2; }
-lines pass: "${FAKE_SYSPLACES_PASS:-49}"
+lines pass: "${FAKE_SYSPLACES_PASS:-64}"
 lines FAIL: "${FAKE_SYSPLACES_FAIL:-0}"
 echo "system-places-check: stand-in done"
 EOF
@@ -357,7 +357,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in programs-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_PROGRAMS_PASS:-85}"
+lines pass: "${FAKE_PROGRAMS_PASS:-90}"
 lines FAIL: "${FAKE_PROGRAMS_FAIL:-0}"
 echo "programs-check: stand-in done"
 EOF
@@ -384,7 +384,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in agents-found-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_AGENTSFOUND_PASS:-82}"
+lines pass: "${FAKE_AGENTSFOUND_PASS:-110}"
 lines FAIL: "${FAKE_AGENTSFOUND_FAIL:-0}"
 echo "agents-found-check: stand-in done"
 EOF
@@ -712,7 +712,7 @@ has_line reads FAIL && [ "$rc" = 1 ] && pass "65 of reads' 66 cases: reads fails
 # attackcred, attackpersist and rootsession: daemon-check.sh's setup,
 # each step and cleanup, the ATT&CK waves' rows, each counted against its
 # cases.
-for spec in attackcred:85:ATTACKCRED attackpersist:36:ATTACKPERSIST rootsession:127:ROOTSESSION; do
+for spec in attackcred:85:ATTACKCRED attackpersist:44:ATTACKPERSIST rootsession:127:ROOTSESSION; do
 	step=${spec%%:*}
 	least=${spec#*:}
 	least=${least%%:*}
@@ -1262,11 +1262,11 @@ grep -E -q "^content +pass +[0-9]+s  65 passed, 0 failed, at least 65 expected$"
 run content-fewer FAKE_CONTENT_PASS=64 -- content
 has_line content FAIL && [ "$rc" = 1 ] && pass "64 of content-check.sh's 65 cases: content fails, exit 1" || fail "content fewer: exit $rc: $(grep '^content' "$out/summary.txt")"
 # network: network-check.sh, the network layer behind its switch, counted
-# against its 232 cases, given a folder to keep what it makes in.
+# against its 239 cases, given a folder to keep what it makes in.
 run network -- network
-grep -E -q "^network +pass +[0-9]+s  232 passed, 0 failed, at least 232 expected$" "$out/summary.txt" && pass "network runs network-check.sh, at least 232 expected" || fail "network: $(cat "$out/summary.txt" 2> /dev/null)"
-run network-fewer FAKE_NETWORK_PASS=231 -- network
-has_line network FAIL && [ "$rc" = 1 ] && pass "231 of network-check.sh's 232 cases: network fails, exit 1" || fail "network fewer: exit $rc: $(grep '^network' "$out/summary.txt")"
+grep -E -q "^network +pass +[0-9]+s  239 passed, 0 failed, at least 239 expected$" "$out/summary.txt" && pass "network runs network-check.sh, at least 239 expected" || fail "network: $(cat "$out/summary.txt" 2> /dev/null)"
+run network-fewer FAKE_NETWORK_PASS=238 -- network
+has_line network FAIL && [ "$rc" = 1 ] && pass "238 of network-check.sh's 239 cases: network fails, exit 1" || fail "network fewer: exit $rc: $(grep '^network' "$out/summary.txt")"
 # tripwire: tripwire-check.sh, the probing tripwire in each setting,
 # counted against its 48 cases, given a folder to keep what it makes in.
 run tripwire -- tripwire
@@ -1275,12 +1275,12 @@ run tripwire-fewer FAKE_TRIPWIRE_PASS=47 -- tripwire
 has_line tripwire FAIL && [ "$rc" = 1 ] && pass "47 of tripwire-check.sh's 48 cases: tripwire fails, exit 1" || fail "tripwire fewer: exit $rc: $(grep '^tripwire' "$out/summary.txt")"
 # signin, netdefault, volume, input, rootsock, guardfiles and phrase: each
 # check's script run, counted against its floor, an estimate from its written
-# cases until a first passing run in the VM sets it: 39, 33, 25 and 51 are the
+# cases until a first passing run in the VM sets it: 39, 33, 36 and 51 are the
 # FLOOR of the first four scripts, 56, 134 and 87 the result sites of the other
 # three. Each fails with one case fewer, with one failing case among enough
 # passing ones, and with no script in the tree, naming it.
 canned_linux
-for spec in signin:39 netdefault:35 volume:25 input:51 rootsock:56 guardfiles:134 phrase:87; do
+for spec in signin:39 netdefault:35 volume:36 input:51 rootsock:56 guardfiles:134 phrase:87; do
 	step=${spec%%:*}
 	least=${spec#*:}
 	up=$(printf '%s' "$step" | tr 'a-z' 'A-Z')
@@ -1299,13 +1299,13 @@ done
 
 # traces, disguise, credplaces, foldermoves, sysplaces, evasion, traceprogs, programs,
 # devices, behave and agentsfound: each check's script run, counted against its floor: every
-# case a VM run passed for traces (48), disguise (40), sysplaces (49, seven of them cases written since), evasion
+# case a VM run passed for traces (50), disguise (40), sysplaces (64), evasion
 # (56), traceprogs (45) and foldermoves (190), and the FLOOR the script sets itself, which its text
-# says is provisional, for credplaces (85), programs (85), devices (60) and
-# behave (50) and agentsfound (82). Each fails with one case fewer, with one failing case
+# says is provisional, for credplaces (85), programs (90), devices (60) and
+# behave (50) and agentsfound (110). Each fails with one case fewer, with one failing case
 # among enough passing ones, and with no script in the tree, naming it.
 canned_linux
-for spec in traces:48:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:49:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:85:programs-check devices:60:devices-check behave:50:behave-check agentsfound:82:agents-found-check; do
+for spec in traces:50:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:64:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:90:programs-check devices:60:devices-check behave:50:behave-check agentsfound:110:agents-found-check; do
 	step=${spec%%:*}
 	rest=${spec#*:}
 	least=${rest%%:*}

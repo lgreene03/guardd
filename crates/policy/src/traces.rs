@@ -13,7 +13,8 @@
 //! scripts read names too ([`crate::reads`]); the system logs, below
 //! `/var/log` and the volatile journal's folder; the login records
 //! (`wtmp`, `btmp`, `lastlog`, `faillog`, `utmp`); the SSH known-hosts files,
-//! which `ssh` appends to in ordinary work, so only a removal of one is told;
+//! which `ssh` appends to in ordinary work, so only a removal of one is told and
+//! an open that empties one ([`decide_emptied_on`]);
 //! the local mail stores; and the files that route or hide mail. A home is
 //! `/home/NAME` or `/root`, as the rule on persistence splits one. A rotated
 //! copy of a log, its name and then `.` or `-` and more, is the same place.
@@ -121,8 +122,7 @@ impl Kind {
 pub struct Place {
     pub kind: Kind,
     /// A session's open of it for writing is refused. Not for the known
-    /// hosts, which `ssh` appends to in ordinary work, and an append cannot
-    /// be told from a truncation by an open.
+    /// hosts, which `ssh` appends to in ordinary work.
     pub writes_refused: bool,
     /// A session's removal of it is told.
     pub removal_told: bool,
@@ -258,6 +258,15 @@ pub fn decide_open_on(platform: Platform, path: &[u8], writes: bool, agent: Opti
     }
 }
 
+/// The decision for an open from the session `agent` names that empties the list
+/// of known hosts at `path`: told, never refused.
+pub fn decide_emptied_on(platform: Platform, path: &[u8], agent: Option<&AgentTag>) -> Decision {
+    match place_on(platform, path) {
+        Some(p) if agent.is_some() && p.kind == Kind::KnownHosts => Decision { would: Verdict::Log, rule: Some(RULE), reason: "the list of known hosts emptied from a session" },
+        _ => NOT_OURS,
+    }
+}
+
 /// The decision for a removal of `path`, a file or a folder removed, or moved
 /// away or over, by the session `agent` names: told, never refused, since it
 /// is known only after it was done and a removed file cannot be given back.
@@ -299,7 +308,7 @@ mod tests {
 
     /// Every kind of session, a match that names each so that a new kind
     /// breaks this build.
-    fn every_kind() -> [AgentKind; 14] {
+    fn every_kind() -> [AgentKind; 17] {
         let all = [
             AgentKind::ClaudeCode,
             AgentKind::Codex,
@@ -311,6 +320,9 @@ mod tests {
             AgentKind::OpenCode,
             AgentKind::CursorAgent,
             AgentKind::Aider,
+            AgentKind::KiroCli,
+            AgentKind::Cline,
+            AgentKind::OpenClaw,
             AgentKind::CiStep,
             AgentKind::Remote,
             AgentKind::Content,
@@ -328,6 +340,9 @@ mod tests {
                 | AgentKind::OpenCode
                 | AgentKind::CursorAgent
                 | AgentKind::Aider
+                | AgentKind::KiroCli
+                | AgentKind::Cline
+                | AgentKind::OpenClaw
                 | AgentKind::CiStep
                 | AgentKind::Remote
                 | AgentKind::Content

@@ -221,7 +221,7 @@ pub fn run(config: &Config) -> i32 {
     let mut buf = vec![0u8; 64 * 1024];
     let mut count = 0u64;
     loop {
-        let events = match group.read(&mut buf) {
+        let events = match group.read(&mut buf, &mut |_| ()) {
             Ok(e) => e,
             Err(e) => {
                 model::stderr_line!("guardd-linux: standing in ended: reading fanotify failed: {e}");

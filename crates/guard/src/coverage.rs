@@ -974,8 +974,8 @@ fn logins_use(i: &Inputs<'_>, st: &Status) -> (State, String) {
     }
     (
         State::None,
-        "Codex, Claude Code, Copilot CLI and OpenCode each read only their own, by signature; Gemini CLI and Aider only \
-         their own, by the agent's own process; the Copilot editor plugins' token is read by none"
+        "Codex, Claude Code, Copilot CLI and OpenCode each read only their own, by signature; Gemini CLI, Aider, Kiro CLI, \
+         Cline and OpenClaw only their own, by the agent's own process; the Copilot editor plugins' token is read by none"
             .to_owned(),
     )
 }
@@ -1507,6 +1507,9 @@ pub(crate) fn describe_root(r: &str) -> String {
         "copilot_cli" => "GitHub Copilot CLI",
         "opencode" => "OpenCode",
         "cursor_agent" => "Cursor's agent",
+        "kiro_cli" => "Kiro CLI",
+        "cline" => "Cline",
+        "openclaw" => "OpenClaw",
         "aider" => "Aider",
         "install_script" => "install scripts",
         "build_script" => "build scripts",
@@ -2260,7 +2263,7 @@ mod tests {
         assert!(keychain.why.as_deref().is_some_and(|w| w.contains("it can run security")), "{keychain:?}");
         let logins = v.rows.iter().find(|r| r.name == "agent logins").unwrap();
         assert!(logins.used.starts_with("Codex, Claude Code, Copilot CLI and OpenCode each read only their own"), "{}", logins.used);
-        assert!(logins.used.contains("Gemini CLI and Aider only their own, by the agent's own process"), "{}", logins.used);
+        assert!(logins.used.contains("Gemini CLI, Aider, Kiro CLI, Cline and OpenClaw only their own, by the agent's own process"), "{}", logins.used);
         assert!(v.health.iter().all(|h| h.ok), "{:?}", v.health);
         assert_eq!(
             v.health.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(),

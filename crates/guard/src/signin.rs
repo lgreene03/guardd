@@ -1,6 +1,6 @@
 //! The words of R-039, the SSH new-host tell: a session signed in over SSH,
-//! through Guard's proxy, to a host key its account had no record of. It is
-//! told alone, and every line says nothing was refused. A block of it names
+//! through Guard's proxy, to a host key its account had no record of, or for the
+//! first time to one it had. It is told alone, and every line says nothing was refused. A block of it names
 //! its host key as its path and says in its detail what it is of: a new
 //! host, a host Guard could not record, or the one line for a flood of new
 //! hosts, then what `ssh` was asked to reach where that is known.
@@ -17,7 +17,7 @@ const HINT_LEN: usize = 64;
 const KEY_LEN: usize = 64;
 
 /// Why the layer is there, for the one place that wants it said.
-pub const WHY: &str = "Guard tells you the first time a session signs in to a host key it has not seen the account sign in to, and refuses nothing";
+pub const WHY: &str = "Guard tells you the first time each session signs in to a host, code forges you already use apart, and refuses nothing";
 
 /// Whether the block is R-039's.
 pub fn is(b: &Block) -> bool {
@@ -27,6 +27,8 @@ pub fn is(b: &Block) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Of {
     New,
+    /// One the account has used, and the session had not.
+    Known,
     Unrecorded,
     /// The host key could not be checked against the record, and why.
     Unchecked(String),
@@ -48,6 +50,8 @@ fn of(b: &Block) -> (Of, Option<String>) {
         Of::AccountSummary
     } else if word == policy::hosts::SUMMARY {
         Of::Summary
+    } else if word == policy::hosts::KNOWN {
+        Of::Known
     } else if word == policy::hosts::UNRECORDED {
         Of::Unrecorded
     } else {
@@ -72,6 +76,7 @@ pub fn tried(b: &Block) -> String {
     let with = key(b).map_or_else(|| "whose host key could not be read".to_owned(), |k| format!("with the host key {k}"));
     match of {
         Of::New => format!("sign in to a host Guard had not seen a session sign in to before, {with}{}", reaching(&hint)),
+        Of::Known => format!("sign in to a host it had not signed in to in this session, {with}{}", reaching(&hint)),
         Of::Unrecorded => format!("sign in to a host Guard could not record, {with}{}", reaching(&hint)),
         Of::Unchecked(why) => format!("sign in to a host whose key Guard could not check against its record ({why}), {with}{}", reaching(&hint)),
         Of::Summary => format!(
@@ -102,6 +107,7 @@ pub fn act(b: &Block, platform: policy::Platform) -> Act {
     let (of, given) = of(b);
     let (doing, did) = match of {
         Of::New => ("signing in to a new host", "signed in to a new host"),
+        Of::Known => ("signing in to another machine", "signed in to another machine"),
         Of::Unrecorded => ("signing in to a host Guard could not record", "signed in to a host Guard could not record"),
         Of::Unchecked(_) => ("signing in to a host Guard could not check", "signed in to a host Guard could not check"),
         Of::Summary | Of::AccountSummary => return Act::new("signing in to many new hosts", "signed in to many new hosts", "It was not signed in.").worry(Worry::Unusual),
@@ -158,6 +164,11 @@ mod tests {
             format!("sign in to a host Guard had not seen a session sign in to before, with the host key {KEY}, ssh was given “git@github.com”")
         );
         assert_eq!(tried(&told("new", KEY)), format!("sign in to a host Guard had not seen a session sign in to before, with the host key {KEY}"));
+        assert_eq!(
+            tried(&told("known deploy@prod.example", KEY)),
+            format!("sign in to a host it had not signed in to in this session, with the host key {KEY}, ssh was given “deploy@prod.example”")
+        );
+        assert_eq!(crate::words::notification(&told("known deploy@prod.example", KEY), None).0, "Claude Code signed in to another machine");
         assert_eq!(tried(&told("unrecorded", KEY)), format!("sign in to a host Guard could not record, with the host key {KEY}"));
         assert_eq!(
             tried(&told("unchecked evicted git@github.com", KEY)),
@@ -174,7 +185,7 @@ mod tests {
         );
         assert!(tried(&told("something else", KEY)).starts_with("sign in to a host Guard had not seen a session sign in to before"), "an unknown detail is a new host, never silence");
         assert!(tried(&Block { detail: None, ..told("new", KEY) }).starts_with("sign in to a host Guard had not seen"), "no detail at all too");
-        for b in [&new, &told("unrecorded", KEY), &told("summary", "x"), &told("unchecked table", KEY), &told("summary account", "x")] {
+        for b in [&new, &told("known", KEY), &told("unrecorded", KEY), &told("summary", "x"), &told("unchecked table", KEY), &told("summary account", "x")] {
             let (title, body) = crate::words::notification(b, None);
             assert!(title.starts_with("Claude Code signed in to "), "{title}");
             assert!(body.starts_with("Guard allowed it. It used ") && body.contains(if b.detail.as_deref().is_some_and(|d| d.starts_with("summary")) { "If you did not ask for this, stop the agent." } else { if of(b).1.is_some() { "If you do not know that host, stop the agent. For its host key, see guard log." } else { "Look up its host key in guard log; if you do not know it, stop the agent." } }), "{body}");

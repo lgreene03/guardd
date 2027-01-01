@@ -45,6 +45,8 @@ pub const AF_NETLINK: i32 = 16;
 pub const AF_ALG: i32 = 38;
 pub const SOCK_DGRAM: i32 = 2;
 pub const SOCK_RAW: i32 = 3;
+/// A packet socket's family.
+pub const AF_PACKET: i32 = 17;
 pub const IPPROTO_TCP: i32 = 6;
 pub const IPPROTO_UDP: i32 = 17;
 /// The echo sockets' protocols, IPv4's and IPv6's.
@@ -1580,8 +1582,13 @@ fn socket_facts(a: &mut Asm, k: &Kernel, n: &NetNums, hook: i32) {
 /// `security_sctp_bind_connect` ([`association`]), since telling here, before
 /// any address is asked for, would carry none. It is judged by the protocol
 /// the made socket holds, since protocol 0 asks for its type's first, SCTP's
-/// for `SOCK_SEQPACKET` once SCTP's module is loaded (`inet_create`). Any
-/// other protocol, and the kernel's own sockets, return at once.
+/// for `SOCK_SEQPACKET` once SCTP's module is loaded (`inet_create`).
+///
+/// A raw IP socket, and a packet socket of either type, is told once for each
+/// session while its profile asks for anything here, and never refused: one
+/// that only receives meets no later hook. ICMP's is not told: `ping` makes a
+/// raw one where the system gives it no datagram one, as Ubuntu does. Any
+/// other socket, and the kernel's own, return at once.
 fn socket_made(a: &mut Asm, k: &Kernel, n: &NetNums, f: &Fds) {
     a.op(mov(R6, R1));
     zero(a);
@@ -1589,22 +1596,55 @@ fn socket_made(a: &mut Asm, k: &Kernel, n: &NetNums, f: &Fds) {
     a.op(load(W, R1, R6, 32)) // the kernel's own
         .jump_imm(Cond::Ne, R1, 0, "allow");
     socket_facts(a, k, n, HOOK_SOCKET);
-    a.op(load(H, R1, R10, name(F_PROTO)))
-        .jump_imm(Cond::Ne, R1, IPPROTO_SCTP, "allow")
-        .op(load(H, R1, R10, name(F_SFAMILY)))
+    a.op(load(H, R1, R10, name(F_SFAMILY)))
+        .jump_imm(Cond::Eq, R1, AF_PACKET, "judged")
         .jump_imm(Cond::Eq, R1, AF_INET, "inet")
         .jump_imm(Cond::Ne, R1, AF_INET6, "allow")
-        .label("inet");
+        .label("inet")
+        .op(load(H, R1, R10, name(F_PROTO)))
+        .jump_imm(Cond::Eq, R1, IPPROTO_SCTP, "judged")
+        .jump_imm(Cond::Eq, R1, IPPROTO_ICMP, "allow")
+        .jump_imm(Cond::Eq, R1, IPPROTO_ICMPV6, "allow")
+        .op(load(H, R1, R10, name(F_TYPE)))
+        .jump_imm(Cond::Ne, R1, SOCK_RAW, "allow")
+        .label("judged");
     who(a, k, f, "allow");
     session_profile(a, k, f);
     a.op(load(W, R1, R10, N_OTHER))
+        .op(load(H, R2, R10, name(F_SFAMILY)))
+        .jump_imm(Cond::Eq, R2, AF_PACKET, "raw")
+        .op(load(H, R2, R10, name(F_TYPE)))
+        .jump_imm(Cond::Eq, R2, SOCK_RAW, "raw")
         .op(mov(R2, R1))
         .op(alu_imm(Alu::And, R2, 0xff))
         .jump_imm(Cond::Ne, R2, Verdict::Refused as i32, "allow");
     class(a, Class::Other);
     a.op(store(W, R10, rec(record::CODE), R1));
     count(a, k, f, "rc");
-    a.goto("tell");
+    a.goto("tell")
+        .label("raw")
+        // The profile's code for another destination, under its rule, told.
+        .jump_imm(Cond::Eq, R1, 0, "allow")
+        .op(alu_imm(Alu::And, R1, !0xff))
+        .op(alu_imm(Alu::Or, R1, Verdict::Told as i32))
+        .op(store(W, R10, rec(record::CODE), R1));
+    class(a, Class::RawSocket);
+    // Its key holds the session and the class alone, so a second of another
+    // family or protocol is no second line.
+    a.op(load(DW, R1, R10, N_SKEY))
+        .op(store(DW, R10, N_TOLD, R1))
+        .op(load(B, R1, R10, name(F_CLASS)))
+        .op(store(B, R10, N_TOLD + 26, R1))
+        .ops(&map(R1, f.nettold));
+    at(a, R2, N_TOLD);
+    a.op(call(k.helper.map_lookup_elem))
+        .jump_imm(Cond::Ne, R0, 0, "allow")
+        .op(call(k.helper.ktime_get_ns))
+        .op(store(DW, R10, VAL, R0))
+        .ops(&map(R1, f.nettold));
+    at(a, R2, N_TOLD);
+    at(a, R3, VAL);
+    a.op(mov_imm(R4, 0)).op(call(k.helper.map_update_elem)).goto("tell");
     tell(a, k, f, Kind::Net);
 }
 
@@ -4741,6 +4781,46 @@ pub mod tests {
         session(&mut a, 0x51, NetKind::ClaudeCode);
         assert_eq!(make(&mut a, AF_INET, 1, 132, 132, 0), 0, "an agent's, let through unrecorded: its associations are judged on their own");
         assert_eq!(net_records(&mut a).len(), 0);
+    }
+
+    /// A raw IP socket and a packet socket, a receive-only one among them, are
+    /// told once for each session at their making and refused to none, a
+    /// script's among them. Everything ordinary work makes is let through
+    /// untold: `ping`'s ICMP sockets, raw ones too, TCP, UDP, and the netlink
+    /// socket `ip` opens, which is raw by type; so is the developer's own.
+    #[test]
+    fn a_raw_or_packet_socket_is_told_once_for_each_session_and_no_other_is() {
+        const DGRAM: u16 = 2;
+        const RAW: u16 = SOCK_RAW as u16;
+        const NETLINK: i32 = 16;
+        let make = |w: &mut World, family: i32, kind: u16, holds: u16| {
+            let s = sock(w, family, kind, holds, DAEMON_NS, 1020);
+            let ctx = w.args(&[s, family as u64, u64::from(kind), u64::from(holds), 0]);
+            w.run(Prog::NetSock, ctx)
+        };
+        for (first, family, kind) in [(NetKind::ClaudeCode, AF_PACKET, RAW), (NetKind::InstallScript, AF_PACKET, DGRAM), (NetKind::ClaudeCode, AF_INET, RAW), (NetKind::InstallScript, AF_INET6, RAW)] {
+            let mut w = World::new();
+            profiles(&mut w, &Switches::default(), FLAG_FORWARDER | FLAG_REWRITE);
+            assert_eq!(make(&mut w, family, kind, 0), 0, "the developer's own");
+            session(&mut w, 0x52, first);
+            for (family, kind, holds) in [(AF_INET, DGRAM, 1), (AF_INET6, DGRAM, 58), (AF_INET, RAW, 1), (AF_INET6, RAW, 58), (AF_INET, 1, 6), (AF_INET, DGRAM, 17), (NETLINK, RAW, 0), (1, 1, 0)] {
+                assert_eq!(make(&mut w, family, kind, holds), 0, "family {family}, type {kind}");
+            }
+            assert_eq!(net_records(&mut w).len(), 0);
+            assert_eq!(make(&mut w, family, kind, 6), 0, "{first:?}: let through");
+            assert_eq!(make(&mut w, family, kind, 17), 0);
+            assert_eq!(make(&mut w, AF_PACKET, RAW, 0), 0);
+            let r = net_records(&mut w);
+            assert_eq!(r.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>(), vec![(Verdict::Told, Class::RawSocket)], "{first:?}: once");
+            session(&mut w, 0x53, first);
+            assert_eq!(make(&mut w, AF_PACKET, RAW, 0), 0);
+            assert_eq!(net_records(&mut w).len(), 1, "another session");
+        }
+        let mut off = World::new();
+        profiles(&mut off, &Switches { network: policy::net::Switch::Off, ..Switches::default() }, 0);
+        session(&mut off, 0x52, NetKind::ClaudeCode);
+        assert_eq!(make(&mut off, AF_PACKET, RAW, 0), 0);
+        assert_eq!(net_records(&mut off).len(), 0, "the layer off");
     }
 
     /// An SCTP association given an address, at `security_sctp_bind_connect`,

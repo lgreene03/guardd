@@ -14,7 +14,8 @@
 #   - each read verb let through with nothing recorded under R-037;
 #   - the session as root writing a file into each place of the machine's
 #     settings (the firewall's preferences, the trust settings, the logs),
-#     refused and nothing made, and the developer's own write of the same;
+#     refused and nothing made, and the developer's own write of the same,
+#     and its removal of a file in two of them, refused, and the developer's;
 #   - where guardd's start line names the extended-attribute subscription, the
 #     session's removal of the quarantine mark told once for the session and
 #     folder outside its project and not inside, another attribute's not, the
@@ -47,8 +48,8 @@ set -eu
 # the tools step's twenty-two refused cases of three passes each, 66, its told
 # case's two, and its twenty-one let through, 21, so 89; the places step's five
 # places of two certain passes each (the control's own is a note where the
-# system refuses it), 10; and this script's two (the daemon runs and holds the
-# rule; the uninstall left nothing), 101. That is the floor of the arms that
+# system refuses it), 10, and two removals of two, 4; and this script's two (the daemon runs and holds the
+# rule; the uninstall left nothing), 105. That is the floor of the arms that
 # always run, FLOOR. The quarantine arm runs only where guardd's start line
 # names the removal of an extended attribute, and the devices arm only where
 # DEVICE_WRITES says yes, a build that has step S9; each has a floor of its own
@@ -57,7 +58,7 @@ set -eu
 # the arm passed fewer fails. An arm that is skipped says why in a note and in
 # the summary's count. After the first passing run on each macOS version FLOOR
 # is set to the cases that run passed.
-FLOOR=101
+FLOOR=105
 QUARANTINE_FLOOR=5
 DEVICES_FLOOR=4
 DEVICE_WRITES="${DEVICE_WRITES:-no}"

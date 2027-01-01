@@ -1,6 +1,7 @@
 //! R-039, the SSH new-host tell: the first time a session signs in to a host
 //! key its account has no record of, one told record, never a refusal and
-//! never a charge to the tripwire. This module is pure: the record of host
+//! never a charge to the tripwire; and each session's first sign-in to a host
+//! its account knows, a code forge apart, once for each. This module is pure: the record of host
 //! keys, its text form, its bounds, the decision and the words. The file
 //! that holds the text, the clock and the daemon's wiring are the caller's;
 //! time is passed in, never read.
@@ -22,12 +23,14 @@ pub const RULE: &str = "R-039";
 
 /// What a record of this rule is of, as the feed and the notifier name it:
 /// a sign-in nothing is protected by, told alone.
-pub const SIGNIN: Protected = Protected { rule: RULE, what: "sign-in to a new host", credential: Credential::SshKey, tier: Tier::Zero };
+pub const SIGNIN: Protected = Protected { rule: RULE, what: "sign-in over SSH", credential: Credential::SshKey, tier: Tier::Zero };
 
-/// What a told record's first argument says it is: a new host, a host
-/// that could not be recorded, a host whose key could not be checked against
+/// What a told record's first argument says it is: a new host, a host the
+/// account knows and the session had not signed in to, a host that could not be
+/// recorded, a host whose key could not be checked against
 /// the record (its reason follows), or the line for a flood of new hosts.
 pub const NEW: &str = "new";
+pub const KNOWN: &str = "known";
 pub const UNRECORDED: &str = "unrecorded";
 pub const UNCHECKED: &str = "unchecked";
 pub const SUMMARY: &str = "summary";
@@ -61,6 +64,24 @@ pub const WINDOW_SECS: u64 = 3_600;
 /// one window: a session minted for the purpose has a window of its own and
 /// none of this one.
 pub const TOLD_PER_ACCOUNT_WINDOW: u32 = 16;
+
+/// The code forges, whose every fetch and push over SSH signs in, by the names
+/// `git` is given for them.
+const FORGES: [&str; 10] =
+    ["vs-ssh.visualstudio.com", "github.com", "ssh.github.com", "gitlab.com", "altssh.gitlab.com", "bitbucket.org", "altssh.bitbucket.org", "codeberg.org", "git.sr.ht", "ssh.dev.azure.com"];
+
+/// Whether what `ssh` was given names a code forge. It is what the session
+/// wrote, so it silences only a host the account knows, never a new one.
+fn is_forge(target: &str) -> bool {
+    let host = target.strip_prefix("ssh://").unwrap_or(target);
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let host = host.split([':', '/']).next().unwrap_or_default();
+    let host = host.to_ascii_lowercase();
+    // AWS CodeCommit has a host for each region.
+    let aws = host.strip_suffix(".amazonaws.com").or(host.strip_suffix(".amazonaws.com.cn"));
+    let region = aws.and_then(|h| h.strip_prefix("git-codecommit.").or(h.strip_prefix("git-codecommit-fips.")));
+    FORGES.contains(&host.as_str()) || region.is_some_and(|r| !r.contains('.'))
+}
 
 /// The sessions whose windows are kept; the oldest is forgotten, which
 /// tells its next host as the first of a new window.
@@ -119,7 +140,7 @@ impl std::fmt::Debug for Fingerprint {
 }
 
 /// Every kind of session, in the order of the text form's words.
-const KINDS: [AgentKind; 14] = [
+const KINDS: [AgentKind; 17] = [
     AgentKind::ClaudeCode,
     AgentKind::Codex,
     AgentKind::InstallScript,
@@ -130,6 +151,9 @@ const KINDS: [AgentKind; 14] = [
     AgentKind::OpenCode,
     AgentKind::CursorAgent,
     AgentKind::Aider,
+    AgentKind::KiroCli,
+    AgentKind::Cline,
+    AgentKind::OpenClaw,
     AgentKind::CiStep,
     AgentKind::Remote,
     AgentKind::Content,
@@ -149,6 +173,9 @@ fn word(kind: AgentKind) -> &'static str {
         AgentKind::OpenCode => "opencode",
         AgentKind::CursorAgent => "cursor_agent",
         AgentKind::Aider => "aider",
+        AgentKind::KiroCli => "kiro_cli",
+        AgentKind::Cline => "cline",
+        AgentKind::OpenClaw => "openclaw",
         AgentKind::CiStep => "ci_step",
         AgentKind::Remote => "remote",
         AgentKind::Content => "content",
@@ -235,7 +262,8 @@ pub struct Session<'a> {
 pub enum Decision {
     /// Outside every session: nothing is recorded and nothing told.
     Outside,
-    /// A host key this account has been told of.
+    /// A host key this account has been told of, and this session too, or a
+    /// code forge's.
     Known,
     /// Tell it. A record in it is to be kept: appended to the file, or the
     /// file written again from [`Hosts::text`].
@@ -244,8 +272,8 @@ pub enum Decision {
     /// line says so. Nothing is recorded, so each host is told when met
     /// again outside a flood.
     Summary(Summary),
-    /// A new host past the limit, after the summary: nothing, recorded or
-    /// told, for the same reason.
+    /// A new host past the limit, after the summary, or a known one past its
+    /// own: nothing, recorded or told, for the same reason.
     Over,
 }
 
@@ -258,8 +286,10 @@ pub struct Tell {
     pub fingerprint: Option<Fingerprint>,
     pub hint: Option<String>,
     /// The record to keep, none where the account, the session's kind or
-    /// the key could not be read whole, or where it was in doubt.
+    /// the key could not be read whole, or where it was in doubt or is kept.
     pub record: Option<Seen>,
+    /// The account knows the host, and the session had not signed in to it.
+    pub known: bool,
     /// Why the host key could not be checked against the record, if it was
     /// not.
     pub doubt: Option<String>,
@@ -320,11 +350,13 @@ fn kind_words(kind: Option<AgentKind>) -> String {
 }
 
 impl Tell {
-    /// What its record is of: [`NEW`], [`UNCHECKED`] where the key was not
-    /// checked, or [`UNRECORDED`] where none was kept.
+    /// What its record is of: [`NEW`], [`KNOWN`], [`UNCHECKED`] where the key
+    /// was not checked, or [`UNRECORDED`] where none was kept.
     pub fn of(&self) -> &'static str {
         if self.doubt.is_some() {
             UNCHECKED
+        } else if self.known {
+            KNOWN
         } else if self.record.is_some() {
             NEW
         } else {
@@ -351,12 +383,19 @@ impl Tell {
     pub fn words(&self) -> String {
         let what = match (&self.doubt, &self.record) {
             (Some(why), _) => format!("signed in to a host whose key Guard could not check against its record ({why})"),
+            (None, _) if self.known => "signed in to a host its account has used before, for the first time in this session".to_owned(),
             (None, Some(_)) => "signed in to a host for the first time".to_owned(),
             (None, None) => "signed in to a host Guard could not record".to_owned(),
         };
         let key = self.fingerprint.map_or_else(|| "Its host key could not be read".to_owned(), |f| format!("Its host key is SHA256:{}", f.as_str()));
         let reach = self.hint.as_deref().map_or_else(String::new, |h| format!("; ssh was given {h}"));
-        let seen = if self.record.is_some() { "Guard has not seen a session sign in to this host before." } else { "Guard will tell the next sign-in to it as well." };
+        let seen = if self.known {
+            "Guard tells this once for each host in a session, code forges apart."
+        } else if self.record.is_some() {
+            "Guard has not seen a session sign in to this host before."
+        } else {
+            "Guard will tell the next sign-in to it as well."
+        };
         format!(
             "Told: a session {what}: pid {}, in session {}, {} (rule {RULE}). {key}{reach}. {seen} Nothing was refused. If you did not expect it, look at what your agent is doing.",
             self.pid,
@@ -428,15 +467,71 @@ enum Slot {
     Over,
 }
 
-/// The records kept, and the sessions' windows: all of `guardd`'s memory of
-/// this rule.
+/// The windows of the sessions and the accounts told of one kind of host.
+#[derive(Debug, Default)]
+struct Windows {
+    sessions: Vec<(String, Window)>,
+    accounts: Vec<(u32, Window)>,
+}
+
+/// The records kept, the hosts each session has been told of and the windows of
+/// the new hosts and of the known: all of `guardd`'s memory of this rule.
 #[derive(Debug, Default)]
 pub struct Hosts {
     records: VecDeque<Seen>,
     keys: HashSet<(u32, Fingerprint)>,
     per_account: HashMap<u32, usize>,
-    windows: Vec<(String, Window)>,
-    accounts: Vec<(u32, Window)>,
+    signed: crate::persist::Told,
+    new: Windows,
+    known: Windows,
+}
+
+impl Windows {
+    /// What the session `id`'s window gives one more host at `now`: a
+    /// window older than an hour, or later than `now`, is a new one.
+    fn session(&mut self, id: &str, now: u64) -> Slot {
+        let at = match self.sessions.iter().position(|(s, _)| s == id) {
+            Some(i) => {
+                if !self.sessions[i].1.live(now) {
+                    self.sessions[i].1 = Window::new(now);
+                }
+                i
+            }
+            None => {
+                if self.sessions.len() >= MAX_WINDOWS
+                    && let Some(oldest) = self.sessions.iter().enumerate().min_by_key(|(_, (_, w))| w.start).map(|(i, _)| i)
+                {
+                    self.sessions.swap_remove(oldest);
+                }
+                self.sessions.push((id.to_owned(), Window::new(now)));
+                self.sessions.len() - 1
+            }
+        };
+        self.sessions[at].1.take(TOLD_PER_WINDOW)
+    }
+
+    /// What the account's window gives one more host at `now`, whatever
+    /// session it comes from.
+    fn account(&mut self, uid: u32, now: u64) -> Slot {
+        let at = match self.accounts.iter().position(|(u, _)| *u == uid) {
+            Some(i) => {
+                if !self.accounts[i].1.live(now) {
+                    self.accounts[i].1 = Window::new(now);
+                }
+                i
+            }
+            None => {
+                if self.accounts.len() >= MAX_ACCOUNT_WINDOWS
+                    && let Some(oldest) = self.accounts.iter().enumerate().min_by_key(|(_, (_, w))| w.start).map(|(i, _)| i)
+                {
+                    self.accounts.swap_remove(oldest);
+                }
+                self.accounts.push((uid, Window::new(now)));
+                self.accounts.len() - 1
+            }
+        };
+        self.accounts[at].1.take(TOLD_PER_ACCOUNT_WINDOW)
+    }
 }
 
 /// The end of `bytes` that is read: all of it, or the last [`MAX_INPUT`]
@@ -530,55 +625,10 @@ impl Hosts {
         }
     }
 
-    /// What the session `id`'s window gives one more new host at `now`: a
-    /// window older than an hour, or later than `now`, is a new one.
-    fn slot(&mut self, id: &str, now: u64) -> Slot {
-        let at = match self.windows.iter().position(|(s, _)| s == id) {
-            Some(i) => {
-                if !self.windows[i].1.live(now) {
-                    self.windows[i].1 = Window::new(now);
-                }
-                i
-            }
-            None => {
-                if self.windows.len() >= MAX_WINDOWS
-                    && let Some(oldest) = self.windows.iter().enumerate().min_by_key(|(_, (_, w))| w.start).map(|(i, _)| i)
-                {
-                    self.windows.swap_remove(oldest);
-                }
-                self.windows.push((id.to_owned(), Window::new(now)));
-                self.windows.len() - 1
-            }
-        };
-        self.windows[at].1.take(TOLD_PER_WINDOW)
-    }
-
-    /// What the account's window gives one more new host at `now`, whatever
-    /// session it comes from.
-    fn account_slot(&mut self, uid: u32, now: u64) -> Slot {
-        let at = match self.accounts.iter().position(|(u, _)| *u == uid) {
-            Some(i) => {
-                if !self.accounts[i].1.live(now) {
-                    self.accounts[i].1 = Window::new(now);
-                }
-                i
-            }
-            None => {
-                if self.accounts.len() >= MAX_ACCOUNT_WINDOWS
-                    && let Some(oldest) = self.accounts.iter().enumerate().min_by_key(|(_, (_, w))| w.start).map(|(i, _)| i)
-                {
-                    self.accounts.swap_remove(oldest);
-                }
-                self.accounts.push((uid, Window::new(now)));
-                self.accounts.len() - 1
-            }
-        };
-        self.accounts[at].1.take(TOLD_PER_ACCOUNT_WINDOW)
-    }
-
     /// What a sign-in is given at `now`, seconds since the epoch. Outside
     /// every session it is nothing. Within one, a host key this account has
-    /// been told of is known; any other is told, and recorded where the
+    /// been told of is told once for the session, unless `ssh` was given a code
+    /// forge, up to limits of its own; any other is told, and recorded where the
     /// account, the session's kind and the key are all readable and no doubt
     /// is given, up to the session's limit and the account's, whichever
     /// comes first. Any of the three unreadable, or a doubt, is told and
@@ -591,19 +641,28 @@ impl Hosts {
             (Some(uid), Some(fingerprint), Some(kind)) if doubt.is_none() => Some((uid, fingerprint, kind)),
             _ => None,
         };
+        let tell = |id, record, known, doubt| Decision::Tell(Tell { pid: signin.pid, session: id, kind: session.kind, fingerprint: signin.fingerprint, hint: signin.hint.and_then(plain), record, known, doubt });
         if let Some((uid, fingerprint, _)) = whole
             && self.knows(uid, fingerprint)
         {
-            return Decision::Known;
+            if signin.hint.is_some_and(is_forge) || self.signed.seen(&id, fingerprint.as_str()) {
+                return Decision::Known;
+            }
+            if !(matches!(self.known.session(&id, now), Slot::Tell) && matches!(self.known.account(uid, now), Slot::Tell)) {
+                return Decision::Over;
+            }
+            self.signed.first(&id, fingerprint.as_str());
+            return tell(id, None, true, None);
         }
-        match self.slot(&id, now) {
-            Slot::Tell => match self.account_slot(signin.uid.unwrap_or(u32::MAX), now) {
+        match self.new.session(&id, now) {
+            Slot::Tell => match self.new.account(signin.uid.unwrap_or(u32::MAX), now) {
                 Slot::Tell => {
                     let record = whole.map(|(uid, fingerprint, kind)| Seen { uid, fingerprint, first_seen: now, kind });
                     if let Some(r) = record {
+                        self.signed.first(&id, r.fingerprint.as_str());
                         self.keep(r);
                     }
-                    Decision::Tell(Tell { pid: signin.pid, session: id, kind: session.kind, fingerprint: signin.fingerprint, hint: signin.hint.and_then(plain), record, doubt })
+                    tell(id, record, false, doubt)
                 }
                 Slot::Summarise => Decision::Summary(Summary { session: id, kind: session.kind, account: true }),
                 Slot::Over => Decision::Over,
@@ -900,7 +959,7 @@ mod tests {
         assert_eq!(h.len(), MAX_RECORDS);
         assert!(!h.knows(1, fp(0)) && h.knows(1, fp(1)) && h.knows(2, fp(0)) && h.knows(10, fp(0)));
         assert!(told(&h.decide(&signin(1, Some("later"), fp(0)), 7)), "a dropped host is told again");
-        assert_eq!(h.decide(&signin(2, Some("again"), fp(0)), 8), Decision::Known);
+        assert_eq!(h.decide(&signin(1, Some("later"), fp(0)), 8), Decision::Known);
         let text = (0..MAX_RECORDS + 500).map(|i| seen(501, i as u64).line()).collect::<String>();
         let read = Hosts::from_text(text.as_bytes());
         assert_eq!(read.len(), MAX_RECORDS_PER_ACCOUNT);
@@ -1039,9 +1098,9 @@ mod tests {
         assert_eq!(RULE, "R-039");
     }
 
-    /// A new host is told once for an account and key, ever: not again for
-    /// a second session, a second sign-in or another process, and again for
-    /// another account or another key.
+    /// A new host is told once for an account and key, ever: a second sign-in
+    /// is not told, and a second session's is told as a known host's; another
+    /// account or another key is new.
     #[test]
     fn a_new_host_is_told_once_for_an_account_and_key_ever() {
         let mut h = Hosts::default();
@@ -1050,13 +1109,63 @@ mod tests {
         assert_eq!(t.record, Some(Seen { uid: 501, fingerprint: fp(1), first_seen: 1_000, kind: AgentKind::ClaudeCode }));
         assert_eq!((t.pid, t.session.as_str(), t.kind), (812, "812.3", Some(AgentKind::ClaudeCode)));
         assert_eq!(h.decide(&signin(501, Some("812.3"), fp(1)), 1_001), Decision::Known, "a second sign-in");
-        assert_eq!(h.decide(&signin(501, Some("900.1"), fp(1)), 99_999_999), Decision::Known, "a second session, any time later");
+        let Decision::Tell(t) = h.decide(&signin(501, Some("900.1"), fp(1)), 99_999_999) else { panic!("a second session, any time later") };
+        assert_eq!((t.of(), t.record), (KNOWN, None));
         assert!(told(&h.decide(&signin(502, Some("812.3"), fp(1)), 1_002)), "another account");
         assert!(told(&h.decide(&signin(501, Some("812.3"), fp(2)), 1_003)), "another key");
         assert_eq!(h.len(), 3);
         let mut other_kind = signin(501, Some("5.5"), fp(1));
         other_kind.session = Some(Session { id: "5.5", kind: Some(AgentKind::Codex) });
-        assert_eq!(h.decide(&other_kind, 5), Decision::Known, "a kind of session never makes a host new");
+        let Decision::Tell(t) = h.decide(&other_kind, 5) else { panic!("told for its session") };
+        assert_eq!(t.of(), KNOWN, "a kind of session never makes a host new");
+    }
+
+    /// A host the account knows is told once in each session, and no sign-in
+    /// is told twice: the one that made it known is the session's own. A code
+    /// forge the account knows is told in none, and a new one all the same.
+    #[test]
+    fn a_known_host_is_told_once_in_each_session_and_a_code_forge_in_none() {
+        let mut h = Hosts::default();
+        assert!(told(&h.decide(&signin(501, Some("1.1"), fp(1)), 10)));
+        assert_eq!(h.decide(&signin(501, Some("1.1"), fp(1)), 11), Decision::Known, "the sign-in told as new is not told again");
+        let mut s = signin(501, Some("2.2"), fp(1));
+        s.hint = Some("deploy@prod.example");
+        let Decision::Tell(t) = h.decide(&s, 12) else { panic!("a second session's first") };
+        assert_eq!((t.args(), t.record), (vec!["known".to_owned(), "deploy@prod.example".to_owned()], None));
+        let w = t.words();
+        for part in ["its account has used before, for the first time in this session", "ssh was given deploy@prod.example", "once for each host in a session", "Nothing was refused", "(rule R-039)"] {
+            assert!(w.contains(part), "{part}: {w}");
+        }
+        assert_eq!(h.decide(&s, 13), Decision::Known, "again in the session");
+        assert_eq!(h.len(), 1, "nothing more is kept");
+        for (i, given) in ["git@github.com", "GitHub.com", "ssh://git@ssh.github.com:443/a/b.git", "git@gitlab.com", "git@codeberg.org", "ssh://git-codecommit.eu-west-1.amazonaws.com/v1/repos/a", "org@vs-ssh.visualstudio.com", "git-codecommit.cn-north-1.amazonaws.com.cn", "git-codecommit-fips.us-east-1.amazonaws.com"].into_iter().enumerate() {
+            let id = format!("forge{i}");
+            let mut f = signin(501, Some(&id), fp(1));
+            f.hint = Some(given);
+            assert_eq!(h.decide(&f, 20), Decision::Known, "{given}");
+            f.fingerprint = Some(fp(100 + i as u64));
+            assert!(told(&h.decide(&f, 21)), "{given}, whose key is new");
+        }
+        for given in ["git-codecommit.a.b.amazonaws.com", "github.com.example", "github.com@prod.example", "prod.example", "git@git.example.com"] {
+            assert!(!is_forge(given), "{given}");
+        }
+    }
+
+    /// The known hosts told have limits of their own, eight an hour for a
+    /// session and sixteen for an account, past which nothing is said; they
+    /// take none of the new hosts' places.
+    #[test]
+    fn known_hosts_have_limits_of_their_own() {
+        let mut h = Hosts::default();
+        for i in 0..40 {
+            h.keep(seen(501, i));
+        }
+        let count = |h: &mut Hosts, id: &str| (0..40).filter(|i| told(&h.decide(&signin(501, Some(id), fp(*i)), 50))).count();
+        assert_eq!(count(&mut h, "1.1"), 8);
+        assert_eq!(h.decide(&signin(501, Some("1.1"), fp(39)), 51), Decision::Over);
+        assert!(told(&h.decide(&signin(501, Some("1.1"), fp(500)), 52)), "a new host is told all the same");
+        assert_eq!((count(&mut h, "2.2"), count(&mut h, "3.3")), (8, 0), "sixteen for the account");
+        assert!(told(&h.decide(&signin(501, Some("3.3"), fp(0)), 50 + WINDOW_SECS)), "the next hour");
     }
 
     /// Outside every session nothing is recorded, told or counted.
@@ -1140,7 +1249,7 @@ mod tests {
             let id = format!("other{s}");
             assert!(told(&h.decide(&signin(1_000 + s as u32, Some(&id), fp(1_000 + s as u64)), 200 + s as u64)));
         }
-        assert!(h.windows.len() <= MAX_WINDOWS);
+        assert!(h.new.sessions.len() <= MAX_WINDOWS);
         assert!(told(&h.decide(&signin(1, Some("first"), fp(8)), 300)), "its window was forgotten: told, as new");
     }
 

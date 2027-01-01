@@ -1,13 +1,14 @@
 //! `git-credential-guard get|store|erase`: git's credential helper for the
-//! developer's `~/.git-credentials` (`src/lib.rs`). git runs it by the full
-//! path its `credential.helper` names, the request on standard input.
+//! developer's `~/.git-credentials` and `~/.config/git/credentials`
+//! (`src/lib.rs`). git runs it by the full path its `credential.helper`
+//! names, the request on standard input.
 //!
 //! It is installed set-group-ID, so it starts with the helper's group as its
 //! effective and saved group, which keeps the developer's other processes
 //! out of it. It keeps that group while it runs, since `guardd-linux` binds
 //! it only while it holds it, but makes its file system group the
 //! developer's own first, so that the store it writes is left in the
-//! developer's group, not the helper's. The store's place comes from the
+//! developer's group, not the helper's. The stores' places come from the
 //! account's own record, by the real user ID,
 //! not from `HOME`, which its caller chooses. It reads nothing else of its
 //! environment and runs no other program.
@@ -34,9 +35,9 @@ fn real_main() -> Result<(), String> {
         (Some(op), None) => op.into_string().map_err(|_| "usage: git-credential-guard get|store|erase".to_owned())?,
         _ => return Err("usage: git-credential-guard get|store|erase".to_owned()),
     };
-    let store = home()?.join(".git-credentials");
+    let stores = git_credential_guard::stores_in(&home()?);
     let input = git_credential_guard::take_request(&mut std::io::stdin().lock()).map_err(|e| format!("cannot read the request: {e}"))?;
-    let out = git_credential_guard::run(&op, &input, &store, Duration::from_secs(1))?;
+    let out = git_credential_guard::run_in(&op, &input, &stores, Duration::from_secs(1))?;
     std::io::stdout().write_all(&out).and_then(|()| std::io::stdout().flush()).map_err(|e| format!("cannot answer: {e}"))
 }
 

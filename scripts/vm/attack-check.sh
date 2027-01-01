@@ -34,7 +34,7 @@ cred)
 	what="The credentials"
 	;;
 persist)
-	floor=116
+	floor=121
 	what="The persistence places"
 	;;
 *)

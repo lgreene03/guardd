@@ -117,7 +117,8 @@ fn ungnu(name: &str) -> &str {
 /// The program's name and its own arguments. One file that is many programs
 /// (`busybox`, `coreutils`) is the one it was started as, by its own name or by
 /// its first argument. So is one of `at`'s names, which are links on Linux and
-/// one file on macOS, where the kernel gives whichever was last looked up.
+/// one file on macOS, where the kernel gives whichever was last looked up. A
+/// firewall's own command that is Python's script is the script.
 fn program<'a>(r: &Ran<'a>) -> (&'a str, &'a [String]) {
     let name = ungnu(last(r.path));
     let args = looked_at(r.args);
@@ -126,6 +127,12 @@ fn program<'a>(r: &Ran<'a>) -> (&'a str, &'a [String]) {
     let at = |n: &str| matches!(n, "at" | "atq" | "atrm");
     if at(name) && at(started) {
         return (started, rest);
+    }
+    if is_python(name)
+        && let Some(script) = r.script.map(last).filter(|s| acts::firewall_script(s))
+        && let Some(at) = rest.iter().position(|a| last(a) == script)
+    {
+        return (script, &rest[at + 1..]);
     }
     if !matches!(name, "busybox" | "coreutils") {
         return (name, rest);
@@ -137,7 +144,7 @@ fn program<'a>(r: &Ran<'a>) -> (&'a str, &'a [String]) {
 }
 
 /// `name` without a version after it: `python3.12`, `clang-18`.
-fn unversioned(name: &str) -> &str {
+pub(crate) fn unversioned(name: &str) -> &str {
     name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').trim_end_matches('-')
 }
 
@@ -262,6 +269,7 @@ pub fn by_arguments(path: &str) -> bool {
         || matches!(unversioned(name), "node" | "nodejs" | "deno" | "bun" | "perl" | "ruby" | "php")
         || matches!(unversioned(name), "grep" | "egrep" | "fgrep" | "rg" | "awk" | "gawk" | "mawk" | "sed")
         || acts::by_arguments(name)
+        || acts::on_chromium(path)
 }
 
 /// Which end of a pipe this program would be, if it is one that matters.
@@ -1079,26 +1087,29 @@ fn compiles_dropped(name: &str, args: &[String]) -> bool {
     makes && args.iter().any(|a| dropped(a) && SOURCES.iter().any(|s| a.ends_with(s)))
 }
 
+/// What `systemctl` is told to do, then the units it is told to do it to.
+fn systemctl_words(args: &[String]) -> Vec<&str> {
+    const VALUED: [&str; 12] = ["--root", "--image", "-H", "--host", "-M", "--machine", "-t", "--type", "-p", "-n", "-o", "-s"];
+    let (mut words, mut it) = (Vec::new(), args.iter());
+    while let Some(a) = it.next() {
+        if VALUED.contains(&a.as_str()) {
+            it.next();
+        } else if !a.starts_with('-') {
+            words.push(a.as_str());
+        }
+    }
+    words
+}
+
 /// Whether a program clears what starts code later: a user's cron table, a job
 /// `at` holds, a systemd unit's start or a job of launchd's.
 fn unschedules(name: &str, args: &[String]) -> bool {
-    const VALUED: [&str; 12] = ["--root", "--image", "-H", "--host", "-M", "--machine", "-t", "--type", "-p", "-n", "-o", "-s"];
     match name {
         // The rest of an argument after `u` is a user's name.
         "crontab" => args.iter().any(|a| short(a.split('u').next().unwrap_or(a), 'r') || a == "/dev/null"),
         "atrm" => !args.is_empty(),
         "at" => args.iter().any(|a| short(a, 'd') || short(a, 'r')),
-        "systemctl" => {
-            let mut it = args.iter();
-            while let Some(a) = it.next() {
-                if VALUED.contains(&a.as_str()) {
-                    it.next();
-                } else if !a.starts_with('-') {
-                    return matches!(a.as_str(), "disable" | "mask");
-                }
-            }
-            false
-        }
+        "systemctl" => systemctl_words(args).first().is_some_and(|w| matches!(*w, "disable" | "mask")),
         "launchctl" => args.first().is_some_and(|a| matches!(a.as_str(), "bootout" | "disable" | "remove" | "unload")),
         _ => false,
     }
@@ -1138,6 +1149,10 @@ pub fn edits_a_file(r: &Ran<'_>) -> bool {
 /// The kinds a program is told for by itself, whatever is at the other end of
 /// its pipes.
 pub fn kinds_of(r: &Ran<'_>) -> Vec<Class> {
+    // An application may be built on Chromium whatever it is called.
+    if (acts::on_chromium(r.path) || !by_arguments(r.path)) && acts::names_a_launcher(looked_at(r.args)) {
+        return vec![Class::LauncherNamed];
+    }
     if !by_arguments(r.path) {
         return Vec::new();
     }

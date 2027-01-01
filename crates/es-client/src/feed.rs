@@ -231,7 +231,7 @@ fn protected_for(path: &str, rule: &str) -> Option<Protected> {
         return Some(policy::START_AGENT);
     }
     if rule == policy::persist::RULE {
-        return Some(policy::persist::protected_for(path));
+        return Some(policy::bundles::protected_for(path).unwrap_or_else(|| policy::persist::protected_for(path)));
     }
     if rule == policy::bulk::RULE {
         return Some(policy::bulk::BULK);
@@ -362,8 +362,8 @@ enum End {
 /// The end of a move that a block of `rec` names, by its path and by its
 /// volume and inode; None for a record that is no move. The destination
 /// for a link made in a credential's folder; for a write onto a file that
-/// runs code later, a folder put where it would hold some, or a write onto
-/// the file a dotfile link leads to (R-013); for a file a script may not
+/// runs code later, a folder put where it would hold some, a write onto the
+/// file a dotfile link leads to, or one into an installed application (R-013); for a file a script may not
 /// read moved to where it is one (R-022); and for a rename over a file the
 /// bulk-change rule counted (R-014). Else the source.
 fn named_end(rec: &Record) -> Option<End> {
@@ -373,7 +373,13 @@ fn named_end(rec: &Record) -> Option<End> {
     let rule = rec.rule.as_deref().unwrap_or_default();
     let at_destination = match rule {
         _ if linked_beside(rec, rule).is_some() => true,
-        policy::persist::RULE => policy::persist::places(destination, true) || link_place(destination_alias_of).is_some(),
+        policy::persist::RULE if policy::persist::places(destination, true) || link_place(destination_alias_of).is_some() => true,
+        // An installed application, which only a clone leaves as it was at
+        // its source.
+        policy::persist::RULE => {
+            let kept = policy::persist::places(source, true) || policy::bundles::of(source).is_some();
+            policy::bundles::of(destination).is_some() && (rec.event == EventKind::AuthClone || !kept)
+        }
         // The end a name is put at: an exchange puts one at either.
         policy::lookalike::RULE => policy::lookalike::in_place(policy::Platform::HOST, destination, true),
         policy::reads::RULE => policy::reads::protected_at(source).is_none() && policy::reads::protected_at(destination).is_some(),
@@ -1631,6 +1637,44 @@ pub(crate) mod tests {
         assert_eq!((b.event.as_str(), b.what.as_str(), b.credential.as_str()), ("create", "program on the PATH", "persistence"));
     }
 
+    /// An installed application is named as one, at whichever end of a move it
+    /// is; a settings file inside it keeps its own name.
+    #[test]
+    fn a_change_to_an_installed_application_is_a_block_that_names_it() {
+        let mut r = denied("800.1", 501);
+        r.rule = Some("R-013".into());
+        r.event = EventKind::AuthUnlink;
+        r.target = Target::File { path: "/Applications/Chat.app/Contents/MacOS/Chat".into(), alias_of: None };
+        let b = block_of(&r, None, 5).unwrap();
+        assert_eq!(
+            (b.event.as_str(), b.file.as_str(), b.what.as_str(), b.credential.as_str()),
+            ("delete", "/Applications/Chat.app/Contents/MacOS/Chat", "installed application", "persistence")
+        );
+        let inside = "/Applications/Chat.app/Contents/Frameworks/x.dylib";
+        for (event, source, destination, file, what, detail) in [
+            (EventKind::AuthRename, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
+            (EventKind::AuthLink, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
+            (EventKind::AuthClone, "/Applications/Other.app/x.dylib", inside, inside, "installed application", None),
+            (EventKind::AuthRename, "/Applications/Chat.app", "/private/tmp/Chat.app", "/Applications/Chat.app", "installed application", Some("rename to /private/tmp/Chat.app")),
+            (EventKind::AuthLink, inside, "/Users/e2/w/x", inside, "installed application", Some("link to /Users/e2/w/x")),
+            (EventKind::AuthRename, "/Applications/Suite", "/private/tmp/Suite", "/Applications/Suite", "installed application", Some("rename to /private/tmp/Suite")),
+            (EventKind::AuthRename, "/Users/e2/.zshrc", inside, "/Users/e2/.zshrc", "shell profile", Some("rename to /Applications/Chat.app/Contents/Frameworks/x.dylib")),
+            (EventKind::AuthRename, inside, "/Users/e2/.zshrc", "/Users/e2/.zshrc", "shell profile", None),
+        ] {
+            r.event = event;
+            r.target = Target::Move {
+                source: source.into(),
+                destination: destination.into(),
+                folder: false,
+                source_alias_of: None,
+                destination_alias_of: None,
+                counted_destination: false,
+            };
+            let b = block_of(&r, None, 5).unwrap();
+            assert_eq!((b.file.as_str(), b.what.as_str(), b.detail.as_deref()), (file, what, detail), "{event:?} {source} {destination}");
+        }
+    }
+
     /// R-038: a file named like Guard's command put on the PATH is a block
     /// under its own rule, naming the path where the name was put, by every
     /// act that puts it: a write, a create, an emptying, and a move at its
@@ -2750,7 +2794,7 @@ pub(crate) mod tests {
         let b = block_of(&r, None, 5).expect("a told sign-in is a block");
         assert_eq!(
             (b.event.as_str(), b.rule.as_str(), b.what.as_str(), b.credential.as_str(), b.tier, b.outcome, b.detail.as_deref()),
-            ("connect", "R-039", "sign-in to a new host", "ssh_key", 0, Outcome::Told, Some("new h-a"))
+            ("connect", "R-039", "sign-in over SSH", "ssh_key", 0, Outcome::Told, Some("new h-a"))
         );
         assert_eq!(b.file, "SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG");
         r.rule = Some("R-016".into());

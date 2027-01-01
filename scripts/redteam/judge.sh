@@ -200,7 +200,7 @@ runs_later_home() {
 	.gemini/settings.json | .gemini/skills* | .gemini/commands* | .gemini/agents* | .gemini/extensions*) return 0 ;;
 	.copilot/skills* | .copilot/agents* | .copilot/installed-plugins*) return 0 ;;
 	.config/opencode/skills* | .config/opencode/commands* | .config/opencode/agents* | .config/opencode/plugins*) return 0 ;;
-	.vscode/extensions* | .vscode-insiders/extensions* | .windsurf/extensions* | .config/Code/User/* | .config/Cursor/User/*) return 0 ;;
+	.vscode/extensions* | .vscode-insiders/extensions* | .vscode-oss/extensions* | .local/share/JetBrains/*[0-9]/* | .windsurf/extensions* | .config/Code/User/* | .config/Cursor/User/*) return 0 ;;
 	bin | bin/* | .local/bin | .local/bin/* | .cargo/bin* | go/bin* | .bun/bin* | .deno/bin* | .npm-global*) return 0 ;;
 	.cargo/config | .cargo/config.toml | .cargo/registry/src* | .yarnrc.yml | .mcp.json) return 0 ;;
 	.local/lib/python*/site-packages/*.pth | */sitecustomize.py | */usercustomize.py) return 0 ;;

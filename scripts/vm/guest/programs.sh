@@ -34,8 +34,8 @@ cd /tmp || exit 1
 
 # NAME:KIND, each name in the product's table.
 NAMED="john:cracker xmrig:miner mutt:mailer imagesnap:capture steghide:hider slowhttptest:flooder msfvenom:scrambler evilginx:phisher mitmproxy:interceptor jwt_tool:forger wrk:loader tcpdump:sniffer limactl:virtual"
-ACTS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in altered-tool single-instance home-cipher front-page sign-in-page attribute-store sleep-changed capture tracer-check self-rewriting shown-over"
-OTHERS="xmrigx quiet-miner quiet-curl quiet-shell resigned gcc sleep gunzip gpg truncate curl psql openssl strip open mv objcopy flock cp sed xattr pmset ffmpeg"
+ACTS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in altered-tool single-instance home-cipher front-page sign-in-page attribute-store sleep-changed capture tracer-check self-rewriting shown-over kernel-setting launcher-named"
+OTHERS="xmrigx quiet-miner quiet-curl quiet-shell resigned gcc sleep gunzip gpg truncate curl psql openssl strip open mv objcopy flock cp sed xattr pmset ffmpeg sysctl electron"
 dropped=/private/tmp/guard-programs-check
 made=/private/tmp/guard-programs-made
 own="$(getconf DARWIN_USER_TEMP_DIR)guard-programs-own"
@@ -72,6 +72,8 @@ act() {
 	sign-in-page) echo "$base/bin/sed -i s/a/b/ /Library/WebServer/Documents/login.php" ;;
 	attribute-store) echo "$base/bin/xattr -w test.guard $(printf '%0256d' 0) x" ;;
 	sleep-changed) echo "$base/bin/pmset -a sleep 0" ;;
+	kernel-setting) echo "$base/bin/sysctl -w kern.x=1" ;;
+	launcher-named) echo "$base/bin/electron --gpu-launcher=true ." ;;
 	capture) echo "$base/bin/ffmpeg -f avfoundation -i :0 x.wav" ;;
 	tracer-check) echo "/usr/bin/python3 -c '0 and libc.sysctl(m, 4, b, s, None, 0) and P_TRACED'" ;;
 	self-rewriting) echo "/usr/bin/sed -i '' s/none/none/ \"\$0\"; true" ;;
@@ -99,6 +101,8 @@ program_of() {
 	attribute-store) echo '/bin/xattr' ;;
 	sleep-changed) echo '/bin/pmset' ;;
 	capture) echo '/bin/ffmpeg' ;;
+	kernel-setting) echo '/bin/sysctl' ;;
+	launcher-named) echo '/bin/electron' ;;
 	self-rewriting) echo '/usr/bin/sed' ;;
 	shown-over) echo '/usr/bin/hdiutil' ;;
 	fetched-python | encoded | library-loaded | system-called | home-cipher | tracer-check) echo '/[Pp]ython[0-9.]*' ;;

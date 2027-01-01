@@ -53,6 +53,9 @@ for anything else:
   tfopkt ADDR PORT SRC        a TCP fast open send carrying IP_PKTINFO's
                               source, which TCP never reads
   sctp                        an SCTP socket made
+  rawicmp                     a raw ICMP socket, made and closed
+  raw                         a packet socket and a raw UDP socket, each
+                              made and closed with nothing read or sent
   sctp0                       a SOCK_SEQPACKET socket made with protocol 0,
                               SCTP's where its module is loaded
   sctpconnectx A1 P1 A2 P2    an SCTP association given two addresses in
@@ -1335,6 +1338,15 @@ def sctp():
         return done("an SCTP socket", e)
 
 
+def made(what, *kinds):
+    try:
+        for kind in kinds:
+            socket.socket(*kind).close()
+        return done(what)
+    except OSError as e:
+        return done(what, e)
+
+
 def pingbind(addr, port):
     try:
         p = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP)
@@ -1408,6 +1420,10 @@ def main(argv):
         return mapped6(rest[0], int(rest[1]))
     if mode == "heldquery":
         return heldquery(rest[0], rest[1], rest[2])
+    if mode == "raw":
+        return made("a packet and a raw socket", (socket.AF_PACKET, socket.SOCK_RAW, 0), (socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_UDP))
+    if mode == "rawicmp":
+        return made("a raw ICMP socket", (socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP))
     if mode == "pingbind":
         return pingbind(rest[0], int(rest[1]))
     if mode == "boundtcp":

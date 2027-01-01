@@ -41,6 +41,16 @@
 #     /etc/tmpfiles.d, and the account's of its own ~/.bash_aliases and
 #     ~/.emacs, refused and recorded under R-013; the developer's own write of
 #     ~/.bash_aliases let through;
+#   - the boot files: a root session's write of a file directly in /boot,
+#     which no package ships and nothing starts from, refused and recorded
+#     under R-013, and the developer's own write of the file let through;
+#   - the files a package install changes too: a root session's two changes
+#     of the disposable account's comment in /etc/passwd let through, and
+#     recorded once under R-013, as would-log; the developer's own change of
+#     it not recorded; and its write of a file no package ships and nothing
+#     loads beside the PAM modules, beside the trusted certificates, beside
+#     the running system's units and beside the packages' udev rules let
+#     through, each recorded as would-log;
 #   - ordinary development (scripts/everyday-acts.sh), as the account: what
 #     the developer, an agent and a build script do in folders they made is
 #     let through, and the attacks beside each are refused or undone;
@@ -66,6 +76,11 @@ U=gsp1
 G=$T/decoys
 PLACE=/etc/sysctl.d/99-guard-system-places-check.conf
 PLACE2=/etc/tmpfiles.d/guard-system-places-check.conf
+BOOT=/boot/guard-system-places-check
+MODULE=/usr/lib/$(uname -m)-linux-gnu/security/pam_guard_system_places_check
+CERT=/etc/ssl/certs/guard-system-places-check.pem
+UNIT=/run/systemd/system/guard-system-places-check.decoy
+RULE=/usr/lib/udev/rules.d/99-guard-system-places-check.decoy
 pass=0
 fail=0
 gpid=""
@@ -77,10 +92,12 @@ if pgrep -x guardd-linux > /dev/null; then
 	echo "FAIL: a guardd-linux runs already; stop it first (guard-setup.sh uninstall)"
 	exit 2
 fi
-if [ -e "$PLACE" ]; then
-	echo "FAIL: $PLACE is here already, another's; this check removes only what it makes"
-	exit 2
-fi
+for made in "$PLACE" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE"; do
+	if [ -e "$made" ]; then
+		echo "FAIL: $made is here already, another's; this check removes only what it makes"
+		exit 2
+	fi
+done
 [ -x "$GUARDD" ] || {
 	echo "FAIL: build guardd-linux first: no $GUARDD"
 	exit 2
@@ -144,7 +161,7 @@ stop_guardd() {
 }
 cleanup() {
 	stop_guardd
-	rm -f "$PLACE" "$PLACE.new"
+	rm -f "$PLACE" "$PLACE.new" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE"
 	pkill -KILL -u "$U" 2> /dev/null
 	id "$U" > /dev/null 2>&1 && userdel -r "$U" 2> /dev/null
 	rm -rf "${T:?}" "${D:?}"
@@ -415,6 +432,39 @@ for start in .bash_aliases .emacs; do
 done
 OA "echo '# mine' >> ~/.bash_aliases" > "$W/f3"
 allowed "the developer's own write of ~/.bash_aliases is let through" "$W/f3"
+
+echo "== the boot files"
+from=$(lines)
+S "echo decoy > $BOOT" > "$W/b1"
+denied "a session as root is refused a write in /boot" "$W/b1"
+yes_record "and it is recorded as would-deny under R-013" "$from" rule=R-013 would=deny kind=claude_code target="$BOOT"
+rm -f "$BOOT"
+O "echo decoy > $BOOT" > "$W/b2"
+allowed "the developer's own write in /boot is let through" "$W/b2"
+rm -f "$BOOT"
+
+echo "== the files a package install changes too"
+# told_times FROM TEXT: how many R-013 records after the line FROM name TEXT.
+told_times() {
+	sleep 1
+	tail -n +$(($1 + 1)) "$DLOG" | grep -F '"R-013"' | grep -F -c -- "$2"
+}
+from=$(lines)
+S "/usr/sbin/usermod -c 'one' $U && /usr/sbin/usermod -c 'two' $U" > "$W/k1"
+if [ "$(getent passwd "$U" | cut -d : -f 5)" = two ]; then ok "a session as root changes the disposable account"; else bad "a session's change of the account: $(head -n 2 "$W/k1")"; fi
+yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target=/etc/passwd
+n=$(told_times "$from" /etc/)
+if [ "$n" = 1 ]; then ok "and once, its second change of the accounts not recorded"; else bad "$n records of the session's changes of the accounts, not one"; fi
+from=$(lines)
+O "/usr/sbin/usermod -c '' $U" > "$W/k2"
+no_record "the developer's own change of the account is not recorded" "$from" rule=R-013
+for made in "$MODULE" "$CERT" "$UNIT" "$RULE"; do
+	from=$(lines)
+	S "echo decoy > $made" > "$W/k3"
+	if [ -s "$made" ]; then ok "a session as root writes $made"; else bad "a session's write of $made: $(head -n 2 "$W/k3")"; fi
+	yes_record "and it is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$made"
+	rm -f "$made"
+done
 
 echo "== ordinary development"
 install -m 0755 "$(dirname "$0")/../everyday-acts.sh" "$W/everyday-acts.sh"

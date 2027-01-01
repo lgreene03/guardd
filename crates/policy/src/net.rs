@@ -107,7 +107,7 @@ pub fn kind_of(kind: AgentKind, python_build: bool) -> NetKind {
         AgentKind::GeminiCli => NetKind::GeminiCli,
         AgentKind::CopilotCli => NetKind::CopilotCli,
         AgentKind::OpenCode => NetKind::OpenCode,
-        AgentKind::CursorAgent | AgentKind::Aider => NetKind::OtherAgent,
+        AgentKind::CursorAgent | AgentKind::Aider | AgentKind::KiroCli | AgentKind::Cline | AgentKind::OpenClaw => NetKind::OtherAgent,
         AgentKind::SelfTest => NetKind::Probe,
         AgentKind::InstallScript => NetKind::InstallScript,
         AgentKind::BuildScript if python_build => NetKind::PythonBuild,
@@ -531,6 +531,9 @@ pub enum Class {
     /// The system bus or systemd-resolved's Varlink socket, by the stream
     /// program.
     NamesBus,
+    /// A raw IP socket or a packet socket at its making, whatever it goes on
+    /// to read or send, which no judge of an address sees.
+    RawSocket,
 }
 
 impl Class {
@@ -549,6 +552,7 @@ impl Class {
             Class::OwnListen => 10,
             Class::NamesBus => 11,
             Class::OwnPending => 12,
+            Class::RawSocket => 13,
         }
     }
 
@@ -557,7 +561,7 @@ impl Class {
     }
 }
 
-pub const CLASSES: [Class; 12] = [
+pub const CLASSES: [Class; 13] = [
     Class::Listed,
     Class::Other,
     Class::OwnListener,
@@ -570,6 +574,7 @@ pub const CLASSES: [Class; 12] = [
     Class::SourceRoute,
     Class::OwnListen,
     Class::NamesBus,
+    Class::RawSocket,
 ];
 
 /// What `p` gives a destination of class `c`; for DNS, with Guard's
@@ -591,6 +596,9 @@ pub fn judge(p: &Profile, c: Class, forwarder_up: bool) -> Verdict {
             }
         }
         Class::Forwarder | Class::SourceRoute => Verdict::Refused,
+        // Told where any destination is judged, since a tool that watches the
+        // network, or an old iptables, needs one.
+        Class::RawSocket => p.other.min(Verdict::Told),
         Class::Dns => match (p.dns, forwarder_up) {
             (Dns::None, _) | (Dns::Lists, false) => Verdict::Refused,
             (Dns::Lists | Dns::Any, true) | (Dns::Any, false) => Verdict::Untold,
@@ -613,6 +621,7 @@ pub fn reason(c: Class) -> &'static str {
         Class::Dns => "a lookup of names, which this session may not make",
         Class::Forwarder => "Guard's own forwarder of names, which a session reaches only through the way Guard sends its lookups",
         Class::SourceRoute => "a source route, which would send what follows to a first hop Guard does not judge",
+        Class::RawSocket => "a raw or packet socket, which can read and send traffic by no address Guard judges",
         Class::NamesBus => "the system bus or systemd-resolved's Varlink socket, so a name is asked only through the forwarder",
     }
 }
@@ -1410,6 +1419,7 @@ mod tests {
             (Class::Forwarder, Verdict::Refused, Verdict::Refused),
             (Class::OwnListen, Verdict::Told, Verdict::Refused),
             (Class::NamesBus, Verdict::Untold, Verdict::Refused),
+            (Class::RawSocket, Verdict::Told, Verdict::Told),
         ];
         for (c, a, n) in want {
             assert_eq!(judge(&agent, c, true), a, "{c:?}, an agent");
@@ -1422,6 +1432,7 @@ mod tests {
         assert_eq!(judge(&npm, Class::Dns, false), Verdict::Refused, "closed");
         assert_eq!(judge(&cargo, Class::Dns, true), Verdict::Refused);
         assert_eq!(judge(&Profile::OPEN, Class::Forwarder, true), Verdict::Untold, "the layer off judges nothing");
+        assert_eq!(judge(&Profile::OPEN, Class::RawSocket, true), Verdict::Untold);
         for c in CLASSES {
             assert_eq!(Class::from_code(c.code()), Some(c));
         }
@@ -1687,7 +1698,7 @@ mod tests {
             assert_eq!(unvouched.profile(&s), own_profile(NetKind::OtherAgent, &s), "{kind:?}");
             assert!(unvouched.index() != Held::of(&t, false).index() || kind == AgentKind::CopilotCli, "{kind:?}: the program table is told apart");
         }
-        for kind in [AgentKind::ClaudeCode, AgentKind::CursorAgent, AgentKind::Aider, AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::SelfTest, AgentKind::Content, AgentKind::Exposed, AgentKind::Remote, AgentKind::CiStep] {
+        for kind in [AgentKind::ClaudeCode, AgentKind::CursorAgent, AgentKind::Aider, AgentKind::KiroCli, AgentKind::Cline, AgentKind::OpenClaw, AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::SelfTest, AgentKind::Content, AgentKind::Exposed, AgentKind::Remote, AgentKind::CiStep] {
             let t = tag(kind, None);
             assert_eq!(Held::of_rooted(&t, false, false), Held::of(&t, false), "{kind:?} is not held to a list of its own");
         }

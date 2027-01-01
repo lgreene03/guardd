@@ -62,9 +62,10 @@
 #            stopped one ended, the developer's own
 #            processes untouched (tripwire-check.sh)
 #   Signin   the SSH new-host tell (R-039): a session's first sign-in to a
-#            host key told once, a second host told, nine in an hour eight
-#            told and one line, the developer's own not told and nothing
-#            refused; at least 50 cases (signin-check.sh)
+#            host key told once, a second host told, a known one told once
+#            in each session, nine in an hour eight told and one line, the
+#            developer's own not told and nothing refused; at least 51 cases
+#            (signin-check.sh)
 #   Elevate  a session becoming root (R-042): sudo, su, login and a set-ID
 #            root file refused to a stand-in session and recorded, each beside
 #            the developer's own, allowed, and a decoy privacy database kept
@@ -90,7 +91,7 @@
 #   Programs what a session runs, told and never refused (R-103): a program of
 #            each named kind, and each act told by a command's arguments, pipe,
 #            environment or what started it, each beside the developer's own,
-#            and none with the setting off; at least 121 cases
+#            and none with the setting off; at least 125 cases
 #            (programs-check.sh)
 #   Disguise a file a session makes or runs whose name or place is made to be
 #            taken for something else, told and never refused (R-045), each
@@ -99,7 +100,7 @@
 #   Records  a session's change to a command history, a mailbox or a mail rule
 #            refused (R-044), each beside the developer's own, let through and
 #            told with the setting told, and not judged with it off; at least
-#            67 cases (records-check.sh)
+#            69 cases (records-check.sh)
 #   Connections a session's connections told from its sockets, with no filter
 #            (R-023), each beside the developer's own, and none with the
 #            setting off; at least 37 cases (connections-check.sh)
@@ -107,7 +108,7 @@
 #            the firewall's, packet filter's, assessment's, trust store's and
 #            disk tools' changes refused as root through sudo, the places of
 #            the settings kept, reads let through, each beside the developer's
-#            own; at least 101 cases
+#            own; at least 105 cases
 #            (system-settings-check.sh)
 #   Attack   ATT&CK waves B and C as built: each new credential refused to
 #            a stand-in session's read and each new persistence place to its

@@ -2,7 +2,7 @@
 # Host test of the sign-in checks' shared question script
 # (scripts/signin-query.py) and of the Linux check
 # (scripts/linux/signin-check.sh): the questions answer right over a
-# synthetic decision log and each of sixteen mutants of them is told apart; a
+# synthetic decision log and each of seventeen mutants of them is told apart; a
 # log with none of R-039's records fails each case that counts a record and
 # passes the three that count none; the check refuses to run, with nothing
 # made, outside root, outside a virtual machine, in a container, beside a
@@ -65,7 +65,7 @@ if command -v dash > /dev/null; then
 fi
 "$PY" -I -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$query" && pass "signin-query.py compiles" || fail "signin-query.py does not compile"
 
-# 2. The questions, over a synthetic log, and sixteen mutants of them. The
+# 2. The questions, over a synthetic log, and seventeen mutants of them. The
 # battery is the one place that knows each answer.
 cat > "$T/battery.py" << 'EOF'
 import json, subprocess, sys
@@ -92,6 +92,7 @@ lines = [
     rec(would="deny", sent="allow"),
     rec(path="SHA256:F4", args=("new", "h4"), tripwire=[{"x": 1}]),
     rec(agent=False, path="SHA256:F5"),
+    rec(path="SHA256:F7", args=("known", "h7")),
     rec(rule="R-007", path="SHA256:F1"),
     "not json at all",
     '{"rule": "R-039", "would": "lo',
@@ -104,7 +105,7 @@ empty = work + "/empty.jsonl"
 open(empty, "w").write("")
 
 QUESTIONS = [
-    ("told", "F1"), ("told", "F2"), ("told", "F3"), ("told", "F4"), ("told", "F5"), ("told", "F6"),
+    ("told", "F1"), ("told", "F2"), ("told", "F3"), ("told", "F4"), ("told", "F5"), ("told", "F6"), ("told", "F7"), ("known", "F7"), ("known", "F1"),
     ("hint", "F1"), ("hint", "F2"), ("hint", "F4"), ("hint", "F3"), ("hint", "F6"),
     ("actor", "F1"), ("actor", "F3"),
     ("summaries",), ("all",), ("refused",), ("charged",), ("outside",), ("hosts",),
@@ -144,6 +145,9 @@ told F3 = 0
 told F4 = 1
 told F5 = 0
 told F6 = 1
+told F7 = 0
+known F7 = 1
+known F1 = 0
 hint F1 = h1
 hint F2 =
 hint F4 = h4
@@ -152,12 +156,12 @@ hint F6 = h6
 actor F1 = 4242 /usr/bin/ssh
 actor F3 =
 summaries = 1
-all = 9
+all = 10
 refused = 2
 charged = 1
 outside = 1
 hosts = 4"
-[ "$(cat "$T/answers.txt")" = "$want" ] && pass "the questions answer right over a log of every shape: a repeat with another hint and process, an unrecorded key, a summary, a refusal and a refusal observed, a charge, a record outside a session, another rule's, a line that is none" || {
+[ "$(cat "$T/answers.txt")" = "$want" ] && pass "the questions answer right over a log of every shape: a repeat with another hint and process, an unrecorded key, a known one, a summary, a refusal and a refusal observed, a charge, a record outside a session, another rule's, a line that is none" || {
 	fail "the questions answer wrong:"
 	diff "$T/answers.txt" - << EOF
 $want
@@ -184,8 +188,9 @@ mutant not-told 'r.get("would") == "log"' 'r.get("would") != "log"'
 mutant sent-denied 'r.get("sent") == "allow"' 'r.get("sent") == "deny"'
 mutant needs-no-session 'r.get("agent") is not None' 'r.get("agent") is None'
 mutant unrecorded-not-counted 'first(r) in HOSTS)
-    if question == "hint"' 'first(r) in ("new",))
-    if question == "hint"'
+    if question == "known"' 'first(r) in ("new",))
+    if question == "known"'
+mutant known-is-any-host 'first(r) == "known")' 'first(r) in HOSTS)'
 mutant summary-inverted 'first(r) == "summary")' 'first(r) != "summary")'
 mutant refused-by-sent-only 'r.get("sent") == "deny" or r.get("would") == "deny"' 'r.get("sent") == "deny"'
 mutant charged-inverted 'if r.get("tripwire"))' 'if not r.get("tripwire"))'

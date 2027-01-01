@@ -133,6 +133,15 @@ fn reached_at(b: &Block) -> String {
     }
 }
 
+/// What a raw or packet socket lets a program do.
+const RAW_SOCKET: &str = "open a raw or packet socket, which can read and send traffic by no address Guard judges";
+
+/// Whether a network block is of a raw or packet socket, which goes to no
+/// address.
+fn raw_socket(b: &Block) -> bool {
+    b.detail.as_deref() == Some(policy::net::reason(policy::net::Class::RawSocket))
+}
+
 /// What a block calls a program that had ended before it was named.
 const ENDED: &str = "a program that has ended";
 
@@ -212,6 +221,9 @@ fn title_noun(b: &Block) -> &'static str {
         ("copilot_cli_login", _) => "your Copilot CLI login",
         ("opencode_login", _) => "your OpenCode login",
         ("aider_login", _) => "your Aider login",
+        ("kiro_login", _) => "your Kiro CLI login",
+        ("cline_login", _) => "your Cline login",
+        ("openclaw_login", _) => "your OpenClaw login",
         ("kube_config", _) => "your Kubernetes credentials",
         ("docker_config", _) => "your container registry logins",
         ("terraform_token", _) => "your Terraform token",
@@ -255,6 +267,9 @@ fn consumer(b: &Block) -> Option<&'static str> {
         "copilot_cli_login" => Some("Copilot CLI itself"),
         "opencode_login" => Some("OpenCode itself"),
         "aider_login" => Some("Aider itself"),
+        "kiro_login" => Some("Kiro CLI itself"),
+        "cline_login" => Some("Cline itself"),
+        "openclaw_login" => Some("OpenClaw itself"),
         "kube_config" => Some("kubectl"),
         "docker_config" => Some("the Docker CLI"),
         "terraform_token" => Some("Terraform"),
@@ -384,7 +399,11 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
     Some(match layer(b) {
         Some(l @ (Layer::OtherApp | Layer::SignIn | Layer::Evade | Layer::Program | Layer::Device)) => layer_why(b, l),
         Some(Layer::Planting) if agents && (on_path(b) || installed(b)) => "agents install programs and packages as ordinary work, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if agents && application(b) => "agents install and update applications as ordinary work, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if application(b) && matches!(b.kind, AgentKind::Exposed | AgentKind::Content) => "an application may update itself through a program it starts, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if policy::packaged::of_what(&b.what).is_some() => "installing a package can change this file as well, so Guard tells you and does not stop it",
         Some(Layer::Planting) if in_its_project(b) => "an agent may change these inside its own project, so Guard tells you and does not stop it",
+        None if b.rule == policy::reads::RULE => "an agent may be asked what was run before, so Guard tells you the first time in a session and does not stop it",
         Some(Layer::Bulk) if changed_widely(b).is_some() => "it was started in a home folder, so Guard has no project to tell its work from your files by",
         Some(Layer::Bulk) if !bulk_told_at_any_pace(b) => "it was slower than what Guard stops",
         Some(Layer::Volume) if b.kind.class() == model::OriginClass::Package => {
@@ -857,6 +876,11 @@ fn program_kind(b: &Block) -> &'static str {
         Some(Class::Virtual) => "a program that runs a virtual machine, inside which Guard sees nothing",
         Some(Class::AttributeStore) => "which puts a large value in a file's attributes, where its contents and size do not show it",
         Some(Class::SleepChanged) => "which changes when this machine sleeps or wakes",
+        Some(Class::AuditChanged) => "which changes what this machine's audit records",
+        Some(Class::FirewallChanged) => "which changes this machine's firewall",
+        Some(Class::KernelSetting) => "which changes a kernel setting, or whether SELinux enforces its policy",
+        Some(Class::SnapshotDeleted) => "which deletes a snapshot or a volume that files could be brought back from",
+        Some(Class::LauncherNamed) => "which was given a flag that has it start another program",
         None => "a program of a kind Guard tells you of",
     }
 }
@@ -1223,7 +1247,7 @@ fn settings_change(b: &Block, home: Option<&str>) -> (String, &'static str, &'st
                 Some(policy::settings::Place::Firewall) => (format!("change the firewall's preferences ({path})"), "Changing the Firewall", "no session may change the machine's firewall"),
                 Some(policy::settings::Place::Trust) => (format!("change a trust store ({path})"), "Changing What the Mac Trusts", "no session may change what the Mac trusts"),
                 Some(policy::settings::Place::Protections) => (format!("change the preferences for updates, downloads or backups ({path})"), "Changing the Mac's Protections", NONE),
-                Some(policy::settings::Place::Logs) => (format!("write to the system's logs ({path})"), "Erasing the System's Logs", "no session may erase the system's logs"),
+                Some(policy::settings::Place::Logs) => (format!("{} the system's logs ({path})", if b.event == "delete" { "delete one of" } else { "write to" }), "Erasing the System's Logs", "no session may erase the system's logs"),
                 None => (format!("change the machine's settings ({path})"), "Changing the Machine's Settings", NONE),
             }
         }
@@ -1287,6 +1311,11 @@ fn installed(b: &Block) -> bool {
     policy::persist::installed_code(&b.file)
 }
 
+/// Whether a block of R-013 is about an installed application.
+fn application(b: &Block) -> bool {
+    b.what == policy::bundles::APPLICATION.what
+}
+
 /// What a block of R-013 was about, as a phrase that follows "tried to".
 fn planting_tried(b: &Block, home: Option<&str>) -> String {
     let path = shown(&b.file, home);
@@ -1307,6 +1336,7 @@ fn planting_tried(b: &Block, home: Option<&str>) -> String {
     }
     match b.event.as_str() {
         "create" => format!("create {path}"),
+        "delete" => format!("remove {path}"),
         "truncate" => format!("empty {path}"),
         "rename" | "link" | "clone" | "copy" | "exchangedata" => format!("replace {path}"),
         _ => format!("write to {path}"),
@@ -1588,6 +1618,7 @@ fn layer_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
         (Layer::KeychainItems, _) => "export or dump the Keychain's items, with security".to_owned(),
         // Names the destination and, where one is kept, the class it was
         // given (R-023's one argument), or how much was sent.
+        (Layer::Network, _) if raw_socket(b) => RAW_SOCKET.to_owned(),
         (Layer::Network, _) => match (amount_sent(b), b.detail.as_deref()) {
             (Some(a), _) => format!("send to {}, and {}", reached_at(b), a.words()),
             (_, Some(class)) => format!("connect to {}, {class}", reached_at(b)),
@@ -1638,6 +1669,9 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         }
         Layer::Planting if b.profile().planting_refused && installed(b) => {
             "code a package runs while it is installed or built may change installed code only inside its own folder"
+        }
+        Layer::Planting if b.profile().planting_refused && application(b) => {
+            "code a package runs while it is installed or built may never change an installed application"
         }
         Layer::Planting if b.profile().planting_refused => {
             "code a package runs while it is installed or built may never change a startup, shell or settings file"
@@ -2649,6 +2683,7 @@ fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
             format!("{}{}", tried.split(" (").next().unwrap_or_default(), if packet { ", though macOS may not have allowed it" } else { "" })
         }
         Layer::Password if names_the_words(b) => "run AppleScript that could show a password box".to_owned(),
+        Layer::Network if raw_socket(b) => "open a raw or packet socket, which can read what others send".to_owned(),
         Layer::Network => {
             let at = match b.file.strip_suffix(')').and_then(|f| f.split_once(" (")) {
                 Some((at, name)) => format!("{}, which it looked up as {}", crate::saying::host(at), crate::saying::host(name)),
@@ -2704,9 +2739,10 @@ fn planting_noun(b: &Block) -> String {
         _ if general && place == "(unknown)" => "a file with no known path",
         "Node.js a version manager installed" => "a version manager's Node.js",
         "Login Items store" => "your login items",
-        "trust store source" => "the list of trusted certificates",
+        "trust store source" | "list of trusted certificates" => "the list of trusted certificates",
         "browser's or mail reader's handler choices" => "which apps open links and files",
         "cron or at job" => "a scheduled job",
+        "list of the machine's accounts" => "this computer's accounts",
         what => return article(what),
     }
     .to_owned()
@@ -2720,6 +2756,8 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             .if_allowed("If you did not expect it, look at that file."),
         Layer::Planting if installed(b) => Act::new("changing installed code", "changed installed code", "Nothing was changed.")
             .if_allowed("If you did not expect it, look at that file."),
+        Layer::Planting if application(b) => Act::new("changing an installed application", "changed an installed application", "Nothing was changed.")
+            .if_allowed("If you did not ask for it to be updated, reinstall that application."),
         Layer::Planting => {
             let what = planting_noun(b);
             Act::new(format!("changing {what}"), format!("changed {what}"), "Nothing was changed.").worry(planting_worry(&b.what)).if_allowed(match b.event.as_str() {
@@ -2767,6 +2805,9 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             let size = amount_sent(b).map_or_else(String::new, |a| policy::net::size(a.bytes));
             Act::new(format!("sending {size} from this computer"), format!("sent {size} from this computer"), String::new())
                 .if_allowed("If you did not expect that much to be sent, stop the agent.")
+        }
+        Layer::Network if raw_socket(b) => {
+            Act::new("getting raw access to the network", "got raw access to the network", "Nothing was read.").if_allowed("If you did not ask for a tool that watches the network, stop the agent.")
         }
         Layer::Network => {
             let act = Act::new("connecting to a new address", "connected to a new address", "Nothing was sent.").if_allowed("If you do not know that address, stop the agent.");
@@ -2936,7 +2977,10 @@ fn elevate_act(b: &Block) -> Act {
 /// system log or a mail store. A removal on Linux is told once it is made.
 fn traces_act(b: &Block, platform: Platform) -> Act {
     use policy::traces::Kind;
-    let kind = policy::traces::place_on(platform, b.protected_path().as_bytes()).map(|p| p.kind);
+    let kind = match platform {
+        Platform::MacOs => policy::traces::mac::kind_at(b.protected_path()),
+        _ => policy::traces::place_on(platform, b.protected_path().as_bytes()).map(|p| p.kind),
+    };
     let what = match kind {
         Some(Kind::ShellHistory | Kind::ToolHistory) => "your command history",
         Some(Kind::MailSpool | Kind::MailRule) => "your mail",
@@ -3145,7 +3189,7 @@ fn agent_tried(b: &Block, home: Option<&str>) -> String {
             (Layer::OtherApp, _) if b.event == "open" => "have another application open something".to_owned(),
             (Layer::OtherApp, _) if b.event == "connect" => format!("connect to {}", engine(b)),
             (Layer::OtherApp, _) if b.event == "osascript" => "ask another application to act through AppleScript".to_owned(),
-            (Layer::Network, _) => format!("connect to {}", reached_at(b)),
+            (Layer::Network, _) if !raw_socket(b) => format!("connect to {}", reached_at(b)),
             // Not how many it takes, nor how fast, which would say how far a
             // session may go unnoticed.
             (Layer::Bulk, _) if b.outcome == Outcome::Told => "change many files outside its project".to_owned(),
@@ -4691,6 +4735,33 @@ pub(crate) mod tests {
         assert!(body.starts_with("Guard allowed it.") && body.contains("tcp:93.184.216.34:443"), "{body}");
         let line = log_line(&b, None);
         assert!(line.contains("Allowed “curl” to connect to “tcp:93.184.216.34:443”"), "{line}");
+    }
+
+    /// A raw socket goes to no address, so nothing said of one names a
+    /// connection.
+    #[test]
+    fn a_raw_sockets_words_name_no_address() {
+        let b = Block {
+            rule: policy::net::RULE.into(),
+            event: "connect".into(),
+            what: policy::net::NETWORK.what.into(),
+            credential: "network".into(),
+            tier: 0,
+            file: "packet socket".into(),
+            detail: Some(policy::net::reason(policy::net::Class::RawSocket).into()),
+            process: "/usr/bin/tcpdump".into(),
+            outcome: Outcome::Told,
+            ..block()
+        };
+        let line = log_line(&b, None);
+        assert!(line.contains("Allowed “tcpdump” to open a raw or packet socket") && line.contains("R-023"), "{line}");
+        let (title, body) = notification(&b, None);
+        assert_eq!(title, "Claude Code got raw access to the network");
+        assert!(body.contains("open a raw or packet socket"), "{body}");
+        for said in [line, body, agent_message(&b, None)] {
+            assert!(!said.contains("connect to") && !said.contains("address, stop"), "{said}");
+        }
+        assert!(allow_hint_on(&b, None, Platform::Linux).is_none());
     }
 
     /// The Mac's network blocks (R-023),
@@ -6459,10 +6530,59 @@ pub(crate) mod tests {
         assert!(!in_its_project(&told) && !log_entry(&told, None, Platform::MacOs, false).contains("inside its own project"));
     }
 
+    /// An installed application changed: refused to a script, and told of an
+    /// agent, which installs and updates them as ordinary work.
+    #[test]
+    fn a_change_to_an_installed_application_says_so() {
+        let what = policy::bundles::APPLICATION.what;
+        let mut script = planted("write", "/Applications/Chat.app/Contents/Resources/app.asar", what);
+        script.kind = AgentKind::InstallScript;
+        let line = log_line(&script, None);
+        assert!(line.contains("trying to write to “/Applications/Chat.app/Contents/Resources/app.asar” (installed application, rule R-013)"), "{line}");
+        let (title, body) = notification(&script, None);
+        assert_eq!(title, "A package was stopped changing an installed application");
+        assert!(body.contains("Nothing was changed."), "{body}");
+        let why = |b: &Block| log_entry(b, None, Platform::MacOs, false);
+        assert!(why(&script).contains("Why: code a package runs while it is installed or built may never change an installed application."), "{}", why(&script));
+        let gone = planted("delete", "/Applications/Chat.app/Contents/MacOS/Chat", what);
+        assert!(log_line(&gone, None).contains("trying to remove “/Applications/Chat.app/Contents/MacOS/Chat”"), "{}", log_line(&gone, None));
+        let mut told = planted("write", "/Applications/Chat.app/Contents/Resources/app.asar", what);
+        told.outcome = Outcome::Told;
+        let (title, body) = notification(&told, None);
+        assert_eq!(title, "Claude Code changed an installed application");
+        assert!(body.contains("If you did not ask for it to be updated, reinstall that application."), "{body}");
+        assert!(why(&told).contains("Why: agents install and update applications as ordinary work, so Guard tells you and does not stop it."), "{}", why(&told));
+        told.kind = AgentKind::Exposed;
+        assert!(why(&told).contains("Why: an application may update itself through a program it starts, so Guard tells you and does not stop it."), "{}", why(&told));
+    }
+
+    /// A change to a file that installing a package changes as well is told of
+    /// every session, a script's too, and says why it went on.
+    #[test]
+    fn a_change_to_a_file_a_package_install_changes_says_so() {
+        for (kind, file, noun) in [
+            (policy::packaged::Kind::Accounts, "/etc/passwd", "this computer's accounts"),
+            (policy::packaged::Kind::LoginModule, "/usr/lib/security/pam_unix.so", "a PAM module"),
+            (policy::packaged::Kind::Trusted, "/etc/ssl/certs/ca-certificates.crt", "the list of trusted certificates"),
+            (policy::packaged::Kind::Unit, "/usr/lib/systemd/system/x.service", "an installed systemd unit"),
+            (policy::packaged::Kind::DeviceRule, "/run/udev/rules.d/99-x.rules", "an installed udev file"),
+        ] {
+            for (session, who) in [(AgentKind::ClaudeCode, "Claude Code"), (AgentKind::InstallScript, "A package")] {
+                let mut told = planted("rename", file, kind.protected().what);
+                told.outcome = Outcome::Told;
+                told.kind = session;
+                let (title, body) = notification_on(&told, None, Platform::Linux);
+                assert_eq!(title, format!("{who} changed {noun}"));
+                assert!(body.contains("Guard allowed it.") && !body.contains("Nothing was changed"), "{body}");
+                let line = log_entry(&told, None, Platform::Linux, false);
+                assert!(line.ends_with("Why: installing a package can change this file as well, so Guard tells you and does not stop it."), "{line}");
+            }
+        }
+    }
+
     /// Installed code is worded as itself, not as a program put on the
     /// PATH nor as a project's settings.
-    /// macOS's alone: R-013 is not built on Linux, and its places here are
-    /// Homebrew's and `~/Library`'s.
+    /// macOS's alone: its places here are Homebrew's and `~/Library`'s.
     #[cfg(target_os = "macos")]
     #[test]
     fn installed_code_is_refused_or_told_in_plain_words() {
@@ -7313,6 +7433,24 @@ pub(crate) mod tests {
         assert!(line.contains("Allowed “zsh” to open an input device (screen, clipboard or input device, rule R-035)."), "{line}");
     }
 
+    /// An agent's read of a shell's history is said to be let through, and why.
+    #[test]
+    fn an_agents_read_of_a_shell_history_is_said_and_why() {
+        let b = Block { rule: "R-022".into(), event: "open".into(), what: policy::reads::HISTORY.what.into(), credential: "script_secrets".into(), file: "/Users/dev/.zsh_history".into(), outcome: Outcome::Told, kind: AgentKind::ClaudeCode, ..block() };
+        assert_eq!(notification(&b, None).0, "Claude Code read your shell history");
+        assert!(log_entry(&b, None, Platform::MacOs, false).ends_with("Why: an agent may be asked what was run before, so Guard tells you the first time in a session and does not stop it."));
+    }
+
+    /// The known hosts are said as such by each system's own table.
+    #[test]
+    fn the_known_hosts_emptied_or_replaced_are_named_on_both_systems() {
+        for (platform, home) in [(Platform::MacOs, "/Users/dev"), (Platform::Linux, "/home/dev")] {
+            let act = |event| traces_act(&trace(event, &format!("{home}/.ssh/known_hosts"), Outcome::Told), platform);
+            assert!(format!("{:?}", act("delete")).contains("deleted the list of hosts you know"), "{home}");
+            assert!(format!("{:?}", act("truncate")).contains("emptied the list of hosts you know"), "{home}");
+        }
+    }
+
     /// R-044's line on macOS, the same.
     #[test]
     fn the_records_have_their_status_line_by_the_setting() {
@@ -7421,6 +7559,11 @@ pub(crate) mod tests {
             ("/usr/bin/x", "virtual", "a program that runs a virtual machine, inside which Guard sees nothing"),
             ("/usr/bin/x", "attribute-store", "which puts a large value in a file's attributes, where its contents and size do not show it"),
             ("/usr/bin/x", "sleep-changed", "which changes when this machine sleeps or wakes"),
+            ("/usr/sbin/auditctl", "audit-changed", "which changes what this machine's audit records"),
+            ("/usr/sbin/nft", "firewall-changed", "which changes this machine's firewall"),
+            ("/usr/sbin/sysctl", "kernel-setting", "which changes a kernel setting, or whether SELinux enforces its policy"),
+            ("/usr/bin/btrfs", "snapshot-deleted", "which deletes a snapshot or a volume that files could be brought back from"),
+            ("/opt/x/x", "launcher-named", "which was given a flag that has it start another program"),
         ] {
             let b = ran(file, Some(class), AgentKind::InstallScript, Outcome::Told);
             let name = file.rsplit('/').next().unwrap();
@@ -7631,6 +7774,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             ("write", "/Library/Preferences/com.apple.alf.plist", "Claude Code was stopped changing the firewall", "change the firewall's preferences (“/Library/Preferences/com.apple.alf.plist”)", "no session may change the machine's firewall"),
             ("create", "/Library/Security/Trust Settings/Admin.plist", "Claude Code was stopped changing what the Mac trusts", "change a trust store (“/Library/Security/Trust Settings/Admin.plist”)", "no session may change what the Mac trusts"),
             ("write", "/private/var/log/system.log", "Claude Code was stopped erasing the system's logs", "write to the system's logs (“/private/var/log/system.log”)", "no session may erase the system's logs"),
+            ("delete", "/private/var/log/system.log", "Claude Code was stopped erasing the system's logs", "delete one of the system's logs (“/private/var/log/system.log”)", "no session may erase the system's logs"),
         ] {
             let b = change(event, file, Outcome::Denied);
             let (t, body) = notification(&b, None);
@@ -7676,7 +7820,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             ("R-035", "input", "screen, clipboard or input device", &["screencapture", "pbpaste", "screen service", "clipboard service", "input device"][..]),
             ("R-036", "volume", "removable or shared volume", &["open", "write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]),
             ("R-036", "volume", "synced folder", &["write", "create", "truncate", "copy", "rename", "link", "clone", "exchangedata"]),
-            ("R-037", "settings", "machine settings", &["socketfilterfw", "pfctl", "spctl", "csrutil", "nvram", "diskutil", "dd", "asr", "newfs", "log", "fdisk", "gpt", "pdisk", "fdesetup", "networksetup", "profiles", "security", "defaults", "write", "create", "rename"]),
+            ("R-037", "settings", "machine settings", &["socketfilterfw", "pfctl", "spctl", "csrutil", "nvram", "diskutil", "dd", "asr", "newfs", "log", "fdisk", "gpt", "pdisk", "fdesetup", "networksetup", "profiles", "security", "defaults", "write", "create", "rename", "delete"]),
         ] {
             for event in events {
                 for outcome in [Outcome::Denied, Outcome::WouldDeny, Outcome::Told] {
@@ -8203,6 +8347,9 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             ("copilot_cli_login", "Copilot CLI login", "Copilot CLI itself"),
             ("opencode_login", "OpenCode login", "OpenCode itself"),
             ("aider_login", "Aider login", "Aider itself"),
+            ("kiro_login", "Kiro CLI login", "Kiro CLI itself"),
+            ("cline_login", "Cline login", "Cline itself"),
+            ("openclaw_login", "OpenClaw login", "OpenClaw itself"),
         ] {
             b.credential = credential.into();
             assert_eq!(notification(&b, None).0, format!("Claude Code was stopped reading your {noun}"));

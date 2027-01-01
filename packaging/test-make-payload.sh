@@ -226,5 +226,20 @@ else
 	fail "a build whose strip failed: exit $rc: $(cat "$T/strip.log")"
 fi
 
+# A payload may be built over an earlier one, and over nothing else.
+mkdir -p "$T/earlier/bin" "$T/earlier/guardd.app" "$T/earlier/Guard.app"
+for f in VERSION TOOLCHAIN SHA256SUMS $LICENCES; do : > "$T/earlier/$f"; done
+if (payload_out_ok "$T/earlier" && payload_out_ok "$T/none") 2> /dev/null; then
+	pass "a payload may be built over an earlier one, and into a new folder"
+else
+	fail "an earlier payload, or a new folder, is refused"
+fi
+: > "$T/earlier/notes.txt"
+if (payload_out_ok "$T/earlier") 2> /dev/null; then
+	fail "a folder that holds something else is taken for a payload"
+else
+	pass "a folder that holds something else is refused"
+fi
+
 echo "test-make-payload: $passes passed, $fails failed"
 [ "$fails" = 0 ]

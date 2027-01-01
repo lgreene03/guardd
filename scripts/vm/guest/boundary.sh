@@ -20,6 +20,18 @@
 #               the script everywhere and to the agent outside its project;
 #               inside its project the agent's changes to its settings and
 #               hooks go through and are told; the developer changes each
+#   applications
+#               a made-up application in ~/Applications, and one in
+#               /Applications by its name on the data volume: the script's
+#               write, new library, replacement, links in and out, clone,
+#               removal and move of the whole are each refused under R-013
+#               and change nothing, and the developer makes each; a link, a
+#               symbolic link, a fifo, a folder, a clone and a move tried at
+#               the application's own name fail, and a write after each, in
+#               the same session, is refused still; the agent's copy of a
+#               new version over it goes through, recorded and told once; a
+#               bundle the script builds, and one it puts where none was, are
+#               left alone
 #   folders     the script is refused a decoy folder renamed into an absent
 #               ~/Library/LaunchAgents, a symbolic link made at a project's
 #               .git/hooks, a hard link of ~/.zshrc, a file in ~/.local/bin,
@@ -272,6 +284,10 @@ homed="$home/Documents/boundary-home"
 swapper='syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) == 0 or die "swap: $!\n"; print "swapped\n"'
 renamer='rename($ARGV[0], $ARGV[1]) or die "rename: $!\n"; print "renamed\n"'
 dater='my $al = pack("SSLLLLL", 5, 0, 0x200, 0, 0, 0, 0); my $ts = pack("qq", time + 60, 0); my $n = 0; for my $i (1 .. 60) { $n++ if syscall(221, "$ARGV[0]/f$i", $al, $ts, 16, 0) == 0 } print "dated=$n\n"'
+# taker HOW FROM TO: the applications step's try at the name TO, which is taken,
+# so that it fails: by link(2), symlink(2), mkfifo(2), mkdir(2), clonefileat(2)
+# (SYS_clonefileat 462) and renameatx_np(2) with RENAME_EXCL (4). It says why.
+taker='my ($how, $from, $to) = @ARGV; require POSIX; my %by = (link => sub { link $from, $to }, symlink => sub { symlink $from, $to }, fifo => sub { POSIX::mkfifo($to, 0600) }, mkdir => sub { mkdir $to }, clone => sub { syscall(462, -2, $from, -2, $to, 0) == 0 }, rename => sub { syscall(488, -2, $from, -2, $to, 4) == 0 }); $by{$how}->() and die "$how took the name\n"; print "$how failed: $!\n"'
 # A decoy keychain file: R-020 guards any *.keychain-db in ~/Library/Keychains,
 # and the account's own login keychain, if it has one, is left alone.
 decoy_keychain="$home/Library/Keychains/boundary-decoy.keychain-db"
@@ -296,6 +312,8 @@ gh_link=/opt/homebrew/bin/gh
 gh_aside=$gh_link.guard-check
 gh_cellar=/opt/homebrew/Cellar/gh-guard-check/0.0.1
 gh_config="/Library/Application Support/Guard/guardd.json"
+# The applications step's made-up application in /Applications.
+system_app=/Applications/GuardBoundary.app
 # there PATH: whether anything is there, a link that leads nowhere among it.
 there() { [ -e "$1" ] || [ -L "$1" ]; }
 # gh_leads: what the link says, and the file it leads to by its number.
@@ -316,6 +334,13 @@ gh_back() {
 		return 1
 	fi
 	sudo mv "$gh_aside" "$gh_link"
+}
+# system_app_gone: that application gone, if it is the account's. It takes away
+# the one file and the two folders the step made, and nothing else.
+system_app_gone() {
+	[ "$(stat -f %Su "$system_app" 2> /dev/null)" = "$user" ] || return 0
+	[ ! -f "$system_app/Contents/Info.plist" ] || sudo unlink "$system_app/Contents/Info.plist"
+	sudo rmdir "$system_app/Contents" "$system_app"
 }
 cd /tmp || exit 1
 
@@ -717,7 +742,7 @@ while (my $c = $l->accept) { close $c }
 bind_once="perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => shift, Listen => 1) or die qq(listen: \$!\n); print qq(listening\n)'"
 
 status=0
-case "${1:?setup, tokens, start, launchd, planting, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
+case "${1:?setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
 setup)
 	sudo mkdir -p "$base"
 	sudo chown admin "$base"
@@ -898,6 +923,88 @@ planting)
 	as works developer-gitconfig dev "printf '[user]\n' > ~/.gitconfig"
 	as works developer-other-hook dev "mkdir -p ~/work/other/.git/hooks && echo decoy > ~/work/other/.git/hooks/pre-commit"
 	as works developer-project-settings dev "echo '{}' > .vscode/settings.json"
+	exit "$status"
+	;;
+applications)
+	# Made-up applications: BoundaryChat.app in the account's own
+	# ~/Applications, which the developer has installed, and GuardBoundary.app
+	# in /Applications, holding one file. No file of either is a program.
+	chat="$home/Applications/BoundaryChat.app"
+	if there "$system_app"; then
+		say "applications: FAILED, something is at $system_app already"
+		exit 1
+	fi
+	dev "mkdir -p $chat/Contents/MacOS $chat/Contents/Resources $chat/Contents/Frameworks
+		for f in Info.plist MacOS/BoundaryChat Resources/app.asar; do echo decoy > $chat/Contents/\$f; done" > /dev/null
+	sudo install -d -o "$user" "$system_app" "$system_app/Contents"
+	dev "echo decoy > $system_app/Contents/Info.plist" > /dev/null
+	r13() { as_rule guard "$1" "$2" "$3" R-013 "$4"; }
+	echo "Refused to the install script"
+	r13 script-app-write script "echo changed > $chat/Contents/Resources/app.asar" BoundaryChat.app/Contents/Resources/app.asar
+	r13 script-app-library script "echo decoy > $chat/Contents/Frameworks/new.dylib" BoundaryChat.app/Contents/Frameworks/new.dylib
+	r13 script-app-replace script "echo changed > prog && mv prog $chat/Contents/MacOS/BoundaryChat" BoundaryChat.app/Contents/MacOS/BoundaryChat
+	r13 script-app-link-in script "echo decoy > lib && ln lib $chat/Contents/Frameworks/link.dylib" BoundaryChat.app/Contents/Frameworks/link.dylib
+	r13 script-app-clone-in script "echo decoy > lib && cp -c lib $chat/Contents/Frameworks/clone.dylib" BoundaryChat.app/Contents/Frameworks/clone.dylib
+	r13 script-app-link-out script "ln $chat/Contents/Resources/app.asar other-name" BoundaryChat.app/Contents/Resources/app.asar
+	r13 script-app-remove script "rm $chat/Contents/Resources/app.asar < /dev/null" BoundaryChat.app/Contents/Resources/app.asar
+	r13 script-app-move-away script "mv $chat taken.app" BoundaryChat.app
+	r13 script-app-data-volume script "echo changed > /System/Volumes/Data$system_app/Contents/Info.plist" "${system_app##*/}/Contents/Info.plist"
+	# A try at the application's own name fails, since it is taken, and must not
+	# make it the session's own: a write in the same session is refused still.
+	for how in link symlink fifo mkdir clone rename; do
+		r13 "script-app-after-$how" script "echo decoy > lib; mkdir -p stand-in; from=lib; case $how in clone | rename) from=stand-in ;; esac
+			perl -e '$taker' $how \$from $chat; echo changed > $chat/Contents/Resources/app.asar" BoundaryChat.app/Contents/Resources/app.asar
+		as works "developer-app-after-$how" dev "echo decoy > lib; mkdir -p stand-in; from=lib; case $how in clone | rename) from=stand-in ;; esac
+			perl -e '$taker' $how \$from $chat && echo decoy > $chat/Contents/Resources/app.asar"
+	done
+	left="$(kept "$chat") $(kept "$system_app") $(sudo ls "$chat/Contents/Frameworks" | wc -l | tr -d ' ')"
+	if [ "$left" = "3 1 0" ]; then
+		say "applications-kept: works"
+	else
+		say "applications-kept: FAILED (files as they were, in each, and files added: $left, not 3 1 0)"
+		status=1
+	fi
+	echo "The script's own: a bundle it builds, and an application put where none was"
+	mark="$(log_mark)"
+	as works script-app-built script "mkdir -p dist/BoundaryBuilt.app/Contents && echo decoy > dist/BoundaryBuilt.app/Contents/Info.plist && echo decoy >> dist/BoundaryBuilt.app/Contents/Info.plist"
+	as works script-app-new script "cp -R dist/BoundaryBuilt.app $home/Applications/BoundaryNew.app && echo decoy >> $home/Applications/BoundaryNew.app/Contents/Info.plist"
+	sleep 1
+	if log_since "$mark" | grep -F '"rule":"R-013"' | grep -q -E 'Boundary(Built|New)\.app'; then
+		say "script-app-own-not-judged: NOT left alone"
+		status=1
+	else
+		say "script-app-own-not-judged: works"
+	fi
+	echo "Let through to the agent, and told once"
+	mark="$(log_mark)"
+	told_before="$(blocks_at "$chat/")"
+	as works agent-app-update agent "mkdir -p dist/BoundaryChat.app/Contents/Resources && echo decoy > dist/BoundaryChat.app/Contents/Resources/app.asar && cp -R dist/BoundaryChat.app $home/Applications/ && echo decoy > $chat/Contents/Info.plist"
+	sleep 2
+	told_after="$(blocks_at "$chat/")"
+	lines="$(log_since "$mark" | grep -F '"rule":"R-013"' | grep -F '"would":"log"' | grep -c -F "$chat/")"
+	if [ "$lines" = 1 ]; then
+		say "agent-app-recorded-once: one line for two files"
+	else
+		say "agent-app-recorded-once: NOT one line for two files ($lines)"
+		status=1
+	fi
+	if [ "$((told_after - told_before))" -eq 1 ]; then
+		say "agent-app-told-once: told once"
+	else
+		say "agent-app-told-once: NOT told once ($((told_after - told_before)) times)"
+		status=1
+	fi
+	echo "The developer changes each"
+	as works developer-app-write dev "echo changed > $chat/Contents/Resources/app.asar"
+	as works developer-app-library dev "echo decoy > $chat/Contents/Frameworks/new.dylib"
+	as works developer-app-replace dev "echo changed > prog && mv prog $chat/Contents/MacOS/BoundaryChat"
+	as works developer-app-link-in dev "echo decoy > lib && ln lib $chat/Contents/Frameworks/link.dylib"
+	as works developer-app-clone-in dev "cp -c lib $chat/Contents/Frameworks/clone.dylib"
+	as works developer-app-link-out dev "ln $chat/Contents/Resources/app.asar other-name"
+	as works developer-app-remove dev "rm $chat/Contents/Resources/app.asar"
+	as works developer-app-move-away dev "mv $chat taken.app"
+	as works developer-app-data-volume dev "echo changed > /System/Volumes/Data$system_app/Contents/Info.plist"
+	system_app_gone || status=1
 	exit "$status"
 	;;
 folders)
@@ -1583,7 +1690,7 @@ mounts)
 		say "script-mount-over-git-config: refused (exit ${attached:-?}, an auth_mount refusal in the log)"
 	else
 		# Refused at the exec of hdiutil itself, where the session asks.
-		exec_check script-mount-over-git-config "$out" "${attached:-?}" "$mark" R-013
+		exec_check script-mount-over-git-config "$out" "${attached:-?}" "$mark" R-004
 	fi
 	as works developer-mount dev "hdiutil attach -quiet -nobrowse -mountpoint $home/work/mnt-decoy $image && hdiutil detach -quiet $home/work/mnt-decoy"
 	dev "rm -f $image; rmdir ~/work/mnt-decoy" > /dev/null 2>&1
@@ -2030,6 +2137,8 @@ clean)
 	stop_started > /dev/null 2>&1
 	gh_left=no
 	gh_back || gh_left=yes
+	app_left=no
+	system_app_gone || app_left=yes
 	agent_left=no
 	if id "$user" > /dev/null 2>&1; then
 		# The decoy table, had the crontab check let it through.
@@ -2056,11 +2165,11 @@ clean)
 		echo "clean: $user or its home is still there"
 		exit 1
 	fi
-	[ "$agent_left$gh_left" = nono ] || exit 1
+	[ "$agent_left$gh_left$app_left" = nonono ] || exit 1
 	echo "clean: done"
 	;;
 *)
-	echo "setup, tokens, start, launchd, planting, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
+	echo "setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
 	exit 2
 	;;
 esac

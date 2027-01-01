@@ -82,7 +82,8 @@ pub struct Switches {
 /// - R-013, files that run code later: a startup item, login item, cron or
 ///   `at` spool, shell profile, hook or settings file runs its code later
 ///   in the developer's own processes, and a mount over such a place plants
-///   them all at once.
+///   them all at once. A change to an installed application is told
+///   ([`crate::bundles`]).
 /// - R-016, a multiplexer server the session did not start: it runs what it
 ///   is sent in the developer's terminal.
 /// - R-017, scheduled jobs: launchd, cron or `at` runs the job, as root
@@ -278,12 +279,12 @@ mod tests {
     /// Every kind of session there is, with a match that names each, so a
     /// kind added to the model stops this file compiling until it is judged
     /// here.
-    fn every_kind() -> [AgentKind; 14] {
+    fn every_kind() -> [AgentKind; 17] {
         use AgentKind::*;
-        let all = [ClaudeCode, Codex, InstallScript, SelfTest, BuildScript, GeminiCli, CopilotCli, OpenCode, CursorAgent, Aider, CiStep, Remote, Content, Exposed];
+        let all = [ClaudeCode, Codex, InstallScript, SelfTest, BuildScript, GeminiCli, CopilotCli, OpenCode, CursorAgent, Aider, KiroCli, Cline, OpenClaw, CiStep, Remote, Content, Exposed];
         for kind in all {
             match kind {
-                ClaudeCode | Codex | InstallScript | SelfTest | BuildScript | GeminiCli | CopilotCli | OpenCode | CursorAgent | Aider | CiStep | Remote | Content | Exposed => {}
+                ClaudeCode | Codex | InstallScript | SelfTest | BuildScript | GeminiCli | CopilotCli | OpenCode | CursorAgent | Aider | KiroCli | Cline | OpenClaw | CiStep | Remote | Content | Exposed => {}
             }
         }
         all

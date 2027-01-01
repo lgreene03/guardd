@@ -1,9 +1,8 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Guard
-Comment: The programs also hold third-party Rust crates, compiled in, each
- under its own licence. Their names and versions are in the source’s
- Cargo.lock. Their notices are not yet gathered here, which must be done
- before this package is given to anyone.
+Comment: The programs are built from third-party Rust crates, each used under
+ the MIT licence, and one under the Unicode licence as well. Their names,
+ versions and copyright lines are in THIRD-PARTY-NOTICES.gz, beside this file.
 
 Files: *
 Copyright: 2026 Luke Greene

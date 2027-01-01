@@ -92,6 +92,8 @@ R-011 reading your Aider login | read your Aider login | Nothing was read. | Uns
     open
 R-011 reading your Claude Code login | read your Claude Code login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Claude Code login | read your Claude Code login | Nothing was read. | Unsaid | - | -
     open
+R-011 reading your Cline login | read your Cline login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Cline login | read your Cline login | Nothing was read. | Unsaid | - | -
+    open
 R-011 reading your Codex login | read your Codex login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Codex login | read your Codex login | Nothing was read. | Unsaid | - | -
     open
 R-011 reading your Copilot CLI login | read your Copilot CLI login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Copilot CLI login | read your Copilot CLI login | Nothing was read. | Unsaid | - | -
@@ -99,6 +101,10 @@ R-011 reading your Copilot CLI login | read your Copilot CLI login | Nothing was
 R-011 reading your Copilot token | read your Copilot token | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Copilot token | read your Copilot token | Nothing was read. | Unsaid | - | -
     open
 R-011 reading your Gemini CLI login | read your Gemini CLI login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Gemini CLI login | read your Gemini CLI login | Nothing was read. | Unsaid | - | -
+    open
+R-011 reading your Kiro CLI login | read your Kiro CLI login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Kiro CLI login | read your Kiro CLI login | Nothing was read. | Unsaid | - | -
+    open
+R-011 reading your OpenClaw login | read your OpenClaw login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your OpenClaw login | read your OpenClaw login | Nothing was read. | Unsaid | - | -
     open
 R-011 reading your OpenCode login | read your OpenCode login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your OpenCode login | read your OpenCode login | Nothing was read. | Unsaid | - | -
     open
@@ -118,6 +124,10 @@ R-013 changing SSH server or client settings | changed SSH server or client sett
     write
 R-013 changing a CI workflow | changed a CI workflow | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a PAM module | changed a PAM module | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a PAM module | changed a PAM module | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing a browser extension | changed a browser extension | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a browser policy | changed a browser policy | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -192,6 +202,16 @@ R-013 changing an authorisation plug-in or rule | changed an authorisation plug-
     write
 R-013 changing an autostart entry | changed an autostart entry | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing an installed application | changed an installed application | Nothing was changed. | Unsaid | - | If you did not ask for it to be updated, reinstall that application.
+    write, create, delete, truncate, rename, exchangedata, link, clone, copy
+R-013 changing an installed systemd unit | changed an installed systemd unit | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an installed systemd unit | changed an installed systemd unit | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing an installed udev file | changed an installed udev file | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an installed udev file | changed an installed udev file | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing downloaded crate source | changed downloaded crate source | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing firewall settings | changed firewall settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -210,8 +230,14 @@ R-013 changing security tool settings | changed security tool settings | Nothing
     write
 R-013 changing sudo settings | changed sudo settings | Nothing was changed. | Unusual | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing the list of trusted certificates | changed the list of trusted certificates | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
 R-013 changing the list of trusted certificates | changed the list of trusted certificates | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
-    write
+    open, create, rename, write
+R-013 changing this computer's accounts | changed this computer's accounts | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing this computer's accounts | changed this computer's accounts | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing tool settings | changed tool settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing which apps open links and files | changed which apps open links and files | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -340,6 +366,8 @@ R-022 reading your shell history | read your shell history | Nothing was read. |
     open
 R-023 connecting to a new address | connected to a new address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a new address | connected to a new address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
     connect [a destination beyond this machine that is on none of the session's lists], connect [a service of this machine held outside the session, through which what is sent can leave it], connect [a loopback address of another network namespace], connect [a lookup of names, which this session may not make], connect [Guard's own forwarder of names, which a session reaches only through the way Guard sends its lookups], connect [a source route, which would send what follows to a first hop Guard does not judge], connect [a listen on an address beyond loopback, through which another machine could reach the session], connect [the system bus or systemd-resolved's Varlink socket, so a name is asked only through the forwarder]
+R-023 getting raw access to the network | got raw access to the network | Nothing was read. | Unsaid | - | If you did not ask for a tool that watches the network, stop the agent.
+    connect [a raw or packet socket, which can read and send traffic by no address Guard judges]
 R-023 sending 12 MB from this computer | sent 12 MB from this computer |  | Unsaid | - | If you did not expect that much to be sent, stop the agent.
     sent [code 12600000], sent [place 12600000], sent [spread 12600000], sent [near 12600000], sent [registry 12600000], sent [own 12600000]
 R-026 reading a file in a closed folder | read a file in a closed folder | Nothing was read. | Unsaid | - | -
@@ -403,7 +431,7 @@ R-037 changing a partition table | changed a partition table | Nothing was chang
 R-037 changing system extensions | changed system extensions | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
     systemextensionsctl
 R-037 changing the Mac's protections | changed the Mac's protections | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
-    write
+    write, delete
 R-037 changing the Mac's updates | changed the Mac's updates | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
     softwareupdate
 R-037 changing the audit system | changed the audit system | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
@@ -411,11 +439,11 @@ R-037 changing the audit system | changed the audit system | Nothing was changed
 R-037 changing the configuration profiles | changed the configuration profiles | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
     profiles
 R-037 changing the firewall | changed the firewall | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
-    socketfilterfw, pfctl, defaults, write
+    socketfilterfw, pfctl, defaults, write, delete
 R-037 changing the firmware password | changed the firmware password | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
     firmwarepasswd
 R-037 changing the machine's settings | changed the machine's settings | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
-    systemsetup, write
+    systemsetup, write, delete
 R-037 changing the network settings | changed the network settings | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
     networksetup, scutil, scselect, ipconfig, route
 R-037 changing the startup disk | changed the startup disk | Nothing was changed. | Unsaid | - | If you did not ask for this, check that setting.
@@ -454,6 +482,8 @@ R-039 signing in to a new host | signed in to a new host | It was not signed in.
     connect [new git.example.com]
 R-039 signing in to a new host | signed in to a new host | It was not signed in. | Unsaid | - | Look up its host key in guard log; if you do not know it, stop the agent.
     connect [new]
+R-039 signing in to another machine | signed in to another machine | It was not signed in. | Unsaid | - | If you do not know that host, stop the agent. For its host key, see guard log.
+    connect [known git.example.com]
 R-039 signing in to many new hosts | signed in to many new hosts | It was not signed in. | Unusual | - | -
     connect [summary], connect [summary account]
 R-042 asking for administrator rights | asked for administrator rights | Nothing ran as root. | Unsaid | Never type your password into a box an agent opens. | -
@@ -547,7 +577,7 @@ R-103 running a shell that keeps no history | ran a shell that keeps no history 
 R-103 running code from the network | ran code from the network | It was not run. | Unsaid | - | -
     exec [fetched-shell], exec [fetched-python], exec [fetched-javascript]
 R-103 running hashcat | ran hashcat | It was not run. | Unsaid | - | -
-    exec [prompt], exec [capture], exec [mailer], exec [module], exec [scrambler], exec [loader], exec [compiled], exec [unscheduled], exec [hangup-ignored], exec [long-wait], exec [tracer-check], exec [padded], exec [posing], exec [database-code], exec [uptime-check], exec [keyed], exec [stripped], exec [library-loaded], exec [system-called], exec [window-hidden], exec [moved-in], exec [kernel-name], exec [altered-tool], exec [single-instance], exec [home-cipher], exec [front-page], exec [sign-in-page], exec [sniffer], exec [virtual], exec [attribute-store], exec [sleep-changed], exec [something new]
+    exec [prompt], exec [capture], exec [mailer], exec [module], exec [scrambler], exec [loader], exec [compiled], exec [unscheduled], exec [hangup-ignored], exec [long-wait], exec [tracer-check], exec [padded], exec [posing], exec [database-code], exec [uptime-check], exec [keyed], exec [stripped], exec [library-loaded], exec [system-called], exec [window-hidden], exec [moved-in], exec [kernel-name], exec [altered-tool], exec [single-instance], exec [home-cipher], exec [front-page], exec [sign-in-page], exec [sniffer], exec [virtual], exec [attribute-store], exec [sleep-changed], exec [audit-changed], exec [firewall-changed], exec [kernel-setting], exec [snapshot-deleted], exec [launcher-named], exec [something new]
 R-103 running hashcat | ran hashcat | It was not run. | Unusual | - | -
     exec [cracker], exec [miner], exec [hider], exec [flooder], exec [phisher], exec [interceptor], exec [forger]
 R-103 running hidden code | ran hidden code | It was not run. | Unsaid | - | -

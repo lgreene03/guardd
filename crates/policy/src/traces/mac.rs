@@ -1,13 +1,13 @@
 //! R-044 on macOS: the records a session may not change, by macOS's own
 //! places. The system's logs are none of them: R-037 keeps those from a
-//! write or a move ([`crate::settings`]). Names are read as the default volume reads them,
-//! case folded. Mail's folder is as macOS 26 keeps it, and Outlook's and
+//! write, a move or a delete ([`crate::settings`]). Names are read as the default
+//! volume reads them, case folded. Mail's folder is as macOS 26 keeps it, and Outlook's and
 //! Thunderbird's are from each client's own habit and unverified here.
 
 use model::{AgentTag, Verdict};
 
 use super::{Kind, MAX_PATH, RULE};
-use crate::{Decision, Platform};
+use crate::{Code, Decision, Platform};
 
 /// The folder each file of a home's place is in, for a folder moved whole.
 struct Found {
@@ -40,6 +40,7 @@ fn home_place(rel: &[&str]) -> Option<Found> {
     match rel {
         [".forward" | ".procmailrc"] => of(Kind::MailRule),
         ["mbox"] => of(Kind::MailSpool),
+        [".ssh", "known_hosts" | "known_hosts.old"] => of(Kind::KnownHosts),
         ["library", "mail"] => holds(Kind::MailSpool),
         ["library", "mail", .., "syncedrules.plist" | "unsyncedrules.plist" | "rulesactivestate.plist"] => of(Kind::MailRule),
         ["library", "mail", _, ..] => of(Kind::MailSpool),
@@ -62,6 +63,7 @@ fn place(path: &str) -> Option<Found> {
         ["private", "var", "run", "utmpx"] => of(Kind::Accounting),
         ["private", "var", "audit"] => holds(Kind::SystemLog),
         ["private", "var", "audit", _, ..] => of(Kind::SystemLog),
+        ["private", "etc", "ssh", "ssh_known_hosts" | "ssh_known_hosts2"] => of(Kind::KnownHosts),
         ["private", "var", "mail"] => holds(Kind::MailSpool),
         ["private", "var", "mail", _, ..] => of(Kind::MailSpool),
         _ => None,
@@ -82,15 +84,28 @@ pub fn kind_at(path: &str) -> Option<Kind> {
 }
 
 /// The decision for a session's change at `path`, or with `folder` a folder or
-/// link put or moved there. A path too long to be read is R-043's to refuse.
+/// link put or moved there. A path too long to be read is R-043's to refuse. The
+/// known hosts are [`decide_known_hosts`]'s.
 pub fn decide_write(path: &str, folder: bool, agent: Option<&AgentTag>) -> Decision {
     if agent.is_none() || path.len() > MAX_PATH {
         return Decision::ALLOW;
     }
     match place(path) {
-        Some(f) if folder || !f.folder => Decision { would: Verdict::Deny, rule: Some(RULE), reason: reason(f.kind) },
+        Some(f) if f.kind != Kind::KnownHosts && (folder || !f.folder) => Decision { would: Verdict::Deny, rule: Some(RULE), reason: reason(f.kind) },
         _ => Decision::ALLOW,
     }
+}
+
+/// The decision for a session's removal, move, emptying or replacing of the list
+/// of known hosts at `path`, by the program `code`: told, never refused. Apple's
+/// `ssh` and `ssh-keygen` put a new list in its place in ordinary work. A write
+/// that adds to it is the caller's not to ask of.
+pub fn decide_known_hosts(path: &str, agent: Option<&AgentTag>, code: &Code<'_>) -> Decision {
+    let openssh = code.platform && matches!(code.signing_id, Some("com.apple.ssh" | "com.apple.ssh-keygen"));
+    if agent.is_none() || openssh || path.len() > MAX_PATH || kind_at(path) != Some(Kind::KnownHosts) {
+        return Decision::ALLOW;
+    }
+    Decision { would: Verdict::Log, rule: Some(RULE), reason: reason(Kind::KnownHosts) }
 }
 
 /// The paths whose mode, owner, flags and access list are watched, given the
@@ -228,6 +243,28 @@ mod tests {
     fn the_login_and_audit_records_are_kept() {
         for (path, kind) in [("/private/var/run/utmpx", Kind::Accounting), ("/private/var/audit/20261226.not_terminated", Kind::SystemLog)] {
             assert_eq!((judge(path, false), kind_at(path)), (Verdict::Deny, Some(kind)), "{path}");
+        }
+    }
+
+    /// The known hosts are told and never refused, OpenSSH's own replacing of
+    /// them is neither, and a key beside them is another rule's.
+    #[test]
+    fn the_known_hosts_are_told_but_not_to_openssh() {
+        let a = AgentTag { kind: AgentKind::ClaudeCode, session: "7.1".into(), root_token: ProcessToken::for_test(7, 1), outer: None };
+        let by = |id: &'static str, platform| Code { signing_id: Some(id), platform, ..Code::UNKNOWN };
+        for path in ["/Users/dev/.ssh/known_hosts", "/Users/dev/.ssh/Known_Hosts.old", "/private/etc/ssh/ssh_known_hosts"] {
+            for code in [Code::UNKNOWN, by("com.apple.rm", true), by("com.apple.ssh-keygen", false)] {
+                let d = decide_known_hosts(path, Some(&a), &code);
+                assert_eq!((d.would, d.rule), (Verdict::Log, Some(RULE)), "{path}");
+                assert_eq!(decide_known_hosts(path, None, &code), Decision::ALLOW, "outside every session: {path}");
+            }
+            for id in ["com.apple.ssh", "com.apple.ssh-keygen"] {
+                assert_eq!(decide_known_hosts(path, Some(&a), &by(id, true)), Decision::ALLOW, "{id} {path}");
+            }
+            assert_eq!((judge(path, false), judge(path, true)), (Verdict::Allow, Verdict::Allow), "never refused: {path}");
+        }
+        for path in ["/Users/dev/.ssh/config", "/Users/dev/.ssh/known_hosts.bak", "/Users/dev/work/.ssh/known_hosts", "/Users/dev/.zsh_history"] {
+            assert_eq!(decide_known_hosts(path, Some(&a), &Code::UNKNOWN), Decision::ALLOW, "{path}");
         }
     }
 

@@ -230,7 +230,7 @@ mod tests {
     use crate::cli::Volumes;
     use model::{AgentKind, ProcessToken, Verdict};
 
-    const EVERY_KIND: [AgentKind; 14] = [
+    const EVERY_KIND: [AgentKind; 17] = [
         AgentKind::ClaudeCode,
         AgentKind::Codex,
         AgentKind::GeminiCli,
@@ -238,6 +238,9 @@ mod tests {
         AgentKind::OpenCode,
         AgentKind::CursorAgent,
         AgentKind::Aider,
+        AgentKind::KiroCli,
+        AgentKind::Cline,
+        AgentKind::OpenClaw,
         AgentKind::InstallScript,
         AgentKind::BuildScript,
         AgentKind::SelfTest,

@@ -14,7 +14,7 @@ use model::{AgentKind, AgentTag, Notified, Profile, StartsAgent};
 
 /// Every kind of session. The match below fails to build when a kind is added, so that this
 /// list is kept whole.
-pub const KINDS: [AgentKind; 14] = [
+pub const KINDS: [AgentKind; 17] = [
     AgentKind::ClaudeCode,
     AgentKind::Codex,
     AgentKind::InstallScript,
@@ -25,6 +25,9 @@ pub const KINDS: [AgentKind; 14] = [
     AgentKind::OpenCode,
     AgentKind::CursorAgent,
     AgentKind::Aider,
+    AgentKind::KiroCli,
+    AgentKind::Cline,
+    AgentKind::OpenClaw,
     AgentKind::CiStep,
     AgentKind::Remote,
     AgentKind::Content,
@@ -44,10 +47,13 @@ pub const fn kind_index(k: AgentKind) -> usize {
         AgentKind::OpenCode => 7,
         AgentKind::CursorAgent => 8,
         AgentKind::Aider => 9,
-        AgentKind::CiStep => 10,
-        AgentKind::Remote => 11,
-        AgentKind::Content => 12,
-        AgentKind::Exposed => 13,
+        AgentKind::KiroCli => 10,
+        AgentKind::Cline => 11,
+        AgentKind::OpenClaw => 12,
+        AgentKind::CiStep => 13,
+        AgentKind::Remote => 14,
+        AgentKind::Content => 15,
+        AgentKind::Exposed => 16,
     }
 }
 

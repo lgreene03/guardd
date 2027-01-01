@@ -120,6 +120,8 @@ fn watch(args: &[String]) -> Result<(), String> {
     // that SIGINT and SIGTERM reach only the thread that waits for them,
     // and stop watch with its final counts.
     let (stop, _signals) = run::Stop::on_signals().map_err(|e| format!("cannot wait for SIGINT and SIGTERM: {e}"))?;
+    #[cfg(target_os = "macos")]
+    sockets::stderr::follow();
     let config = config::read_trusted(&path).map_err(|e| format!("configuration {} refused: {e}", path.display()))?;
     let push = config.push.then(|| Arc::new(Pusher::to_guardd()));
     let tap = push.clone().map(push::tap);

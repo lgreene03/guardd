@@ -170,8 +170,8 @@ fn hostile_text_and_floods_are_bounded_in_time_and_memory() {
             let id = format!("{}.{}", i % 700, i % 13);
             let s = Signin { uid: Some(501), pid: 1, session: Some(Session { id: &id, kind: Some(AgentKind::Codex) }), fingerprint: Some(fingerprint(i % 3_000)), hint: Some("h\n(x)"), doubt: None };
             match hosts.decide(&s, i / 10) {
-                Decision::Tell(_) => told += 1,
-                Decision::Known => known += 1,
+                Decision::Tell(t) if !t.known => told += 1,
+                Decision::Tell(_) | Decision::Known => known += 1,
                 Decision::Summary(_) | Decision::Over => {}
                 Decision::Outside => unreachable!(),
             }

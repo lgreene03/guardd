@@ -354,10 +354,17 @@ pub fn removable_of(read: &dyn Fn(&str) -> Option<String>, major: u32, minor: u3
     })
 }
 
+/// Whether a device hangs from a USB bus, by its real folder in `sysfs`:
+/// many USB disks say they are fixed.
+pub fn on_usb(device: &str) -> bool {
+    device.split('/').any(|part| part.strip_prefix("usb").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+}
+
 /// The volumes among `mountinfo`'s mounts: each device once, by the order
 /// of its first mount, a bind mount of one judged as the device is. A mount
 /// `config.own` names is nobody's volume, and a device any of whose mounts
-/// it names is not one; `removable` says what a device's disk reports.
+/// it names is not one, nor is the one the system runs from unless
+/// `config.listed` names it; `removable` says what a device's disk is.
 #[cfg(test)]
 pub fn classify(mountinfo: &str, config: &Config, removable: &dyn Fn(u32, u32) -> Option<bool>) -> Vec<Volume> {
     classify_mounts(&parse(mountinfo), config, removable)
@@ -385,6 +392,8 @@ pub fn classify_mounts(mounts: &[Mount], config: &Config, removable: &dyn Fn(u32
         }
         let (class, why) = if same.iter().any(|o| config.listed.contains(&o.point)) {
             (Class::Removable, Why::Listed)
+        } else if same.iter().any(|o| o.point == "/") {
+            continue;
         } else if SHARED_FS.contains(&m.fstype.as_str()) {
             (Class::Shared, Why::Type)
         } else if m.major != 0 && removable(m.major, m.minor) == Some(true) {
@@ -758,6 +767,24 @@ mod tests {
         assert_eq!(removable_of(&odd, 8, 1), None);
         let first_odd = |p: &str| if p.ends_with("1:1/removable") { Some("x".to_owned()) } else if p.ends_with("1:1/../removable") { Some("1".to_owned()) } else { None };
         assert_eq!(removable_of(&first_odd, 1, 1), Some(true), "a value that says nothing falls through to the disk's");
+    }
+
+    #[test]
+    fn a_usb_disk_is_known_by_its_bus_whatever_it_says() {
+        assert!(on_usb("/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host6/target6:0:0/6:0:0:0/block/sdb/sdb1"));
+        for not in ["/sys/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda", "/sys/devices/virtual/block/usb", "/sys/devices/x/usbmisc/y", ""] {
+            assert!(!on_usb(not), "{not}");
+        }
+    }
+
+    /// A machine that runs from a USB disk or a share is not told of its own.
+    #[test]
+    fn the_file_system_the_system_runs_from_is_no_volume_unless_named() {
+        for root in ["24 1 8:17 / / rw - ext4 /dev/sdb1 rw\n", "24 1 0:40 / / rw - nfs4 nas:/root rw\n"] {
+            assert!(classify(root, &Config::default(), &removable).is_empty(), "{root}");
+            let named = Config { listed: vec!["/".to_owned()], ..Config::default() };
+            assert_eq!(classify(root, &named, &removable).len(), 1, "{root}");
+        }
     }
 
     /// With no list: the USB disk's partition is removable by its disk, the

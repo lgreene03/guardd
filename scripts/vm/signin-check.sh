@@ -5,7 +5,8 @@
 # root (scripts/vm/guest/signin.sh):
 #   - a session's first sign-in to a host key is told once under R-039,
 #     with the fingerprint and what ssh was given to reach; a second sign-in
-#     to the same host is not told, a second host is;
+#     to the same host is not told, a second host is, and so is the first
+#     sign-in of each later session to a host the account knows;
 #   - nine new hosts from one session in an hour: eight told and one line;
 #   - the developer's own sign-in is not told and nothing is recorded outside
 #     every session;
@@ -36,7 +37,7 @@ base=/Users/Shared/signin-check
 run="$(date -u +%Y%m%dT%H%M%SZ)"
 # The cases the guest script makes, each a check, and the driver's own:
 # fewer passes than this and a step did not run.
-FLOOR=50
+FLOOR=51
 mkdir -p "$out"
 
 [ -f "$key.pub" ] || { echo "STOP: there is no $key.pub; run scripts/vm/ssh-key.sh first."; exit 1; }

@@ -612,8 +612,8 @@ pub fn place(path: &str, folder: bool) -> Option<Place> {
     })
 }
 
-/// The decision on a session's change at `path` (`folder` if a folder is
-/// moved there or from there): refused under R-037 when it reaches the
+/// The decision on a session's change or removal at `path` (`folder` if a
+/// folder is moved there or from there): refused under R-037 when it reaches the
 /// [`place`]s, whatever the session's class and whoever the process runs as.
 /// A read is no change and is not asked. Outside any session nothing here
 /// applies.
@@ -625,10 +625,10 @@ pub fn decide_write(path: &str, folder: bool, agent: Option<&AgentTag>) -> Decis
         would: Verdict::Deny,
         rule: Some(RULE),
         reason: match kind {
-            Place::Firewall => "the firewall's preferences written from a session",
-            Place::Trust => "a trust store's settings written from a session",
-            Place::Logs => "the system's logs written from a session",
-            Place::Protections => "the preferences for updates, downloads or backups written from a session",
+            Place::Firewall => "the firewall's preferences changed from a session",
+            Place::Trust => "a trust store's settings changed from a session",
+            Place::Logs => "the system's logs changed from a session",
+            Place::Protections => "the preferences for updates, downloads or backups changed from a session",
         },
     }
 }
@@ -754,7 +754,7 @@ mod tests {
     use super::*;
     use model::{AgentKind, ProcessToken};
 
-    const EVERY_KIND: [AgentKind; 14] = [
+    const EVERY_KIND: [AgentKind; 17] = [
         AgentKind::ClaudeCode,
         AgentKind::Codex,
         AgentKind::GeminiCli,
@@ -762,6 +762,9 @@ mod tests {
         AgentKind::OpenCode,
         AgentKind::CursorAgent,
         AgentKind::Aider,
+        AgentKind::KiroCli,
+        AgentKind::Cline,
+        AgentKind::OpenClaw,
         AgentKind::InstallScript,
         AgentKind::BuildScript,
         AgentKind::SelfTest,

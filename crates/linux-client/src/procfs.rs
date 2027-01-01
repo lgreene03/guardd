@@ -988,10 +988,11 @@ impl Reader for Proc {
     /// its environment as its program was started with it.
     fn start(&self, pid: u32) -> Option<Start> {
         use std::io::Read;
-        use std::os::unix::fs::FileExt;
+        use std::os::unix::fs::{FileExt, OpenOptionsExt};
         let base = image_base(pid);
         let exe = std::fs::read_link(format!("{base}/exe")).ok()?;
-        let file = std::fs::File::open(format!("{base}/exe")).ok()?;
+        // Not waiting for the holder of a lease on it.
+        let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(format!("{base}/exe")).ok()?;
         let mut head = Vec::new();
         (&file).take(MAX_READ as u64).read_to_end(&mut head).ok()?;
         let system_loader = elf_interpreter(&head)?.is_some_and(|i| roots_alone_down(Path::new(&i)));

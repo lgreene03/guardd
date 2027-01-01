@@ -85,6 +85,15 @@
 //!   `.opencode/plugins/`, JavaScript and TypeScript files and package
 //!   folders, which are code and never opened [OpenCode plugins].
 //! - **Aider** documents no such place [Aider configuration].
+//! - **Kiro CLI.** Skills: `~/.kiro/skills/` and `.kiro/skills/` [Kiro
+//!   skills]. Prompts: `~/.kiro/prompts/` and `.kiro/prompts/` [Kiro
+//!   prompts]. Custom agents: `~/.kiro/agents/` and `.kiro/agents/`, and
+//!   powers: `~/.kiro/powers/` [Kiro configuration]. The places Amazon Q
+//!   Developer CLI had for prompts and agents are those its own source names
+//!   [Amazon Q source].
+//! - **Cline.** `skills`, `workflows`, `agents` and `plugins` in `~/.cline/`
+//!   and `.cline/` [Cline source].
+//! - **OpenClaw.** Skills: `~/.openclaw/skills/` [OpenClaw skills].
 //!
 //! Only the current folder is looked in for a project's own, though Claude
 //! Code, Codex and OpenCode also look in the folders above it.
@@ -118,6 +127,12 @@
 //! - OpenCode agents: <https://opencode.ai/docs/agents/>
 //! - OpenCode plugins: <https://opencode.ai/docs/plugins/>
 //! - Aider configuration: <https://aider.chat/docs/config.html>
+//! - Kiro skills: <https://kiro.dev/docs/cli/skills/>
+//! - Kiro prompts: <https://kiro.dev/docs/cli/chat/manage-prompts/>
+//! - Kiro configuration: <https://kiro.dev/docs/cli/chat/configuration/>
+//! - Amazon Q source: <https://github.com/aws/amazon-q-developer-cli>
+//! - Cline source: <https://github.com/cline/cline>
+//! - OpenClaw skills: <https://github.com/openclaw/openclaw/blob/main/docs/tools/skills.md>
 //! - Agent Skills specification: <https://agentskills.io/specification>
 
 use std::fs;
@@ -128,8 +143,8 @@ use serde_json::Value;
 
 use crate::diagnose::open_named;
 use crate::extensions::{
-    CLAUDE, CODEX, COPILOT, CURSOR, Declared, Found, GEMINI, Inventory, Item, Kind, LINK, Looked, MOST_BYTES, MOST_ENTRIES, Named,
-    OPENCODE, Places, hook_events, keep, looked_at, names_in, not_opened, read, servers,
+    CLAUDE, CLINE, CODEX, COPILOT, CURSOR, Declared, Found, GEMINI, Inventory, Item, KIRO, Kind, LINK, Looked, MOST_BYTES, MOST_ENTRIES, Named,
+    OPENCLAW, OPENCODE, Places, hook_events, keep, looked_at, names_in, not_opened, read, servers,
 };
 
 /// The most read of a skill's `SKILL.md`, for its front matter.
@@ -177,9 +192,10 @@ const COMMANDS: Shape = Shape::Files(Item::Command);
 const SUBAGENTS: Shape = Shape::Files(Item::Subagent);
 const CODE: &str = "it is code, which is never opened";
 const CODEX_PLUGIN: &str = "no file of a Codex plugin is opened";
+const KIRO_POWER: &str = "no file of a Kiro power is opened";
 
 /// In the home folder.
-const HOME: [Place; 23] = [
+const HOME: [Place; 32] = [
     place(CLAUDE, &[CURSOR, OPENCODE], ".claude/skills", Shape::Skills { plugins: true }),
     place(CLAUDE, &[], ".claude/skills/synced", SKILLS),
     place(CLAUDE, &[], ".claude/commands", COMMANDS),
@@ -203,13 +219,22 @@ const HOME: [Place; 23] = [
     place(OPENCODE, &[], ".config/opencode/commands", COMMANDS),
     place(OPENCODE, &[], ".config/opencode/agents", SUBAGENTS),
     place(OPENCODE, &[], ".config/opencode/plugins", Shape::Plugins { depth: 1, files: PluginFiles::None(CODE) }),
+    place(KIRO, &[], ".kiro/skills", SKILLS),
+    place(KIRO, &[], ".kiro/prompts", COMMANDS),
+    place(KIRO, &[], ".kiro/agents", SUBAGENTS),
+    place(KIRO, &[], ".kiro/powers", Shape::Plugins { depth: 1, files: PluginFiles::None(KIRO_POWER) }),
+    place(CLINE, &[], ".cline/skills", SKILLS),
+    place(CLINE, &[], ".cline/workflows", COMMANDS),
+    place(CLINE, &[], ".cline/agents", SUBAGENTS),
+    place(CLINE, &[], ".cline/plugins", Shape::Plugins { depth: 1, files: PluginFiles::None(CODE) }),
+    place(OPENCLAW, &[], ".openclaw/skills", SKILLS),
 ];
 
 /// In Claude Code's managed settings folder.
 const MANAGED: [Place; 2] = [place(CLAUDE, &[], ".claude/skills", SKILLS), place(CLAUDE, &[], ".claude/agents", SUBAGENTS)];
 
 /// In the current folder, a project's own.
-const PROJECT: [Place; 17] = [
+const PROJECT: [Place; 26] = [
     place(CLAUDE, &[CURSOR, COPILOT, OPENCODE], ".claude/skills", Shape::Skills { plugins: true }),
     place(CLAUDE, &[], ".claude/commands", COMMANDS),
     place(CLAUDE, &[CURSOR], ".claude/agents", SUBAGENTS),
@@ -227,6 +252,15 @@ const PROJECT: [Place; 17] = [
     place(OPENCODE, &[], ".opencode/commands", COMMANDS),
     place(OPENCODE, &[], ".opencode/agents", SUBAGENTS),
     place(OPENCODE, &[], ".opencode/plugins", Shape::Plugins { depth: 1, files: PluginFiles::None(CODE) }),
+    place(KIRO, &[], ".kiro/skills", SKILLS),
+    place(KIRO, &[], ".kiro/prompts", COMMANDS),
+    place(KIRO, &[], ".kiro/agents", SUBAGENTS),
+    place(KIRO, &[], ".amazonq/prompts", COMMANDS),
+    place(KIRO, &[], ".amazonq/cli-agents", SUBAGENTS),
+    place(CLINE, &[], ".cline/skills", SKILLS),
+    place(CLINE, &[], ".cline/workflows", COMMANDS),
+    place(CLINE, &[], ".cline/agents", SUBAGENTS),
+    place(CLINE, &[], ".cline/plugins", Shape::Plugins { depth: 1, files: PluginFiles::None(CODE) }),
 ];
 
 /// Whether any place of `agent`'s is looked at.

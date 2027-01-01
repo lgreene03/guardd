@@ -318,6 +318,10 @@ has notell && exit 0
 known=no
 grep -q -x -F -- "$fp" "$wd/known" && known=yes
 if [ "$known" = yes ] && ! has telltwice; then
+	grep -q -x -F -- "$fp" "$wd/seen-$sess" 2> /dev/null && exit 0
+	echo "$fp" >> "$wd/seen-$sess"
+	emit "SHA256:$fp" "[\"known\",\"$host\"]" "$who"
+	echo "Told: a session signed in to a host it had not signed in to in this session, with the host key SHA256:$fp; rule R-039" >> "$wd/guard-log"
 	exit 0
 fi
 n=$(/bin/cat "$wd/n-$sess" 2> /dev/null || echo 0)
@@ -333,6 +337,7 @@ fi
 emit "SHA256:$fp" "[\"new\",\"$host\"]" "$who"
 echo "Told: a session signed in to a host it had not seen a session sign in to before, with the host key SHA256:$fp, reached as $host; rule R-039" >> "$wd/guard-log"
 remember "$fp"
+echo "$fp" >> "$wd/seen-$sess"
 echo $((n + 1)) > "$wd/n-$sess"
 exit 0
 EOF
@@ -482,7 +487,7 @@ qmut() {
 want_world good
 want_world notell
 gmut 01 "a record told twice passes as told once" "A" '[ "$("$@")" = "$wf_w" ]' '[ "$("$@")" -ge "$wf_w" ]'
-gmut 02 "a second sign-in to a host is told again and not noticed" "B" 'equals "$(told a)-$(q all)" 1-1' 'test "$(told a)" -ge 1'
+gmut 02 "a second sign-in to a host is told again and not noticed" "B" 'equals "$(told a)-$(known a)-$(q all)" 1-2-3' 'test "$(told a)" -ge 1'
 gmut 03 "the developer's own sign-in told is not noticed" "C" 'equals "$(told dev)" 0' 'equals "$(told dev)" "$(told dev)"'
 gmut 04 "a record outside every session is not noticed" "B" 'equals "$(q all)-$(q outside)" "$before-0"' 'equals "$(q all)" "$(q all)"'
 gmut 05 "nine told in a flood passes as eight told" "D" 'equals "$n" 8' 'test "$n" -ge 8'
@@ -504,7 +509,7 @@ gmut 20 "a record left after uninstall is not noticed" "A" "with Guard<Q>s folde
 gmut 21 "a told count of zero is wanted for host b" "good" 'wait_for 20 1 told b' 'wait_for 20 0 told b'
 gmut 22 "the decision log's mark is not read, so earlier records count" "good" 'mk="$(cat "$R/mark" 2> /dev/null || echo 0)"' 'mk=0'
 qmut 23 "the question script counts a record in no session as told" "B" 'and r.get("agent") is not None' 'and True'
-gmut 24 "a host told once is wanted told twice" "good" 'equals "$(told a)-$(q all)" 1-1' 'equals "$(told a)-$(q all)" 2-2'
+gmut 24 "a host told once is wanted told twice" "good" 'equals "$(told a)-$(known a)-$(q all)" 1-2-3' 'equals "$(told a)-$(known a)-$(q all)" 2-2-4'
 gmut 25 "nine of the flood are wanted told" "good" 'equals "$n" 8' 'equals "$n" 9'
 export STANDIN_LIB="$T/lib.sh"
 xargs -n 4 -P "$jobs" sh "$T/run-world.sh" < "$T/jobs.txt" > "$T/xargs.out" 2>&1 &
@@ -655,6 +660,7 @@ cat > "$T/small.jsonl" << 'EOF'
 {"rule":"R-039","would":"log","sent":"allow","agent":{"kind":"claude_code","session":"1"},"target":{"type":"socket","path":"new hosts beyond the limit"},"args":["summary"],"actor":{"pid":7,"path":"/usr/bin/ssh"}}
 {"rule":"R-039","would":"log","sent":"allow","agent":{"kind":"claude_code","session":"1"},"target":{"type":"socket","path":"SHA256:CCC"},"args":["new","h-c"],"actor":{"pid":7,"path":"/usr/bin/ssh"}}
 {"rule":"R-039","would":"log","sent":"allow","agent":null,"target":{"type":"socket","path":"SHA256:BBB"},"args":["new","h-b"],"actor":{"pid":8,"path":"/usr/bin/ssh"}}
+{"rule":"R-039","would":"log","sent":"allow","agent":{"kind":"claude_code","session":"2"},"target":{"type":"socket","path":"SHA256:AAA"},"args":["known","h-a"],"actor":{"pid":9,"path":"/usr/bin/ssh"}}
 {"rule":"R-007","would":"log","sent":"allow","agent":null,"target":{"type":"socket","path":"SHA256:AAA"},"args":["new","h-a"]}
 not a record
 EOF
@@ -665,11 +671,12 @@ small_answers() { # QUERY_SCRIPT: every question the guest asks, over the small 
 	done
 	"$PY" -I "$1" told "$T/small.jsonl" AAA 2> /dev/null | tr '\n' ' '
 	"$PY" -I "$1" told "$T/small.jsonl" BBB 2> /dev/null | tr '\n' ' '
+	"$PY" -I "$1" known "$T/small.jsonl" AAA 2> /dev/null | tr '\n' ' '
 	"$PY" -I "$1" hint "$T/small.jsonl" AAA 2> /dev/null | tr '\n' ' '
 }
 ask() { "$PY" -I "$query" "$@" 2> /dev/null | tr '\n' ' '; }
 asked=$(small_answers "$query")
-[ "$asked" = "4 2 0 0 1 1 1 0 h-a " ] && pass "each question the guest asks answers right over a small log with a summary, a record in no session, another rule's and a line that is none" || fail "the questions over a small log: $asked"
+[ "$asked" = "5 2 0 0 1 1 1 0 1 h-a " ] && pass "each question the guest asks answers right over a small log with a summary, a known host, a record in no session, another rule's and a line that is none" || fail "the questions over a small log: $asked"
 empties=
 for q in all hosts refused charged outside summaries; do
 	empties="$empties$(ask "$q" "$T/none.jsonl")"
@@ -799,6 +806,7 @@ if [ -f "$sig" ] && [ -f "$root/crates/control/src/lib.rs" ] && [ -f "$root/crat
 	grep -q 'SIGNED_HOSTS: &str = "/Library/Application Support/Guard/signed-hosts"' "$root/crates/control/src/lib.rs" && grep -q '^record=${SIGNIN_RECORD:-/Library/Application Support/Guard/signed-hosts}$' "$guest" && pass "the record's path is the product's" || fail "the record's path differs from control::paths::SIGNED_HOSTS"
 	grep -q 'pub const RULE: &str = "R-039"' "$root/crates/policy/src/hosts.rs" && grep -q 'rule R-039' "$guest" && pass "the rule number is the product's" || fail "the rule number differs"
 	grep -q 'had not seen a session sign in to before, {with}' "$sig" && grep -q 'with the host key {k}' "$sig" && grep -q 'with the host key SHA256:' "$guest" && pass "guard log's words the guest looks for are in the product's own" || fail "guard log's words differ from the product's"
+	grep -q 'had not signed in to in this session, {with}' "$sig" && grep -q 'had not signed in to in this session' "$guest" && pass "and a known host's" || fail "a known host's words differ"
 	grep -q 'within an hour' "$sig" && grep -q 'within an hour' "$guest" && pass "and the flood's line" || fail "the flood's words differ"
 	grep -q '^\. "$(dirname "$0")/slot.sh"$' "$here/guest/sshagent.sh" && grep -q 'guard_label' "$here/guest/sshagent.sh" && grep -q '^\. "$(dirname "$0")/slot.sh"$' "$guest" && grep -q 'bootout "system/$(guard_label)"' "$guest" && grep -q 'bootstrap system "$(guard_plist)"' "$guest" && pass "guardd's job and plist are named by its slot, as the sibling check names them" || fail "guardd's job differs from the sibling check's"
 	grep -q 'pub const SUMMARY' "$root/crates/policy/src/hosts.rs" && grep -q 'guard-ssh-agent' "$guest" && pass "the proxy is found by the program the sibling check finds it by" || fail "the proxy's program differs"

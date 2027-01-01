@@ -96,7 +96,7 @@ It only counts the bytes in the file, so the agent learns no secret even if it w
 
 ## Which agents Guard holds
 
-Guard on Linux holds Claude Code, Codex and Gemini CLI, by the name of the program that runs or by their npm package’s own script. It does not matter how one was installed. **It does not hold Cursor’s agent, Copilot CLI, OpenCode, Aider, Amp or Goose, nor an agent built into an editor itself.** Those can read your credentials as you can. An agent whose program you renamed is not held either.
+Guard on Linux holds Claude Code, Codex, Gemini CLI, Cursor’s command-line agent, GitHub Copilot CLI, OpenCode, Aider, Kiro CLI, Cline’s CLI and OpenClaw. It knows each by the name of its program, or by the folder that its installer, npm, uv, pipx or Homebrew puts it in. **It does not hold Amp or Goose, nor an agent built into an editor itself.** Those can read your credentials as you can. Nor does it hold an agent whose program you renamed, or Copilot CLI installed as root in `/usr/local/bin`, where AWS Copilot has the same name.
 
 `guard status`, the `check` above and the install’s last screen name the agents found in the usual places, and say one of these:
 

@@ -4281,9 +4281,75 @@ mod tests {
             *seen.entry(agent.to_owned()).or_insert(0) += 1;
         }
         std::fs::remove_dir_all(&dir).unwrap();
-        for (agent, least) in [("claude_code", 20), ("codex", 8), ("gemini_cli", 8), ("cursor_agent", 1), ("copilot_cli", 1), ("opencode", 1), ("aider", 1)] {
+        for (agent, least) in [("claude_code", 20), ("codex", 8), ("gemini_cli", 8), ("cursor_agent", 2), ("copilot_cli", 6), ("opencode", 6), ("aider", 5), ("kiro_cli", 4), ("cline", 5), ("openclaw", 4)] {
             assert!(seen.get(agent).is_some_and(|n| *n >= least), "{agent}: {seen:?}");
         }
+    }
+
+    /// What shares a name with an agent, started by the developer, is in no
+    /// session: an editor, a terminal the developer's shell runs in, a
+    /// program of their own, and a project in a folder of the name.
+    #[test]
+    fn a_program_that_shares_an_agents_name_is_in_no_session() {
+        let rules: Vec<RootRule> = crate::config::DEFAULT_ROOTS.iter().map(|r| crate::config::parse_root(r).expect("a root")).collect();
+        let native = |path: &str| Image { path: path.into(), ..Image::default() };
+        let script = |exe: &str, script: &str| Image { path: exe.into(), args: vec![exe.into(), script.into()], script: Some(script.into()), real_script: Some(script.into()), ..Image::default() };
+        for image in [
+            native("/usr/share/cursor/cursor"),
+            native("/home/dev/Applications/Cursor.AppImage"),
+            script("/usr/share/cursor/cursor", "/usr/share/cursor/resources/app/out/cli.js"),
+            native("/usr/share/kiro/kiro"),
+            native("/usr/share/code/code"),
+            script("/usr/share/code/code", "/usr/share/code/resources/app/out/cli.js"),
+            native("/home/dev/.vscode-server/cli/servers/Stable-1/server/node"),
+            script("/home/dev/.vscode-server/cli/servers/Stable-1/server/node", "/home/dev/.vscode-server/cli/servers/Stable-1/server/out/server-main.js"),
+            native("/home/dev/.local/bin/kiro-cli-term"),
+            native("/home/dev/.local/bin/qterm"),
+            native("/home/dev/.local/bin/agent"),
+            native("/usr/local/bin/agent"),
+            native("/home/dev/.local/bin/q"),
+            native("/usr/bin/q"),
+            native("/home/dev/go/bin/cline"),
+            script("/usr/bin/python3", "/home/dev/bin/cline"),
+            native("/usr/local/bin/copilot"),
+            native("/home/dev/work/copilot-cli/bin/local/copilot"),
+            script("/usr/bin/node", "/home/dev/work/openclaw/server.js"),
+            script("/usr/bin/node", "/home/dev/work/cline/dist/index.js"),
+            script("/usr/bin/node", "/home/dev/work/opencode/index.js"),
+            script("/usr/bin/python3", "/home/dev/work/aider/main.py"),
+            native("/home/dev/work/kiro-cli/target/debug/app"),
+            script("/usr/bin/node", "/home/dev/work/cursor-agent/index.js"),
+            script("/usr/bin/node", "/home/dev/work/app/node_modules/@cline/core/dist/index.js"),
+        ] {
+            let fake = Fake::default();
+            fake.set(1, 0, "/usr/lib/systemd/systemd");
+            fake.set(100, 1, "/usr/bin/bash");
+            let mut p = Procs::new(&fake, rules.clone());
+            let running = p.scan();
+            p.finish_seed(&running);
+            let who = format!("{} {:?}", image.path, image.script);
+            start(&mut p, &fake, 100, 200, image);
+            assert_eq!(kind(&mut p, 200), None, "{who}");
+        }
+    }
+
+    /// OpenCode's own check of its program as npm installs it runs in the
+    /// install script's session, and as no agent's own process, so its login
+    /// is not read there.
+    #[test]
+    fn opencodes_check_of_its_program_stays_in_the_install_scripts_session() {
+        let rules: Vec<RootRule> = crate::config::DEFAULT_ROOTS.iter().map(|r| crate::config::parse_root(r).expect("a root")).collect();
+        let fake = Fake::default();
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = Procs::new(&fake, rules);
+        let running = p.scan();
+        p.finish_seed(&running);
+        start(&mut p, &fake, 100, 200, Image { path: "/usr/bin/dash".into(), npm_lifecycle_event: Some("postinstall".into()), ..Image::default() });
+        start(&mut p, &fake, 200, 201, Image { path: "/home/dev/.npm-global/lib/node_modules/opencode-ai/bin/opencode.exe".into(), npm_lifecycle_event: Some("postinstall".into()), ..Image::default() });
+        assert_eq!(kind(&mut p, 201), Some(AgentKind::InstallScript));
+        start(&mut p, &fake, 100, 300, Image { path: "/home/dev/.npm-global/lib/node_modules/opencode-ai/bin/opencode.exe".into(), ..Image::default() });
+        assert_eq!(kind(&mut p, 300), Some(AgentKind::OpenCode), "started by the developer");
     }
 
     /// A CI job's step as the action runs it. The runner starts

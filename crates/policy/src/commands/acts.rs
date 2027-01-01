@@ -836,6 +836,125 @@ fn changes_sleep(name: &str, args: &[String]) -> bool {
     }
 }
 
+/// Whether `systemctl` is told to stop one of `units`. One told not to start
+/// it is told by [`super::unschedules`].
+fn stops_a_unit(name: &str, args: &[String], units: &[&str]) -> bool {
+    name == "systemctl"
+        && super::systemctl_words(args)
+            .split_first()
+            .is_some_and(|(verb, on)| matches!(*verb, "stop" | "kill") && on.iter().any(|u| units.contains(&u.strip_suffix(".service").unwrap_or(u))))
+}
+
+/// Whether `auditctl` is told to change what the kernel's audit records, and
+/// not to list it, or the service that writes the audit log is stopped.
+fn changes_the_audit(name: &str, args: &[String]) -> bool {
+    if stops_a_unit(name, args, &["auditd"]) {
+        return true;
+    }
+    let signal = args.iter().enumerate().find_map(|(i, a)| a.strip_prefix("--signal").map(|v| v.strip_prefix('=').or(args.get(i + 1).map(String::as_str)).unwrap_or_default()));
+    if name == "auditctl" && signal.is_some_and(|v| v.eq_ignore_ascii_case("stop") || v.eq_ignore_ascii_case("term")) {
+        return true;
+    }
+    name == "auditctl" && args.iter().any(|a| ["--backlog", "--loginuid", "--reset"].iter().any(|l| a.starts_with(l)) || a.strip_prefix('-').is_some_and(|o| o.starts_with(['a', 'A', 'b', 'd', 'D', 'e', 'f', 'r', 'R', 'w', 'W'])))
+}
+
+/// iptables' name without the form it has: `ip6tables-legacy-restore` is
+/// `ip6tables-restore`.
+fn tables(name: &str) -> String {
+    name.replacen("-nft", "", 1).replacen("-legacy", "", 1)
+}
+
+/// The scripts of Python's that are a firewall's own command.
+pub(super) fn firewall_script(name: &str) -> bool {
+    matches!(name, "ufw" | "firewall-cmd")
+}
+
+/// Whether one file that is every form of iptables, as `xtables-nft-multi`.
+fn many_tables(name: &str) -> bool {
+    name.starts_with("xtables-") && name.ends_with("multi")
+}
+
+/// Whether a firewall's own command is told to change its rules, and not to
+/// list, check or save them, or its service is stopped.
+fn changes_the_firewall(name: &str, started: &str, args: &[String]) -> bool {
+    if stops_a_unit(name, args, &["firewalld", "ufw", "nftables", "iptables", "ip6tables"]) {
+        return true;
+    }
+    let (name, args) = match args {
+        [first, rest @ ..] if many_tables(name) && started == name => (last(first), rest),
+        _ if many_tables(name) => (started, args),
+        _ => (name, args),
+    };
+    let either = |letter: char, long: &str| args.iter().any(|a| short(a, letter) || a == long);
+    match tables(name).as_str() {
+        // ufw tries what the kernel takes in a chain of its own, whatever it was asked.
+        "iptables" | "ip6tables" | "arptables" | "ebtables" => {
+            const LONG: [&str; 9] = ["--append", "--insert", "--replace", "--delete", "--delete-chain", "--flush", "--policy", "--new-chain", "--rename-chain"];
+            args.iter().any(|a| LONG.contains(&a.as_str()) || a.strip_prefix('-').is_some_and(|o| o.starts_with(['A', 'I', 'R', 'D', 'F', 'P', 'N', 'X', 'E']))) && !args.iter().any(|a| a.starts_with("ufw") && a.ends_with("-caps-test"))
+        }
+        "iptables-restore" | "ip6tables-restore" | "arptables-restore" | "ebtables-restore" => !either('t', "--test"),
+        "nft" => {
+            const CHANGES: [&str; 8] = ["add", "create", "insert", "replace", "delete", "destroy", "flush", "rename"];
+            let asked = operands(args, "fID", &["--file", "--includepath", "--define"]).join(" ");
+            !either('c', "--check") && (either('f', "--file") || asked.split(';').any(|c| c.split_whitespace().next().is_some_and(|w| CHANGES.contains(&w))))
+        }
+        "ufw" => {
+            const CHANGES: [&str; 13] = ["enable", "disable", "reset", "default", "logging", "allow", "deny", "reject", "limit", "delete", "insert", "prepend", "route"];
+            !args.iter().any(|a| a == "--dry-run") && args.iter().find(|a| !a.starts_with('-')).is_some_and(|a| CHANGES.contains(&a.as_str()))
+        }
+        "firewall-cmd" => {
+            const CHANGES: [&str; 11] = ["--add-", "--remove-", "--set-", "--new-", "--delete-", "--change-", "--load-", "--panic-o", "--lockdown-o", "--runtime-to-permanent", "--reset-to-defaults"];
+            args.iter().any(|a| CHANGES.iter().any(|c| a.starts_with(c)))
+        }
+        _ => false,
+    }
+}
+
+/// Whether a kernel setting is given a value, or SELinux told whether to
+/// enforce, by its own command.
+fn changes_a_kernel_setting(name: &str, args: &[String]) -> bool {
+    match name {
+        "setenforce" => !args.is_empty(),
+        "sysctl" => args.iter().any(|a| short(a, 'w') || a == "--write" || (!a.starts_with('-') && a.contains('='))),
+        _ => false,
+    }
+}
+
+/// Whether a snapshot, or the volume one is kept as, is deleted by its file
+/// system's or its manager's own command. `lvremove` is a link to `lvm`.
+fn deletes_a_snapshot(name: &str, started: &str, args: &[String]) -> bool {
+    let named = |valued: &str| operands(args, valued, &["--config"]);
+    match name {
+        // btrfs takes any start of a command's name that is only one's.
+        "btrfs" => {
+            let given = named("");
+            let is = |at: usize, whole: &str| given.get(at).is_some_and(|w| w.len() >= 2 && whole.starts_with(w));
+            is(0, "subvolume") && is(1, "delete")
+        }
+        "zfs" => args.first().is_some_and(|a| a == "destroy") && !args.iter().any(|a| short(a, 'n')),
+        "lvm" | "lvremove" => {
+            let removes = name == "lvremove" || started == "lvremove" || args.first().is_some_and(|a| a == "lvremove");
+            removes && !args.iter().any(|a| matches!(a.as_str(), "-t" | "--test" | "--help" | "--version"))
+        }
+        "snapper" => named("crtT").first().is_some_and(|a| matches!(*a, "delete" | "remove" | "rm")),
+        "timeshift" => args.iter().any(|a| matches!(a.as_str(), "--delete" | "--delete-all")),
+        _ => false,
+    }
+}
+
+/// Whether a program may be built on Chromium, by its name or as a Mac's
+/// application.
+pub(super) fn on_chromium(path: &str) -> bool {
+    path.contains(".app/Contents/MacOS/") || matches!(last(path), "electron" | "chrome" | "chromium")
+}
+
+/// Whether one of a program's flags is Chromium's for the program that starts
+/// one of its own processes.
+pub(super) fn names_a_launcher(args: &[String]) -> bool {
+    const LAUNCHERS: [&str; 5] = ["gpu-launcher", "renderer-cmd-prefix", "utility-cmd-prefix", "zygote-cmd-prefix", "ppapi-plugin-launcher"];
+    args.iter().any(|a| a.strip_prefix('-').is_some_and(|o| o.strip_prefix('-').unwrap_or(o).split_once('=').is_some_and(|(flag, value)| !value.is_empty() && LAUNCHERS.contains(&flag))))
+}
+
 /// Whether a general tool for sound and video is told to take it from this
 /// machine's screen, camera or microphone, not from a file. `rec` is a link
 /// to `sox`, which goes by the name it was started by.
@@ -891,6 +1010,9 @@ pub(super) fn by_arguments(name: &str) -> bool {
         || matches!(name, "psql" | "mysql" | "mariadb" | "sqlcmd" | "tsql" | "xdotool" | "wmctrl" | "open")
         || puts_a_file(name)
         || matches!(name, "flock" | "mount" | "tee" | "gtee" | "xattr" | "setfattr" | "pmset" | "systemsetup" | "ffmpeg" | "sox" | "rec")
+        || matches!(name, "auditctl" | "nft" | "setenforce" | "sysctl" | "btrfs" | "zfs" | "lvm" | "lvremove" | "snapper" | "timeshift")
+        || many_tables(name)
+        || matches!(tables(name).split('-').next(), Some("iptables" | "ip6tables" | "arptables" | "ebtables"))
         || unpacks(name, "", &[])
         || unversioned(name).rsplit('-').next().is_some_and(|n| matches!(n, "strip" | "sstrip" | "objcopy"))
 }
@@ -916,6 +1038,10 @@ pub(super) fn kinds(name: &str, started: &str, args: &[String], text: Option<&st
         (Class::SignInPage, changes_a_page(name, args, text, Class::SignInPage)),
         (Class::AttributeStore, stores_in_an_attribute(name, args)),
         (Class::SleepChanged, changes_sleep(name, args)),
+        (Class::AuditChanged, changes_the_audit(name, args)),
+        (Class::FirewallChanged, changes_the_firewall(name, started, args)),
+        (Class::KernelSetting, changes_a_kernel_setting(name, args)),
+        (Class::SnapshotDeleted, deletes_a_snapshot(name, started, args)),
         (Class::Capture, records(name, started, args)),
     ]
     .into_iter()
@@ -1199,6 +1325,158 @@ mod tests {
             &[("pmset", &["pmset", "-a", "disablesleep", "1"]), ("pmset", &["pmset", "schedule", "wake", "01/01/27 03:00:00"]), ("pmset", &["pmset", "-b", "sleep", "0"]), ("pmset", &["pmset", "displaysleep", "0", "sleep", "0"]), ("pmset", &["pmset", "sleepnow"]), ("systemsetup", &["systemsetup", "-setcomputersleep", "Never"])],
             &[("pmset", &["pmset"]), ("systemsetup", &["systemsetup", "-getcomputersleep"]), ("pmset", &["pmset", "-g"]), ("pmset", &["pmset", "-g", "batt"]), ("caffeinate", &["caffeinate", "-i", "make"])],
         );
+    }
+
+    /// T1685.004: what the audit system records changed, and not listed.
+    #[test]
+    fn a_change_of_the_audit_rules_is_told() {
+        each_is(
+            Class::AuditChanged,
+            &[
+                ("auditctl", &["auditctl", "-e", "0"]),
+                ("auditctl", &["auditctl", "-e0"]),
+                ("auditctl", &["auditctl", "-D"]),
+                ("auditctl", &["auditctl", "-w", "/etc/x", "-p", "wa", "-k", "x"]),
+                ("auditctl", &["auditctl", "-a", "never,task"]),
+                ("auditctl", &["auditctl", "-R", "/etc/x.rules"]),
+                ("systemctl", &["systemctl", "stop", "auditd"]),
+                ("auditctl", &["auditctl", "--signal", "stop"]),
+                ("auditctl", &["auditctl", "--signal=TERM"]),
+                ("systemctl", &["systemctl", "--no-block", "kill", "cron", "auditd.service"]),
+            ],
+            &[("systemctl", &["systemctl", "status", "auditd"]), ("systemctl", &["systemctl", "stop", "postgresql"]), ("systemctl", &["systemctl", "restart", "auditd"]), ("auditctl", &["auditctl", "-l"]), ("auditctl", &["auditctl", "-s"]), ("auditctl", &["auditctl", "-l", "-k", "x"]), ("auditctl", &["auditctl", "-v"]), ("auditctl", &["auditctl", "--help"]), ("auditctl", &["auditctl"]), ("ausearch", &["ausearch", "-m", "AVC"])],
+        );
+    }
+
+    /// T1686: the firewall changed, and not listed, checked or saved.
+    #[test]
+    fn a_change_of_the_firewall_is_told() {
+        each_is(
+            Class::FirewallChanged,
+            &[
+                ("iptables", &["iptables", "-F"]),
+                ("xtables-nft-multi", &["iptables", "-w", "-t", "nat", "-A", "OUTPUT", "-j", "ACCEPT"]),
+                ("xtables-legacy-multi", &["ip6tables", "-P", "INPUT", "ACCEPT"]),
+                ("xtables-nft-multi", &["xtables-nft-multi", "iptables", "--delete", "INPUT", "1"]),
+                ("xtables-nft-multi", &["/usr/sbin/iptables-nft", "-IINPUT"]),
+                ("xtables-nft-multi", &["iptables-restore", "x"]),
+                ("nft", &["nft", "flush", "ruleset"]),
+                ("nft", &["nft", "-a", "list ruleset; delete table inet x"]),
+                ("nft", &["nft", "-f", "x.nft"]),
+                ("systemctl", &["systemctl", "stop", "firewalld"]),
+                ("systemctl", &["systemctl", "stop", "ufw.service"]),
+            ],
+            &[
+                ("systemctl", &["systemctl", "is-active", "firewalld"]),
+                ("systemctl", &["systemctl", "reload", "nftables"]),
+                ("xtables-nft-multi", &["iptables", "-L", "-n", "-v"]),
+                ("xtables-nft-multi", &["iptables", "-S"]),
+                ("xtables-nft-multi", &["iptables", "-C", "INPUT", "-j", "DROP"]),
+                ("xtables-nft-multi", &["iptables", "-t", "nat", "-nvL"]),
+                ("xtables-nft-multi", &["iptables-save"]),
+                ("xtables-nft-multi", &["iptables-restore", "--test", "x"]),
+                ("xtables-nft-multi", &["iptables", "--version"]),
+                ("xtables-nft-multi", &["iptables", "-N", "ufw-caps-test"]),
+                ("xtables-nft-multi", &["xtables-nft-multi"]),
+                ("nft", &["nft", "list", "ruleset"]),
+                ("nft", &["nft", "-c", "-f", "x.nft"]),
+                ("nft", &["nft", "-cf", "x.nft"]),
+                ("nft", &["nft", "monitor"]),
+            ],
+        );
+    }
+
+    /// `ufw` and `firewall-cmd` are Python's scripts, known by the script.
+    #[test]
+    fn a_firewalls_own_script_is_told_by_its_name() {
+        let ran = |script: &str, line: &[&str]| kinds_of(&Ran { path: "/usr/bin/python3.12", args: &args(line), script: Some(script), history_off: false });
+        for line in [&["python3", "/usr/sbin/ufw", "disable"][..], &["python3", "/usr/sbin/ufw", "--force", "enable"], &["python3", "/usr/sbin/ufw", "allow", "22/tcp"], &["python3", "/usr/sbin/ufw", "delete", "1"]] {
+            assert_eq!(ran("/usr/sbin/ufw", line), [Class::FirewallChanged], "{line:?}");
+        }
+        for line in [&["python3", "/usr/sbin/ufw", "status", "verbose"][..], &["python3", "/usr/sbin/ufw", "show", "added"], &["python3", "/usr/sbin/ufw", "--dry-run", "allow", "22"], &["python3", "/usr/sbin/ufw"]] {
+            assert_eq!(ran("/usr/sbin/ufw", line), [], "{line:?}");
+        }
+        for line in [&["python3", "-sP", "/usr/bin/firewall-cmd", "--permanent", "--add-port=80/tcp"][..], &["python3", "-sP", "/usr/bin/firewall-cmd", "--panic-on"], &["python3", "/usr/bin/firewall-cmd", "--zone=public", "--remove-service=ssh"]] {
+            assert_eq!(ran("/usr/bin/firewall-cmd", line), [Class::FirewallChanged], "{line:?}");
+        }
+        for line in [&["python3", "/usr/bin/firewall-cmd", "--state"][..], &["python3", "/usr/bin/firewall-cmd", "--list-all"], &["python3", "/usr/bin/firewall-cmd", "--query-port=80/tcp"], &["python3", "/usr/bin/firewall-cmd", "--get-zones"]] {
+            assert_eq!(ran("/usr/bin/firewall-cmd", line), [], "{line:?}");
+        }
+        assert_eq!(ran("/home/dev/p/allow.py", &["python3", "allow.py", "ufw", "disable"]), [], "another script given the name");
+    }
+
+    /// T1685: a kernel setting, or SELinux's mode, changed and not shown.
+    #[test]
+    fn a_change_of_a_kernel_setting_is_told() {
+        each_is(
+            Class::KernelSetting,
+            &[
+                ("setenforce", &["setenforce", "0"]),
+                ("sysctl", &["sysctl", "-w", "kernel.yama.ptrace_scope=0"]),
+                ("sysctl", &["sysctl", "kernel.yama.ptrace_scope=0"]),
+                ("sysctl", &["sysctl", "-qw", "kernel.randomize_va_space=0"]),
+                ("busybox", &["sysctl", "-w", "kernel.x=0"]),
+            ],
+            &[("sysctl", &["sysctl", "-a"]), ("sysctl", &["sysctl", "-n", "hw.ncpu"]), ("sysctl", &["sysctl", "kernel.ostype"]), ("sysctl", &["sysctl", "-p"]), ("getenforce", &["getenforce"]), ("setenforce", &["setenforce"])],
+        );
+    }
+
+    /// T1490: a snapshot or a volume deleted, and not listed, made or tried.
+    #[test]
+    fn a_snapshot_deleted_is_told() {
+        each_is(
+            Class::SnapshotDeleted,
+            &[
+                ("btrfs", &["btrfs", "subvolume", "delete", "/.snapshots/1/snapshot"]),
+                ("btrfs", &["btrfs", "-q", "sub", "del", "-c", "/x"]),
+                ("zfs", &["zfs", "destroy", "-r", "tank/home@monday"]),
+                ("lvm", &["lvremove", "-f", "vg/snap"]),
+                ("lvm", &["lvm", "lvremove", "vg/snap"]),
+                ("lvremove", &["lvremove", "vg/snap"]),
+                ("snapper", &["snapper", "-c", "root", "delete", "1-10"]),
+                ("snapper", &["snapper", "rm", "3"]),
+                ("timeshift", &["timeshift", "--delete-all"]),
+            ],
+            &[
+                ("btrfs", &["btrfs", "subvolume", "list", "/"]),
+                ("btrfs", &["btrfs", "subvolume", "snapshot", "/", "/.snapshots/2"]),
+                ("btrfs", &["btrfs", "device", "delete", "/dev/x", "/mnt"]),
+                ("zfs", &["zfs", "list", "-t", "snapshot"]),
+                ("zfs", &["zfs", "destroy", "-nv", "tank/home@monday"]),
+                ("zfs", &["zfs", "snapshot", "tank/home@destroy"]),
+                ("lvm", &["lvs"]),
+                ("lvm", &["lvm", "version"]),
+                ("lvm", &["lvremove", "--test", "vg/snap"]),
+                ("snapper", &["snapper", "-c", "delete", "list"]),
+                ("timeshift", &["timeshift", "--list"]),
+                ("timeshift", &["timeshift", "--create"]),
+            ],
+        );
+    }
+
+    /// T1218.015: a program built on Chromium, whatever its name, given a flag
+    /// that names another program, and not one of its everyday flags.
+    #[test]
+    fn a_flag_that_names_a_program_to_start_is_told() {
+        each_is(
+            Class::LauncherNamed,
+            &[
+                ("chrome", &["chrome", "--no-sandbox", "--gpu-launcher=x"]),
+                ("electron", &["electron", ".", "--renderer-cmd-prefix=x"]),
+                ("some-editor", &["some-editor", "--utility-cmd-prefix=sh -c id"]),
+                ("some-editor", &["some-editor", "-gpu-launcher=x"]),
+            ],
+            &[
+                ("chrome", &["chrome", "--headless", "--remote-debugging-port=0", "--disable-gpu", "about:blank"]),
+                ("chrome", &["chrome", "--type=gpu-process", "--gpu-preferences=x"]),
+                ("electron", &["electron", "--inspect=0", "."]),
+                ("electron", &["electron", ".", "--gpu-launcher="]),
+                ("node", &["node", "run.js", "--gpu-launcher=x"]),
+                ("rg", &["rg", "--", "--gpu-launcher=x"]),
+                ("git", &["git", "commit", "-m", "Refuse --gpu-launcher=x"]),
+            ],
+        );
+        assert!(super::super::by_arguments("/Applications/Chat.app/Contents/MacOS/Chat"), "where arguments are read only when asked for");
     }
 
     /// T1123, T1125 and T1113: a general tool told to record this machine.
@@ -1593,7 +1871,7 @@ mod tests {
     /// Every name here is one the daemons read the arguments of.
     #[test]
     fn every_program_named_here_is_looked_at() {
-        for n in ["truncate", "dd", "tail", "tar", "gzip", "xzcat", "zcat", "gpg", "age", "psql", "mysql", "sqlcmd", "xdotool", "wmctrl", "open", "mv", "cp", "install", "strip", "llvm-strip-18", "unzip", "7z", "objcopy", "flock", "mount", "tee"] {
+        for n in ["truncate", "dd", "tail", "tar", "gzip", "xzcat", "zcat", "gpg", "age", "psql", "mysql", "sqlcmd", "xdotool", "wmctrl", "open", "mv", "cp", "install", "strip", "llvm-strip-18", "unzip", "7z", "objcopy", "flock", "mount", "tee", "auditctl", "xtables-nft-multi", "nft", "setenforce", "sysctl", "btrfs", "zfs", "lvm", "lvremove", "snapper", "timeshift"] {
             assert!(super::super::by_arguments(&format!("/usr/bin/{n}")), "{n}");
         }
     }

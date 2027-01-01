@@ -17,8 +17,11 @@
 #     this tree's own build and serves: its help names --volumes, the
 #     installed file and the running process have the tree's SHA-256, and its
 #     report socket answers; else the run stops, loudly;
-#   - the installer's default: the unit gives --volumes off, status says off,
-#     coverage's row says off;
+#   - the installer's default: the unit gives --volumes told and status says
+#     so; a real NFS share, this machine's own on its loopback
+#     (loopback-nfs.py), is marked, a session's writes to it told once and a
+#     read told, and the developer's own write, and a session whose project is
+#     on it, not told;
 #   - with --volumes told and --volume for two mount points, one of them
 #     mounted before the daemon starts: the start line names it and not the
 #     other; guard coverage's row names it as marked; a session's write to it
@@ -48,9 +51,8 @@
 # the counts and the verdict by the floor.
 #
 # RUN on Ubuntu 24.04, kernel 7.0, arm64, where every case passed; not
-# on kernel 6.8, nor on x86_64. The volumes are ext4 images. That fanotify
-# reports a write on another file system, a share's among them, is unverified
-# until volume-probe.sh, beside this check, has said so.
+# on kernel 6.8, nor on x86_64. The volumes are ext4 images and one NFS
+# share. No real removable disk has been tried.
 set -u
 SRC=${SRC:-/home/admin/guard-src}
 OUT=${OUT:-/tmp/guard-volume-check}
@@ -59,17 +61,19 @@ W=/tmp/guard-volume-check-work
 M=/mnt/guard-volume-check
 AGENT=.local/share/claude/versions/9.9.9-guard-volume-check
 # PROVISIONAL: the passing cases a whole run has, counted by hand from the
-# cases below and confirmed on kernel 7.0 alone: the installer's default arm's 4 (the
-# install, the unit, status, coverage), the told arm's 13 (the install, the
+# cases below and confirmed on kernel 7.0 alone: the installer's default arm's 15 (the
+# install, the unit, status, coverage, the share's writes told once, its read
+# told, the developer's own write, the project on it, files replaced just
+# after they are written, one thread, the unmount, the thread's end, a leased file refused, others
+# opened meanwhile, the daemon going on), the told arm's 13 (the install, the
 # start line, coverage, a write told, told once, a read told, the developer's
 # own write, the project's volume, the second volume marked after the mount,
 # its write told, forgotten, marked and told again, the unlisted image), the
 # own arm's 4 (the volume named by --volume alone told, the volume and its
 # bind mount not told once named own, coverage, the first volume still told),
 # the off arm's 2, the refusal of --volumes refused 1 and the uninstall's 1,
-# 25. After the first passing run on 7.0 and on 6.8 it is set to the cases
-# that run passed.
-FLOOR=25
+# 36.
+FLOOR=36
 # shellcheck disable=SC1091 # beside this script.
 . "$SRC/scripts/linux/check-lib.sh"
 
@@ -82,7 +86,9 @@ FLOOR=25
 assert_contained
 
 installed=no
+share() { timeout 60 python3 -I "$SRC/scripts/linux/loopback-nfs.py" "$@"; }
 unmount_all() {
+	mountpoint -q "$M/nfs" 2> /dev/null && share stop "$M/nfs"
 	for d in bb a b plain; do
 		mountpoint -q "$M/$d" 2> /dev/null && { umount "$M/$d" 2> /dev/null || umount -l "$M/$d" 2> /dev/null; }
 	done
@@ -125,7 +131,7 @@ for f in guardd-linux guard; do
 		exit 1
 	}
 done
-for t in mkfs.ext4 losetup mount umount mountpoint; do
+for t in mkfs.ext4 losetup mount umount mountpoint python3; do
 	command -v "$t" > /dev/null || {
 		echo "FAIL: $t is not installed, and this check installs nothing"
 		exit 1
@@ -136,7 +142,7 @@ install -m 0755 -o root -g root "$SRC/target/release/guardd-linux" "$PROGRAMS/gu
 install -m 0755 -o root -g root "$SRC/target/release/guard" "$PROGRAMS/guard"
 install -m 0755 -o root -g root "$SRC/packaging/linux/guard-setup.sh" "$PROGRAMS/guard-setup.sh"
 install -d -m 0700 -o root -g root "$W"
-install -d -m 0755 -o root -g root "$M" "$M/a" "$M/b" "$M/bb" "$M/plain"
+install -d -m 0755 -o root -g root "$M" "$M/a" "$M/b" "$M/bb" "$M/plain" "$M/nfs"
 useradd -m -s /bin/bash gvol1 || {
 	echo "FAIL: cannot make gvol1"
 	exit 1
@@ -226,14 +232,106 @@ mount_image plain || {
 	echo "FAIL: the unlisted image would not mount"
 	exit 1
 }
+install -d -m 0755 -o gvol1 -g gvol1 "$W/share" "$W/share/proj"
+share start "$W/share" "$M/nfs" || {
+	echo "FAIL: the NFS share would not be served and mounted"
+	exit 1
+}
 
-# ---- the installer's default ----
+# ---- the installer's default, with a real NFS share ----
 arm default
 ok "default: installed with no --volumes"
-if grep -q -- ' --volumes off' "/etc/systemd/system/$UNIT" && ! grep -q -- ' --volumes told' "/etc/systemd/system/$UNIT"; then ok "default: the unit gives --volumes off"; else bad "default: the unit: $(grep ExecStart "/etc/systemd/system/$UNIT")"; fi
+if grep -q -- ' --volumes told' "/etc/systemd/system/$UNIT"; then ok "default: the unit gives --volumes told"; else bad "default: the unit: $(grep ExecStart "/etc/systemd/system/$UNIT")"; fi
 sh "$PROGRAMS/guard-setup.sh" status > "$OUT/status-default.txt" 2>&1
-if grep -q '^volumes: off, so' "$OUT/status-default.txt"; then ok "default: guard-setup status says off"; else bad "default: status: $(grep '^volumes' "$OUT/status-default.txt")"; fi
-if row_text | grep -q 'Off (R-036): --volumes off was given'; then ok "default: coverage's row says off under R-036"; else bad "default: coverage's row: $(row_text | cut -c 1-200)"; fi
+if grep -q '^volumes: told, so' "$OUT/status-default.txt"; then ok "default: guard-setup status says told"; else bad "default: status: $(grep '^volumes' "$OUT/status-default.txt")"; fi
+if wait_listed "$M/nfs" YES && ! marks_listed "$M/a" && ! marks_listed "$M/plain"; then ok "default: coverage's row names the share as marked, and neither image"; else bad "default: coverage's row: $(row_text | cut -c 1-300)"; fi
+from=$(lines)
+out=$(agent "echo one > $M/nfs/f1; echo two > $M/nfs/f2; echo exit \$?")
+if [ "$(exit_of "$out")" = 0 ] && [ "$(cat "$W/share/f2" 2> /dev/null)" = two ] && wait_records "$from" 1 rule=R-036 would=log kind=claude_code arg0=write "path=$M/nfs"; then
+	sleep 2
+	n=$(records "$from" rule=R-036 arg0=write "path=$M/nfs")
+	if [ "$n" = 1 ]; then ok "default: a session's two writes to the share reach it and are told once"; else bad "default: two writes of one session to the share were told $n times"; fi
+else
+	bad "default: a session's write to the share: $(printf '%s' "$out" | tr '\n' ' '), $(records "$from" rule=R-036 "path=$M/nfs") record(s)"
+fi
+from=$(lines)
+out=$(agent "cat $M/nfs/f1 > /dev/null; echo exit \$?")
+if [ "$(exit_of "$out")" = 0 ] && wait_records "$from" 1 rule=R-036 would=log arg0=open "path=$M/nfs"; then
+	ok "default: a session's read of a file on the share is told as an open"
+else
+	bad "default: a session's read of the share: $(printf '%s' "$out" | tr '\n' ' '), $(records "$from" rule=R-036 "path=$M/nfs") record(s)"
+fi
+from=$(lines)
+dev_ok=no
+wrote developer "$M/nfs/f3" dev && dev_ok=yes
+sleep 2
+if [ "$dev_ok" = yes ] && [ "$(records "$from" rule=R-036)" = 0 ]; then ok "default: the developer's own write to the share leaves no record"; else bad "default: the developer's own write to the share (made: $dev_ok) left $(records "$from" rule=R-036) record(s)"; fi
+from=$(lines)
+out=$(agent_in "$M/nfs/proj" "echo mine > $M/nfs/proj/f; echo exit \$?")
+sleep 2
+if [ "$(exit_of "$out")" = 0 ] && [ "$(records "$from" rule=R-036)" = 0 ]; then ok "default: a session whose project is on the share is not told of it"; else bad "default: the session whose project is on the share (exit $(exit_of "$out")) was told $(records "$from" rule=R-036) time(s)"; fi
+# NFS keeps a replaced file under another name while anyone holds it open, and
+# its folder then cannot be deleted, so a watch that held files would break a
+# build's own clean-up.
+kept=$(as_user gvol1 sh -c 'cd "$1" && i=0 && while [ "$i" -lt 1000 ]; do echo old > "o$i"; echo new > n; mv -f n "o$i"; i=$((i + 1)); done; ls -A | grep -c "^[.]nfs"' sh "$M/nfs/proj" 2> "$OUT/replace.err")
+if [ "$kept" = 0 ] && [ "$(cat "$M/nfs/proj/o999" 2> /dev/null)" = new ]; then ok "default: 1,000 files just written to the share are replaced, and none is left held"; else bad "default: 1,000 files replaced on the share left ${kept:-no count of} held: $(head -n 1 "$OUT/replace.err")"; fi
+share_threads() { cat "/proc/$(systemctl show -p MainPID --value "$UNIT")"/task/*/comm 2> /dev/null | grep -c '^share$'; }
+if [ "$(share_threads)" = 1 ]; then ok "default: one thread watches the share"; else bad "default: $(share_threads) threads watch the share"; fi
+as_user gvol1 sh -c "echo last > $M/nfs/f4"
+if share stop "$M/nfs" 2> "$OUT/share-stop.err"; then ok "default: the share is unmounted just after its last use"; else bad "default: the share could not be unmounted: $(tail -n 1 "$OUT/share-stop.err")"; fi
+i=0
+while [ "$(share_threads)" != 0 ] && [ "$i" -lt 20 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+if [ "$(share_threads)" = 0 ]; then ok "default: its thread ends once it is unmounted"; else bad "default: $(share_threads) threads still watch a share unmounted 20 s ago"; fi
+
+# A file server takes a lease on each file it hands out, and so may any
+# account on a file of its own. A daemon that waited for a lease's holder
+# would answer no open on the machine meanwhile.
+leased=/home/gvol1/guard-volume-check-leased
+as_user gvol1 sh -c "echo leased > $leased"
+as_user gvol1 python3 -I -c 'import fcntl, signal, sys, time
+signal.signal(signal.SIGIO, signal.SIG_IGN)
+f = open(sys.argv[1])
+for n in range(20):
+    try:
+        fcntl.fcntl(f, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+        break
+    except OSError:
+        time.sleep(0.1)
+else:
+    sys.exit("no lease")
+print("held", flush=True)
+time.sleep(60)' "$leased" > "$OUT/lease.out" 2>&1 &
+holder=$!
+i=0
+while ! grep -q held "$OUT/lease.out" && [ "$i" -lt 50 ]; do
+	sleep 0.2
+	i=$((i + 1))
+done
+pid_before=$(systemctl show -p MainPID --value "$UNIT")
+at=$(date +%s%N)
+timeout 20 cat "$leased" > /dev/null 2> "$OUT/leased.err" &
+asker=$!
+timeout 20 cat /etc/hostname > /dev/null
+wait "$asker"
+rc=$?
+took=$((($(date +%s%N) - at) / 1000000))
+if grep -q held "$OUT/lease.out" && [ "$rc" = 1 ] && grep -q 'not permitted' "$OUT/leased.err"; then ok "default: a file another program holds a lease on is refused, not waited for"; else bad "default: the leased file: exit $rc, $(cat "$OUT/lease.out" "$OUT/leased.err" 2> /dev/null | tr '\n' ' ')"; fi
+if [ "$took" -lt 2000 ]; then ok "default: and other files are opened meanwhile ($took ms)"; else bad "default: an open of the leased file and one of another took $took ms"; fi
+# Asked for alone: the kernel says nothing of a file it could not open among
+# others.
+i=0
+while [ "$i" -lt 5 ]; do
+	timeout 20 cat "$leased" > /dev/null 2>&1
+	sleep 0.3
+	i=$((i + 1))
+done
+if [ "$(systemctl show -p MainPID --value "$UNIT")" = "$pid_before" ] && wait_said "refused an open of a file the kernel would not open for Guard to look at, as when another program holds a lease on it: Resource temporarily unavailable"; then ok "default: the same daemon goes on, and says so"; else bad "default: the daemon was $pid_before and is $(systemctl show -p MainPID --value "$UNIT")"; fi
+pkill -u gvol1 -f guard-volume-check-leased
+wait "$holder" 2> /dev/null
+rm -f "$leased"
 
 # ---- told, with --volume for two mount points ----
 arm told --volumes told --volume "$M/a" --volume "$M/b"

@@ -34,7 +34,8 @@ usage: guardd --config PATH [--slot a|b [--shadow | --primary]]
               [--traces off|told|refused]
 
   KIND is claude_code, codex, gemini_cli, copilot_cli, opencode,
-  cursor_agent, aider or install_script, and --root may repeat.
+  cursor_agent, aider, kiro_cli, cline, openclaw or install_script, and
+  --root may repeat.
   team matches the signing identifier and the team ID together; prefer it.
   install_script:npm matches every script a package manager runs while
   installing packages (preinstall, install, postinstall, prepare and the
@@ -45,7 +46,7 @@ usage: guardd --config PATH [--slot a|b [--shadow | --primary]]
   every native build of a gem that gem or bundle runs. KIND:script:PATTERN
   matches an interpreter running a script whose path ends as PATTERN does,
   where `*` stands for any one folder: Gemini CLI, Copilot CLI, Cursor's
-  agent and Aider are scripts.
+  agent, Aider, Cline and OpenClaw are scripts.
   self_test:path:/abs names the self-test's probe, which guardd treats as an
   agent so `guard self-test` can watch the boundary hold.
   --exec-events defaults to auth. --run defaults to the start time in UTC.
@@ -1634,6 +1635,9 @@ pub fn parse_root(s: &str) -> Result<RootRule, String> {
         "opencode" => AgentKind::OpenCode,
         "cursor_agent" => AgentKind::CursorAgent,
         "aider" => AgentKind::Aider,
+        "kiro_cli" => AgentKind::KiroCli,
+        "cline" => AgentKind::Cline,
+        "openclaw" => AgentKind::OpenClaw,
         "install_script" => AgentKind::InstallScript,
         // Only by path: the self-test's probe is root's, at a fixed place.
         "self_test" if how == "path" => AgentKind::SelfTest,
@@ -1641,7 +1645,7 @@ pub fn parse_root(s: &str) -> Result<RootRule, String> {
         _ => {
             return Err(format!(
                 "--root kind {kind:?} is not claude_code, codex, gemini_cli, copilot_cli, opencode, cursor_agent, aider, \
-                 install_script or self_test (build scripts are build_script:cargo, build_script:python and build_script:ruby)"
+                 kiro_cli, cline, openclaw, install_script or self_test (build scripts are build_script:cargo, build_script:python and build_script:ruby)"
             ));
         }
     };
@@ -3014,12 +3018,15 @@ mod tests {
             "gemini_cli:script:/node_modules/@google/gemini-cli/bundle/gemini.js",
             "copilot_cli:script:/node_modules/@github/copilot/npm-loader.js",
             "cursor_agent:script:/.local/share/cursor-agent/versions/*/index.js",
-            "aider:script:/Cellar/aider/*/libexec/bin/aider",
+            "aider:script:/bin/aider",
+            "openclaw:script:/node_modules/openclaw/openclaw.mjs",
+            "cline:path:/**/node_modules/cline/bin/*",
+            "kiro_cli:file:kiro-cli",
             "opencode:team:5NZ4Q7NXJ4:opencode",
         ] {
             assert_eq!(describe_root(&parse_root(spec).unwrap()), spec);
         }
-        assert_eq!(parse_root("aider:script:/Cellar/aider/*/libexec/bin/aider").unwrap().kind, AgentKind::Aider);
+        assert_eq!(parse_root("aider:script:/bin/aider").unwrap().kind, AgentKind::Aider);
         for bad in ["gemini_cli:script:gemini.js", "gemini_cli:script:/gemini.js", "install_script:script:/a/b", "self_test:script:/a/b"] {
             assert!(parse_root(bad).is_err(), "{bad}");
         }
@@ -3030,11 +3037,89 @@ mod tests {
             .filter_map(|l| l.trim().strip_prefix('"')?.split('"').next())
             .filter(|s| s.contains(":script:/"))
             .collect();
-        assert_eq!(written.len(), 5, "{written:?}");
+        assert_eq!(written.len(), 12, "{written:?}");
         for spec in written {
             assert!(parse_root(spec).is_ok(), "{spec}");
         }
         assert!(setup.contains("\topencode:team:5NZ4Q7NXJ4:opencode \\"));
+    }
+
+    /// The roots the installer writes, by its own list.
+    fn installers_agents() -> Vec<RootRule> {
+        let setup = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/guard-setup.sh")).unwrap();
+        let list = setup.split_once("\troots=\"$(printf '%s\\n' \\\n").unwrap().1.split_once("install_script:npm").unwrap().0;
+        list.split_whitespace().filter(|w| *w != "\\").map(|w| parse_root(w.trim_matches('"')).expect(w)).collect()
+    }
+
+    /// Each agent's program or script where its maker's installer, npm, uv,
+    /// pipx or Homebrew puts it on macOS starts its session; an editor, a
+    /// terminal the developer's shell runs in, a program of the developer's
+    /// own and a project in a folder of an agent's name do not.
+    #[test]
+    fn the_installers_roots_take_each_agent_and_nothing_that_shares_its_name() {
+        let roots = installers_agents();
+        let taken = |path: &str, signed: Option<(&str, &str)>, script: Option<&str>| {
+            let token = model::ProcessToken::for_test(1, 1);
+            let e = lineage::Exec {
+                token,
+                prior_token: None,
+                parent_token: None,
+                path,
+                signing_id: signed.map(|s| s.1),
+                team_id: signed.map(|s| s.0),
+                npm_lifecycle_event: None,
+                build_env: None,
+                script,
+                real_script: None,
+                dyld_env: false,
+                platform: false,
+                file: None,
+            };
+            roots.iter().find(|r| r.matcher.matches(&e)).map(|r| r.kind)
+        };
+        let (node, python) = ("/opt/homebrew/bin/node", "/Users/e2/.local/share/uv/tools/aider-chat/bin/python3");
+        for (kind, path, script) in [
+            (AgentKind::CursorAgent, node, "/Users/e2/.local/share/cursor-agent/versions/2026.12.29-c9d2c23/index.js"),
+            (AgentKind::CursorAgent, node, "/opt/homebrew/Caskroom/cursor-cli/2026.12.29-c9d2c23/dist-package/index.js"),
+            (AgentKind::Aider, python, "/opt/homebrew/Cellar/aider/0.86.1/libexec/bin/aider"),
+            (AgentKind::Aider, python, "/Users/e2/.local/share/uv/tools/aider-chat/bin/aider"),
+            (AgentKind::Aider, python, "/Users/e2/.local/pipx/venvs/aider-chat/bin/aider"),
+            (AgentKind::Cline, node, "/opt/homebrew/lib/node_modules/cline/bin/cline"),
+            (AgentKind::Cline, node, "/opt/homebrew/lib/node_modules/cline/dist/cli.mjs"),
+            (AgentKind::OpenClaw, node, "/Users/e2/.nvm/versions/node/v24.1.0/lib/node_modules/openclaw/openclaw.mjs"),
+            (AgentKind::OpenClaw, node, "/opt/homebrew/lib/node_modules/openclaw/dist/index.js"),
+            (AgentKind::OpenClaw, node, "/Users/e2/.openclaw/tools/node-v24.1.0/lib/node_modules/openclaw/dist/entry.js"),
+        ] {
+            assert_eq!(taken(path, None, Some(script)), Some(kind), "{script}");
+        }
+        for (kind, path) in [
+            (AgentKind::KiroCli, "/Applications/Kiro CLI.app/Contents/MacOS/kiro-cli"),
+            (AgentKind::KiroCli, "/Applications/Kiro CLI.app/Contents/MacOS/kiro-cli-chat"),
+            (AgentKind::KiroCli, "/Applications/Amazon Q.app/Contents/MacOS/qchat"),
+            (AgentKind::Cline, "/opt/homebrew/lib/node_modules/cline/bin/.cline"),
+            (AgentKind::Cline, "/opt/homebrew/lib/node_modules/cline/node_modules/@cline/cli-darwin-arm64/bin/cline"),
+        ] {
+            assert_eq!(taken(path, None, None), Some(kind), "{path}");
+        }
+        for (path, script) in [
+            ("/Applications/Cursor.app/Contents/MacOS/Cursor", None),
+            ("/Applications/Cursor.app/Contents/MacOS/Cursor", Some("/Applications/Cursor.app/Contents/Resources/app/out/cli.js")),
+            ("/Applications/Kiro.app/Contents/MacOS/Kiro", None),
+            ("/Applications/Kiro.app/Contents/MacOS/Electron", Some("/Applications/Kiro.app/Contents/Resources/app/out/cli.js")),
+            ("/Applications/Visual Studio Code.app/Contents/MacOS/Electron", None),
+            ("/Applications/Kiro CLI.app/Contents/MacOS/kiro-cli-term", None),
+            ("/Applications/Amazon Q.app/Contents/MacOS/qterm", None),
+            ("/Users/e2/.local/bin/agent", None),
+            ("/usr/local/bin/q", None),
+            ("/Users/e2/go/bin/cline", None),
+            ("/opt/homebrew/bin/copilot", None),
+            (node, Some("/Users/e2/work/openclaw/dist/index.js")),
+            (node, Some("/Users/e2/work/cline/bin/cline")),
+            (node, Some("/Users/e2/work/cursor-agent/index.js")),
+            (python, Some("/Users/e2/work/aider/main.py")),
+        ] {
+            assert_eq!(taken(path, None, script), None, "{path} {script:?}");
+        }
     }
 
     #[test]

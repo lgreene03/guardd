@@ -275,7 +275,7 @@ mod tests {
         AgentTag { kind, session: format!("{pid}.1"), root_token: ProcessToken::for_test(pid, 1), outer: outer.map(|o| Outer { kind: o.kind, session: o.session.clone(), outside: None }) }
     }
 
-    const KINDS: [AgentKind; 14] = [
+    const KINDS: [AgentKind; 17] = [
         AgentKind::ClaudeCode,
         AgentKind::Codex,
         AgentKind::InstallScript,
@@ -286,6 +286,9 @@ mod tests {
         AgentKind::OpenCode,
         AgentKind::CursorAgent,
         AgentKind::Aider,
+        AgentKind::KiroCli,
+        AgentKind::Cline,
+        AgentKind::OpenClaw,
         AgentKind::CiStep,
         AgentKind::Remote,
         AgentKind::Content,
@@ -316,6 +319,9 @@ mod tests {
                 | AgentKind::OpenCode
                 | AgentKind::CursorAgent
                 | AgentKind::Aider
+                | AgentKind::KiroCli
+                | AgentKind::Cline
+                | AgentKind::OpenClaw
                 | AgentKind::CiStep
                 | AgentKind::Remote
                 | AgentKind::Content

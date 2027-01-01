@@ -25,11 +25,12 @@ The map follows ATT&CK Enterprise content v20.1. It has 529 rows: 180 techniques
 | `not built` | Windows, where Guard has decision tables alone |
 | `n/a` | The technique is not on that system’s matrix |
 
-Three rules settle the hard cases:
+Four rules settle the hard cases:
 
 - A mechanism that is off by default makes a row `partial` at most, and the row says it is off. The macOS content filter is not installed, so it counts nowhere.
 - A detector of the analyser’s counts as `partial`. Its language model counts nowhere. The detectors’ false-alarm rates have not been measured.
 - On Linux a technique that needs root, and that no rule names, is `partial` through R-027, which refuses a session the usual ways to root.
+- A technique with sub-techniques stands no higher than the weakest of them that applies to the system and that Guard could see.
 
 **Tier.** A row’s tier is the best among the mechanisms it names for that system.
 
@@ -52,19 +53,19 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
 | Initial Access | 0 | 0 | 14 | 6 | 0 | 1 |
-| Execution | 4 | 2 | 18 | 5 | 0 | 25 |
-| Persistence | 13 | 1 | 31 | 3 | 0 | 51 |
-| Privilege Escalation | 12 | 1 | 21 | 1 | 0 | 54 |
-| Stealth | 3 | 3 | 60 | 13 | 0 | 64 |
-| Defense Impairment | 0 | 0 | 15 | 3 | 0 | 19 |
-| Credential Access | 0 | 0 | 34 | 2 | 0 | 23 |
+| Execution | 5 | 2 | 17 | 5 | 0 | 25 |
+| Persistence | 18 | 5 | 22 | 3 | 0 | 51 |
+| Privilege Escalation | 17 | 7 | 10 | 1 | 0 | 54 |
+| Stealth | 4 | 6 | 56 | 13 | 0 | 64 |
+| Defense Impairment | 4 | 1 | 10 | 3 | 0 | 19 |
+| Credential Access | 2 | 1 | 31 | 2 | 0 | 23 |
 | Discovery | 0 | 0 | 37 | 1 | 0 | 4 |
-| Lateral Movement | 2 | 0 | 8 | 0 | 0 | 9 |
-| Collection | 0 | 0 | 26 | 1 | 0 | 5 |
+| Lateral Movement | 2 | 1 | 7 | 0 | 0 | 9 |
+| Collection | 0 | 4 | 22 | 1 | 0 | 5 |
 | Command and Control | 0 | 0 | 25 | 20 | 0 | 0 |
-| Exfiltration | 0 | 0 | 15 | 2 | 0 | 1 |
-| Impact | 1 | 0 | 23 | 6 | 0 | 0 |
-| Every row, once | 21 | 5 | 274 | 57 | 0 | 172 |
+| Exfiltration | 0 | 2 | 13 | 2 | 0 | 1 |
+| Impact | 2 | 1 | 21 | 6 | 0 | 0 |
+| Every row, once | 34 | 23 | 243 | 57 | 0 | 172 |
 
 **Linux**
 
@@ -72,18 +73,18 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 |---|---|---|---|---|---|---|
 | Initial Access | 0 | 0 | 14 | 6 | 0 | 1 |
 | Execution | 6 | 1 | 16 | 4 | 0 | 27 |
-| Persistence | 13 | 1 | 33 | 0 | 0 | 52 |
-| Privilege Escalation | 14 | 1 | 18 | 0 | 0 | 56 |
-| Stealth | 1 | 1 | 72 | 9 | 0 | 60 |
-| Defense Impairment | 1 | 0 | 12 | 2 | 0 | 22 |
-| Credential Access | 1 | 1 | 35 | 1 | 0 | 21 |
-| Discovery | 0 | 0 | 38 | 0 | 0 | 4 |
-| Lateral Movement | 2 | 0 | 9 | 0 | 0 | 8 |
-| Collection | 0 | 0 | 27 | 0 | 0 | 5 |
-| Command and Control | 0 | 0 | 32 | 13 | 0 | 0 |
-| Exfiltration | 0 | 0 | 17 | 0 | 0 | 1 |
-| Impact | 1 | 0 | 24 | 5 | 0 | 0 |
-| Every row, once | 22 | 3 | 292 | 39 | 0 | 173 |
+| Persistence | 12 | 11 | 24 | 0 | 0 | 52 |
+| Privilege Escalation | 11 | 8 | 14 | 0 | 0 | 56 |
+| Stealth | 2 | 8 | 64 | 9 | 0 | 60 |
+| Defense Impairment | 0 | 6 | 7 | 2 | 0 | 22 |
+| Credential Access | 0 | 5 | 32 | 1 | 0 | 21 |
+| Discovery | 0 | 1 | 37 | 0 | 0 | 4 |
+| Lateral Movement | 2 | 1 | 8 | 0 | 0 | 8 |
+| Collection | 0 | 4 | 23 | 0 | 0 | 5 |
+| Command and Control | 0 | 1 | 31 | 13 | 0 | 0 |
+| Exfiltration | 0 | 2 | 15 | 0 | 0 | 1 |
+| Impact | 4 | 1 | 20 | 5 | 0 | 0 |
+| Every row, once | 22 | 34 | 261 | 39 | 0 | 173 |
 
 **Windows**
 
@@ -95,18 +96,18 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 |---|---|---|---|
 | Applicable techniques | 357 | 356 | 479 |
 | Host-reachable (applicable, not pre-compromise or out of reach) | 315 | 313 | 431 |
-| Tier A: a default-on setting enforces or tells, of the applicable | 246 | 278 | 0 |
-| Tier B: built and host-tested, off by default or in shadow, of the applicable | 54 | 39 | 0 |
+| Tier A: a default-on setting enforces or tells, of the applicable | 247 | 283 | 0 |
+| Tier B: built and host-tested, off by default or in shadow, of the applicable | 53 | 34 | 0 |
 | Tier C: nothing built that a person can turn on, of the applicable | 57 | 39 | 479 |
-| Tier A, of the host-reachable | 237 | 268 | 0 |
-| Tier B, of the host-reachable | 49 | 29 | 0 |
+| Tier A, of the host-reachable | 238 | 273 | 0 |
+| Tier B, of the host-reachable | 48 | 24 | 0 |
 | Tier C, of the host-reachable | 29 | 16 | 431 |
-| Tier A as a share of the host-reachable | 75.2% | 85.6% | 0.0% |
+| Tier A as a share of the host-reachable | 75.6% | 87.2% | 0.0% |
 | Tiers A and B as a share of the host-reachable | 90.8% | 94.9% | 0.0% |
 | Tiers A and B as a share of the applicable | 84.0% | 89.0% | 0.0% |
 | Windows, tables only: rows with a decision table that is built and host-tested, wired to nothing and never run on Windows, in no tier | | | 50 |
 
-By priority the 529 rows are 91 P1, 219 P2 and 219 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
+By priority the 529 rows are 75 P1, 202 P2 and 252 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
 
 ## Where the coverage is thin
 
@@ -127,19 +128,19 @@ A verdict depends on where a process came from and what it touches, not on what 
 
 ## The gaps that matter most
 
-**Credential theft.** A store no rule names is not judged: a browser Guard does not know, or a private key kept outside `~/.ssh` and `~/.gnupg`. Agents read `.env` files and shell history by design. On macOS, what a program asks the Keychain for itself is not seen. A credential’s own tool can still be made to act.
+**Credential theft.** A store no rule names is not judged: a browser Guard does not know, or a private key kept outside `~/.ssh` and `~/.gnupg`, which scripts alone are refused, and only by a few names. Agents read `.env` files and shell history by design. On macOS, what a program asks the Keychain for itself is not seen. A credential’s own tool can still be made to act.
 
-**Persistence.** Application bundles on macOS and browsers’ extension folders on Linux are not named. A system package’s scripts run as root outside every session.
+**Persistence.** On macOS an application kept outside `/Applications` and `~/Applications` is not named, nor on Linux an extension that a Chromium profile’s settings point to. A system package’s scripts run as root outside every session.
 
 **Guard’s boundary.** On macOS, work that a system daemon does for a session runs outside it; the usual ways of asking are refused or told. On Linux, attaching to another process is refused only with `--attach`, which is off by default, and otherwise left to the kernel’s own setting. Another program can draw a window that looks like Guard’s prompt.
 
-**Lateral movement.** A session’s `ssh` may sign in to other hosts through the SSH agent. The first sign-in to each host key new to the account is told, never refused (R-039).
+**Lateral movement.** A session’s `ssh` may sign in to other hosts through the SSH agent. Each session’s first sign-in to each host key is told, never refused (R-039), but for a code forge the account has used before.
 
 **Command and control, and exfiltration.** By default a connection is told, not refused, on both systems. Guard reads no traffic, so how a channel is disguised, encoded or encrypted is `none` on both, and so are network floods. A large amount sent is told past a limit; on Linux that covers TCP alone.
 
 ## What is out of reach
 
-**Fifteen rows** need the kernel, firmware, hardware or a flaw in code outside the session. Guard can only keep some of the steps that lead there refused, such as a write to a disk’s device or to the boot loader’s settings on Linux.
+**Fifteen rows** need the kernel, firmware, hardware or a flaw in code outside the session. Guard can only keep some of the steps that lead there refused, such as a write to a disk’s device or to the boot loader’s settings and files on Linux.
 
 **Thirty-three rows** happen before code runs on the machine, such as phishing or a compromised supplier. A compromised dependency’s install and build scripts are sessions by default. Its code that the person’s own program loads later is not.
 

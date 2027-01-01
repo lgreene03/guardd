@@ -168,6 +168,31 @@ pub(crate) fn linux_store_folder(rest: &[&str]) -> bool {
     LINUX_GECKO_PROFILES.iter().any(|p| inner.len() == p.len() + 1 && inner[..p.len()] == **p)
 }
 
+/// Whether `rest`, a path below a Linux home, is in an installed
+/// extension's code (true), or is the folder of a profile's extensions
+/// (false): `Extensions/ID` in a Chromium profile, `extensions` in a Gecko
+/// one, and `~/.mozilla/extensions`. The profile itself is R-005's.
+pub(crate) fn linux_extension(rest: &[&str]) -> Option<bool> {
+    let (inner, sandboxed) = linux_inner(rest);
+    if let Some(app) = chromium_app(inner, sandboxed)
+        && let Some(root) = linux_chromium_root(app)
+    {
+        return match &app[root..] {
+            [_, "extensions"] => Some(false),
+            [_, "extensions", _, ..] => Some(true),
+            _ => None,
+        };
+    }
+    let below = match inner {
+        [".mozilla", "extensions", below @ ..] => below,
+        _ => LINUX_GECKO_PROFILES.iter().find_map(|p| match inner.strip_prefix(*p)? {
+            [_, "extensions", below @ ..] => Some(below),
+            _ => None,
+        })?,
+    };
+    Some(!below.is_empty())
+}
+
 /// The protection of the folder `rest`, a path below a Linux home, for a
 /// walk or a move: a folder holding stores ([`linux_store_folder`]) is
 /// R-005's, and so is none other; the folders above one in a snap or a

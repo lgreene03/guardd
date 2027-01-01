@@ -7,8 +7,9 @@
 //! holding the second there is cover only), `~/.ssh/rc` and SSH's
 //! configuration,
 //! git's configuration and hooks, agent, editor and tool settings,
-//! Copilot's instruction file (`CLAUDE.md`, `AGENTS.md` and `GEMINI.md` are
-//! not covered), the agents' skills, custom commands, subagents and
+//! the files agents read as their instructions, `CLAUDE.md` and `AGENTS.md`
+//! among them, which scripts alone are refused ([`steering`]), but for
+//! Copilot's; the agents' skills, custom commands, subagents and
 //! plugins, IDE extensions, CI workflows, programs in the folders
 //! on the developer's PATH, the code those programs run where package
 //! managers install it, and Python's start-up files. Nor may a folder or a
@@ -46,17 +47,21 @@
 //! an agent may rewrite its plugin store by many renames. The
 //! owner is the agent whose folder the place lies in. `.claude` is Claude
 //! Code's, `.codex` Codex's, `.cursor` Cursor's agent's, `.gemini` Gemini
-//! CLI's, `.copilot` and a project's `.github` Copilot CLI's, and
-//! `.config/opencode` and `.opencode` OpenCode's. A place that other agents
+//! CLI's, `.copilot` and a project's `.github` Copilot CLI's,
+//! `.config/opencode` and `.opencode` OpenCode's, `.kiro` and a project's
+//! `.amazonq` Kiro CLI's, `.cline` Cline's and `.openclaw` OpenClaw's. A
+//! place that other agents
 //! load too stays its folder's agent's alone: Cursor's agent loads
 //! `~/.codex/skills`, where Codex's own program opens the skills it brings
 //! and Cursor's agent, Copilot CLI and OpenCode load `.claude/skills`.
 //! `.agents/skills`, named for no agent, is Codex's: its vendor documents it as
 //! Codex's place for skills, which the others load beside their own
 //! (`crates/guard/src/loads.rs`). A signed owner is known by its code identity
-//! ([`crate::owns`]); Cursor's agent and Gemini CLI, which are scripts, by
+//! ([`crate::owns`]); the others, Cursor's agent and Gemini CLI among them, by
 //! being their session's own agent process ([`Code::agent_own`]), as Gemini CLI
-//! is for its login. An owner's install that writes through another program,
+//! is for its login. The settings of the agents known so
+//! ([`AGENT_SETTINGS`]) have the same owners. An owner's install that writes
+//! through another program,
 //! such as git, is that program's write. A project's places are not looked for
 //! inside a home folder's agent folders, such as `~/.codex`, where only the
 //! home's places count: git, in Codex's session, clones a repository of plugins
@@ -82,6 +87,7 @@
 //! at spools and everything under `~/Library` are macOS's alone.
 
 mod starts;
+mod steering;
 mod trees;
 pub use starts::{in_every_home, starts_by_itself_on_linux};
 pub use trees::{Put, Settled, There, Trees, is_agent};
@@ -130,10 +136,13 @@ pub struct Planted {
     /// late, without lineage, refuses a write here unless the requester is
     /// shown to be outside every session, and counts or logs one let through.
     pub late_session_only: bool,
+    /// Refused to a script alone: any other session writes it as the
+    /// developer does, and nothing is told ([`steering`]).
+    pub scripts_only: bool,
 }
 
 const fn global(what: &'static str) -> Planted {
-    Planted { what, project_relative: false, owner: None, state: false, loaded: false, on_path: false, installed: false, late_session_only: false }
+    Planted { what, project_relative: false, owner: None, state: false, loaded: false, on_path: false, installed: false, late_session_only: false, scripts_only: false }
 }
 
 /// `p`, refused late only to a session ([`Planted::late_session_only`]).
@@ -398,6 +407,9 @@ const CURSOR: Owner = Owner::Script(AgentKind::CursorAgent);
 const GEMINI: Owner = Owner::Script(AgentKind::GeminiCli);
 const COPILOT: Owner = Owner::Signed(Credential::CopilotCliLogin);
 const OPENCODE: Owner = Owner::Signed(Credential::OpenCodeLogin);
+const KIRO: Owner = Owner::Script(AgentKind::KiroCli);
+const CLINE: Owner = Owner::Script(AgentKind::Cline);
+const OPENCLAW: Owner = Owner::Script(AgentKind::OpenClaw);
 
 /// A place a coding agent loads skills, custom commands, subagents or
 /// plugins from, each of which runs code or steers the agent later.
@@ -425,7 +437,7 @@ const fn in_project(at: &'static str, loads: Loads, owner: Owner) -> AgentPlace 
 /// their sources (`crates/guard/src/loads.rs`, whose tests keep the two in
 /// step), and the owner of each (the module's comment). The home folders
 /// are the same on Linux as on macOS.
-pub const AGENT_PLACES: [AgentPlace; 39] = [
+pub const AGENT_PLACES: [AgentPlace; 57] = [
     // Claude Code: its installed plugins are in `plugins/cache`.
     in_home(".claude/skills", Loads::Skills, CLAUDE),
     in_home(".claude/commands", Loads::Commands, CLAUDE),
@@ -471,7 +483,101 @@ pub const AGENT_PLACES: [AgentPlace; 39] = [
     in_project(".opencode/commands", Loads::Commands, OPENCODE),
     in_project(".opencode/agents", Loads::Subagents, OPENCODE),
     in_project(".opencode/plugins", Loads::Plugins, OPENCODE),
+    // Kiro CLI, and Amazon Q Developer CLI, whose own in the home are its
+    // login's (`~/.aws/amazonq`, R-011).
+    in_home(".kiro/skills", Loads::Skills, KIRO),
+    in_home(".kiro/prompts", Loads::Commands, KIRO),
+    in_home(".kiro/agents", Loads::Subagents, KIRO),
+    in_home(".kiro/powers", Loads::Plugins, KIRO),
+    in_project(".kiro/skills", Loads::Skills, KIRO),
+    in_project(".kiro/prompts", Loads::Commands, KIRO),
+    in_project(".kiro/agents", Loads::Subagents, KIRO),
+    in_project(".amazonq/prompts", Loads::Commands, KIRO),
+    in_project(".amazonq/cli-agents", Loads::Subagents, KIRO),
+    // Cline.
+    in_home(".cline/skills", Loads::Skills, CLINE),
+    in_home(".cline/workflows", Loads::Commands, CLINE),
+    in_home(".cline/agents", Loads::Subagents, CLINE),
+    in_home(".cline/plugins", Loads::Plugins, CLINE),
+    in_project(".cline/skills", Loads::Skills, CLINE),
+    in_project(".cline/workflows", Loads::Commands, CLINE),
+    in_project(".cline/agents", Loads::Subagents, CLINE),
+    in_project(".cline/plugins", Loads::Plugins, CLINE),
+    // OpenClaw.
+    in_home(".openclaw/skills", Loads::Skills, OPENCLAW),
 ];
+
+/// Where an agent keeps settings: what lies in a folder, or a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kept {
+    In,
+    File,
+}
+
+/// Settings of an agent that is no signed one's, which its
+/// own process may write.
+#[derive(Clone, Copy, Debug)]
+struct AgentSetting {
+    /// Below a home folder and, unless `home`, below any folder.
+    at: &'static str,
+    home: bool,
+    kept: Kept,
+    what: &'static str,
+    owner: Owner,
+}
+
+const fn setting(at: &'static str, kept: Kept, what: &'static str, owner: Owner) -> AgentSetting {
+    AgentSetting { at, home: false, kept, what, owner }
+}
+
+const fn home_setting(at: &'static str, kept: Kept, what: &'static str, owner: Owner) -> AgentSetting {
+    AgentSetting { home: true, ..setting(at, kept, what, owner) }
+}
+
+/// The settings and hooks each vendor documents.
+const AGENT_SETTINGS: [AgentSetting; 8] = [
+    setting(".kiro/settings", Kept::In, SETTINGS, KIRO),
+    setting(".kiro/hooks", Kept::In, SETTINGS, KIRO),
+    setting(".amazonq/mcp.json", Kept::File, SETTINGS, KIRO),
+    setting(".cline/hooks", Kept::In, SETTINGS, CLINE),
+    home_setting(".cline/cron", Kept::In, SETTINGS, CLINE),
+    home_setting(".cline/data/settings/global-settings.json", Kept::File, SETTINGS, CLINE),
+    home_setting(".openclaw/openclaw.json", Kept::File, SETTINGS, OPENCLAW),
+    home_setting(".openclaw/hooks", Kept::In, SETTINGS, OPENCLAW),
+];
+
+impl AgentSetting {
+    /// Whether `parts`, from where `at` would begin, is a file it covers, or
+    /// with `folder` a folder at or in it.
+    fn covers(&self, parts: &[&str], folder: bool) -> bool {
+        let (n, more) = (depth(self.at), parts.len() > depth(self.at));
+        begins(parts, self.at)
+            && match self.kept {
+                Kept::File => !folder && parts.len() == n,
+                Kept::In => more || folder,
+            }
+    }
+
+    fn planted(&self, folder: bool, global_one: bool) -> Planted {
+        let what = if folder { SETTINGS_FOLDER } else { self.what };
+        Planted { owner: Some(self.owner), ..if global_one { global(what) } else { local(what) } }
+    }
+}
+
+/// The agent's setting that `rest`, a path below a home folder, is in that
+/// home's own, or with `folder` a folder of them.
+fn home_settings(rest: &[&str], folder: bool) -> Option<Planted> {
+    AGENT_SETTINGS.iter().find(|s| s.covers(rest, folder)).map(|s| s.planted(folder, true))
+}
+
+/// The agent's setting that the components `all` are in a project's own, in
+/// any folder but a home folder's agent folders ([`in_agent_folder`]).
+fn project_settings(platform: Platform, all: &[&str], folder: bool) -> Option<Planted> {
+    if in_agent_folder(platform, all) {
+        return None;
+    }
+    AGENT_SETTINGS.iter().filter(|s| !s.home).find(|s| (0..all.len()).any(|i| s.covers(&all[i..], folder))).map(|s| s.planted(folder, false))
+}
 
 /// How many components `at` has.
 fn depth(at: &str) -> usize {
@@ -562,9 +668,27 @@ const OTHER_PROFILES: [&str; 8] = [
 ];
 
 /// The folders in a home folder that hold the IDEs' extensions, in
-/// `extensions` inside each: VS Code's, Cursor's, VS Code Insiders' and
-/// Windsurf's.
-const IDE_HOMES: [&str; 4] = [".vscode", ".cursor", ".vscode-insiders", ".windsurf"];
+/// `extensions` inside each: VS Code's, Cursor's, VS Code Insiders',
+/// Windsurf's and VSCodium's. An editor's server on a remote machine is not
+/// one: it installs its extensions itself, from a login that may be a session.
+const IDE_HOMES: [&str; 5] = [".vscode", ".cursor", ".vscode-insiders", ".windsurf", ".vscode-oss"];
+
+/// What lies below the folder a JetBrains editor loads its plugins from, `rest`
+/// being the path below the home: `plugins` in the editor's own folder on
+/// macOS, and that folder itself on Linux. The editor's folder ends in its
+/// version, which its Toolbox's and the record of consent beside it do not.
+fn jetbrains_plugins<'a, 'b>(platform: Platform, rest: &'a [&'b str]) -> Option<&'a [&'b str]> {
+    let (editor, below) = match (platform, rest) {
+        (Platform::MacOs, ["library", "application support", "jetbrains", editor, "plugins", below @ ..]) => (editor, below),
+        (Platform::Linux, [".local", "share", "jetbrains", editor, below @ ..]) => (editor, below),
+        _ => return None,
+    };
+    versioned(editor).then_some(below)
+}
+
+fn versioned(editor: &str) -> bool {
+    editor.ends_with(|c: char| c.is_ascii_digit())
+}
 
 /// The Login Items store's folder under `~/Library/Application Support`.
 /// It was not there on a macOS 26.5 host.
@@ -577,8 +701,9 @@ const LOGIN_ITEMS_HOME: &str = "com.apple.backgroundtaskmanagementagent";
 const LOGIN_ITEMS_SYSTEM: &str = "com.apple.backgroundtaskmanagement";
 
 /// The folders in a home folder whose `bin` is commonly on the PATH, with
-/// `~/bin` itself: pipx's, Cargo's, Go's, Bun's, Deno's and npm's own.
-const HOME_TOOLS: [&str; 6] = [".local", ".cargo", "go", ".bun", ".deno", ".npm-global"];
+/// `~/bin` itself: pipx's, Cargo's, Go's, Bun's, Deno's, npm's own and
+/// OpenCode's, whose own update writes there in its session.
+const HOME_TOOLS: [&str; 7] = [".local", ".cargo", "go", ".bun", ".deno", ".npm-global", ".opencode"];
 
 /// The folders package managers install programs' code in, which the links
 /// in the folders on the PATH lead to: Homebrew's Cellar and global npm
@@ -691,7 +816,7 @@ pub fn planted_on(platform: Platform, path: &str) -> Option<Planted> {
         Some(rest) => home_planted(platform, rest),
         None => system_planted(platform, &all),
     };
-    fixed.or_else(|| project_relative(platform, &all)).or_else(|| installed_file(platform, &all)).or_else(|| starts::file(platform, &all))
+    fixed.or_else(|| project_relative(platform, &all)).or_else(|| installed_file(platform, &all)).or_else(|| starts::file(platform, &all)).or_else(|| steering::file(platform, &all))
 }
 
 /// A file that runs code later at a fixed place outside the homes.
@@ -755,6 +880,8 @@ fn system_planted(platform: Platform, all: &[&str]) -> Option<Planted> {
         ["opt", "homebrew", "etc", name] | ["usr", "local", "etc", name] if ["gitconfig", "npmrc"].contains(name) => {
             Some(late_session(installed(if *name == "npmrc" { TOOL } else { GIT_CONFIG })))
         }
+        // A VPN's settings, which can name a program to run as it connects.
+        ["opt", "homebrew", "etc", "wireguard" | "openvpn", _, ..] | ["usr", "local", "etc", "wireguard" | "openvpn", _, ..] => Some(late_session(installed(TOOL))),
         ["opt", "homebrew", "etc", "ssh", "ssh_config"] | ["usr", "local", "etc", "ssh", "ssh_config"] => Some(late_session(installed(SSH_SYSTEM))),
         ["opt", "homebrew", "etc", ssl, "openssl.cnf"] | ["usr", "local", "etc", ssl, "openssl.cnf"] if ssl.starts_with("openssl") => {
             Some(late_session(installed(TOOL)))
@@ -852,6 +979,9 @@ fn linux_system_planted(all: &[&str]) -> Option<Planted> {
         | ["etc", "dracut.conf.d", _]
         | ["usr", "lib", "dracut", "dracut.conf.d", _]
         | ["etc", "depmod.d", _] => Some(late_session(global(BOOT))),
+        // What the machine starts from: the kernel, its boot image, the boot
+        // loader, and the EFI partition below them.
+        ["boot", _, ..] => Some(late_session(global(BOOT))),
         // The package managers': the sources apt installs from and the keys
         // it trusts (sources.list(5)), and DNF's repositories (its
         // configuration reference), which are read as data.
@@ -953,7 +1083,8 @@ fn linux_system_holds(all: &[&str]) -> Option<Planted> {
         | ["etc", "dracut.conf.d"]
         | ["usr", "lib", "dracut"]
         | ["usr", "lib", "dracut", "dracut.conf.d"]
-        | ["etc", "depmod.d"] => Some(late_session(global(BOOT_FOLDER))),
+        | ["etc", "depmod.d"]
+        | ["boot", ..] => Some(late_session(global(BOOT_FOLDER))),
         ["etc", "dpkg"]
         | ["etc", "dpkg", "dpkg.cfg.d"]
         | ["usr", "share", "keyrings"]
@@ -1049,7 +1180,7 @@ fn linux_home_planted(rest: &[&str]) -> Option<Planted> {
         // runs [mailcap(5)]; and the browsers' manifests and handler
         // choices in the home ([`browser_place`]).
         [".mailcap"] => Some(global(MAILCAP)),
-        _ => browser_place(rest).and_then(|(file, what)| file.then(|| global(what))),
+        _ => browser_place(rest).and_then(|(file, what)| file.then(|| browser_planted(what))),
     }
 }
 
@@ -1095,10 +1226,16 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
     let manifests = |m: &str| LINUX_GECKO.contains(&m);
     let file = |what| Some((true, what));
     let folder = Some((false, MESSAGING_HOST_FOLDER));
-    // A Chromium profile's settings and its extensions' code are no places
-    // here, unlike on macOS: the browser saves them itself by a rename,
-    // which a session's browser would have held, and its own program is
-    // not yet told from a session's.
+    // A Chromium profile's own settings are no place here, unlike on macOS:
+    // the browser saves them by a rename, which a session's browser would
+    // have held. An extension's code changes only as the browser installs or
+    // updates it, and a session's browser is refused such a profile's stores
+    // already (R-005).
+    match crate::browsers::linux_extension(rest) {
+        Some(true) => return file(BROWSER_EXTENSION),
+        Some(false) => return Some((false, BROWSER_FOLDER)),
+        None => {}
+    }
     match inner {
         // Chromium's: `NativeMessagingHosts` in a user data folder below
         // the configuration folder, one deep, or two as Brave's.
@@ -1137,6 +1274,12 @@ fn browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
         [".thunderbird"] | [".thunderbird" | ".librewolf" | ".waterfox", _] => folder,
         _ => None,
     }
+}
+
+/// A place [`browser_place`] names. The developer's browser writes its
+/// extensions itself, so one is refused late only to a session.
+fn browser_planted(what: &'static str) -> Planted {
+    if what == BROWSER_EXTENSION || what == BROWSER_FOLDER { late_session(global(what)) } else { global(what) }
 }
 
 /// Firefox's folders of manifests on macOS, in `Mozilla` in the home's or
@@ -1199,15 +1342,27 @@ fn macos_browser_place(rest: &[&str]) -> Option<(bool, &'static str)> {
 }
 
 /// The agents' npm packages, by name, with the agent each is and its owner
-/// under R-013. Copilot CLI's and OpenCode's names are from their install
-/// pages, unverified here.
-const AGENT_PACKAGES: [(&[&str], AgentKind, Owner); 5] = [
+/// under R-013. A package whose program is another's, as `@opencode/cli-*`
+/// is, goes by the name before its platform. Copilot CLI's, OpenCode's,
+/// Cline's and OpenClaw's names are from their install pages, unverified
+/// here.
+const AGENT_PACKAGES: [(&[&str], AgentKind, Owner); 9] = [
     (&["@anthropic-ai", "claude-code"], AgentKind::ClaudeCode, CLAUDE),
     (&["@openai", "codex"], AgentKind::Codex, CODEX),
     (&["@google", "gemini-cli"], AgentKind::GeminiCli, GEMINI),
     (&["@github", "copilot"], AgentKind::CopilotCli, COPILOT),
     (&["opencode-ai"], AgentKind::OpenCode, OPENCODE),
+    (&["@opencode", "cli"], AgentKind::OpenCode, OPENCODE),
+    (&["cline"], AgentKind::Cline, CLINE),
+    (&["@cline", "cli"], AgentKind::Cline, CLINE),
+    (&["openclaw"], AgentKind::OpenClaw, OPENCLAW),
 ];
+
+/// Whether `more` is what follows a package's name in that of its program's
+/// package for Linux: `-linux-ARCH`, or Copilot CLI's `-linuxmusl-ARCH`.
+fn for_linux(more: &str) -> bool {
+    more.starts_with("-linux-") || more.starts_with("-linuxmusl-")
+}
 
 /// An agent's npm package that the components `all` name or lie in, where
 /// npm puts one for a command: `PREFIX/lib/node_modules/NAME`, whatever the
@@ -1215,7 +1370,7 @@ const AGENT_PACKAGES: [(&[&str], AgentKind, Owner); 5] = [
 /// fnm's, Volta's, a user prefix such as `~/.npm-global` and root's
 /// `/usr/local` and `/usr` alike; and `npx`'s, below `~/.npm/_npx`. A
 /// project's `node_modules` is neither. With it go its program's own
-/// package for this platform, `NAME-linux-ARCH`, to which its program is a
+/// package for this platform ([`for_linux`]), to which its program is a
 /// hard link, and the name npm gives it while it puts a new one in its
 /// place, `.NAME-HASH`, by which one still running is then known. Gives how
 /// many components name the package's folder.
@@ -1233,7 +1388,7 @@ fn agent_package(all: &[&str]) -> Option<(usize, AgentKind, Option<Owner>)> {
             let (scope, last) = name.split_at(name.len() - 1);
             let of_name = |x: &str| {
                 x == last[0]
-                    || x.strip_prefix(last[0]).is_some_and(|more| more.starts_with("-linux-"))
+                    || x.strip_prefix(last[0]).is_some_and(for_linux)
                     || x.strip_prefix('.').and_then(|x| x.strip_prefix(last[0])).is_some_and(|more| more.starts_with('-'))
             };
             rest.starts_with(scope) && rest.get(scope.len()).is_some_and(|x| of_name(x))
@@ -1259,7 +1414,7 @@ pub const LINUX_IDE_HOMES: [&str; 10] = [
 /// A folder in a home, `rest` being the path below it, that an installer
 /// other than npm keeps an agent's own program in, or one below it: the
 /// agent, and how many components of `rest` name the folder. Homebrew's
-/// casks, an editor's extension that carries the program, and Codex's own
+/// casks and OpenCode's formula, an editor's extension that carries the program, and Codex's own
 /// installer's. No session writes one, its own agent's neither: what puts a
 /// new version there is the developer's editor, `brew` or installer.
 ///
@@ -1272,6 +1427,8 @@ fn agent_program_folder(rest: &[&str]) -> Option<(usize, AgentKind)> {
     match rest {
         [".linuxbrew", "caskroom", cask, ..] if versioned(cask, "claude-code") => Some((3, AgentKind::ClaudeCode)),
         [".linuxbrew", "caskroom", cask, ..] if versioned(cask, "codex") => Some((3, AgentKind::Codex)),
+        [".linuxbrew", "caskroom", cask, ..] if versioned(cask, "copilot-cli") => Some((3, AgentKind::CopilotCli)),
+        [".linuxbrew", "cellar", "opencode", ..] => Some((3, AgentKind::OpenCode)),
         [ide, "extensions", x, ..] if LINUX_IDE_HOMES.contains(ide) && x.starts_with("anthropic.claude-code-") => Some((3, AgentKind::ClaudeCode)),
         [ide, "extensions", x, ..] if LINUX_IDE_HOMES.contains(ide) && x.starts_with("openai.chatgpt-") => Some((3, AgentKind::Codex)),
         [".codex", "packages", "standalone", ..] => Some((3, AgentKind::Codex)),
@@ -1289,7 +1446,7 @@ fn above_agent_program(rest: &[&str]) -> Option<&'static str> {
         [ide] if LINUX_IDE_HOMES.contains(ide) => Some(SETTINGS_FOLDER),
         [ide, "extensions"] if LINUX_IDE_HOMES.contains(ide) => Some(EXTENSION_FOLDER),
         // Claude Code's own builds are in `~/.local/share/claude/versions`.
-        [".codex", "packages"] | [".linuxbrew"] | [".linuxbrew", "caskroom"] | [".local"] | [".local", "share"] => Some(AGENT_PROGRAM_FOLDER),
+        [".codex", "packages"] | [".linuxbrew"] | [".linuxbrew", "caskroom" | "cellar"] | [".local"] | [".local", "share"] => Some(AGENT_PROGRAM_FOLDER),
         [".npm"] | [".npm", "_npx"] | [".npm", "_npx", _] | [".npm", "_npx", _, "node_modules"] => Some(AGENT_PACKAGE_FOLDER),
         [".npm", "_npx", _, "node_modules", scope] if AGENT_PACKAGES.iter().any(|(name, ..)| name.len() > 1 && name[0] == *scope) => Some(AGENT_PACKAGE_FOLDER),
         _ => None,
@@ -1397,7 +1554,7 @@ pub fn agent_package_on_linux(path: &str) -> Option<AgentKind> {
 
 /// The names an agent's native program has where an installer keeps it.
 /// Guard gives a file it moves aside another name, which none of these is.
-const PROGRAM_NAMES: [&str; 7] = ["claude", "claude.exe", "codex", "copilot", "opencode", "opencode.exe", ".opencode"];
+const PROGRAM_NAMES: [&str; 9] = ["claude", "claude.exe", "codex", "copilot", "opencode", "opencode.exe", ".opencode", "cline", ".cline"];
 
 /// How a program at a path is an agent's own on Linux ([`agent_program_on_linux`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1410,6 +1567,21 @@ pub struct AgentProgram {
     /// and npm's global packages were its own by their path before Guard
     /// knew their files, and still are where it does not watch.
     pub by_file: bool,
+}
+
+/// Whether `path` on Linux is where the agent `kind`'s own installer puts
+/// its program in a home, where R-013 tells of a session's write and does
+/// not refuse it: OpenCode's `~/.opencode/bin`, which OpenCode updates from
+/// its own session, and Copilot CLI's and Kiro CLI's `~/.local/bin`, which
+/// every tool shares.
+pub fn agent_program_told_on_linux(kind: AgentKind, path: &str) -> bool {
+    let Some(parts) = crate::normalise(path) else { return false };
+    match below_home(Platform::Linux, &parts).map(|r| r.iter().map(String::as_str).collect::<Vec<_>>()).as_deref() {
+        Some([".opencode", "bin", "opencode"]) => kind == AgentKind::OpenCode,
+        Some([".local", "bin", "copilot"]) => kind == AgentKind::CopilotCli,
+        Some([".local", "bin", "kiro-cli" | "kiro-cli-chat" | "qchat"]) => kind == AgentKind::KiroCli,
+        _ => false,
+    }
 }
 
 /// The agent whose own native program is at `path` on Linux, in a place
@@ -1451,7 +1623,7 @@ pub fn same_agent_program_on_linux(from: &str, to: &str) -> bool {
         Some((kind, spelt, name))
     }
     let (Some((kind, folder, name)), Some((to_kind, to_folder, to_name))) = (program(from), program(to)) else { return false };
-    let its_platforms = name.strip_prefix(to_name).is_some_and(|more| more.is_empty() || more.starts_with("-linux-"));
+    let its_platforms = name.strip_prefix(to_name).is_some_and(|more| more.is_empty() || for_linux(more));
     kind == to_kind && folder == to_folder && its_platforms
 }
 
@@ -1570,7 +1742,7 @@ fn linux_home_holds(rest: &[&str]) -> Option<Planted> {
         [".config", "plasma-workspace", ..] | [".config", "autostart-scripts"] | [".oh-my-zsh", ..] => Some(global(PROFILE_FOLDER)),
         // An extension's own files are known by their place alone, so the
         // start's walk does not go into the many folders of its code.
-        _ => browser_place(rest).map(|(_, what)| global(what)),
+        _ => browser_place(rest).filter(|(_, what)| *what != BROWSER_EXTENSION).map(|(_, what)| browser_planted(what)),
     }
 }
 
@@ -1582,6 +1754,9 @@ fn home_planted(platform: Platform, rest: &[&str]) -> Option<Planted> {
     }
     if let Some(p) = home_place(rest, true) {
         return Some(in_place(p, false));
+    }
+    if let Some(p) = home_settings(rest, false) {
+        return Some(p);
     }
     if platform == Platform::Linux
         && let Some(p) = linux_home_planted(rest)
@@ -1597,7 +1772,9 @@ fn home_planted(platform: Platform, rest: &[&str]) -> Option<Planted> {
         ["library", "launchagents", _, ..] => Some(global(STARTUP)),
         ["library", "application support", LOGIN_ITEMS_HOME, _, ..] => Some(global(LOGIN_ITEMS)),
         [ide, "extensions", _, ..] if IDE_HOMES.contains(ide) => Some(local(EXTENSION)),
+        _ if jetbrains_plugins(platform, rest).is_some_and(|below| !below.is_empty()) => Some(local(EXTENSION)),
         ["bin", _] => Some(program(PROGRAM)),
+        _ if node_version(rest).is_some_and(|inner| matches!(inner, ["bin", _])) => Some(program(PROGRAM)),
         [tool, "bin", _] if HOME_TOOLS.contains(tool) => Some(program(PROGRAM)),
         [name] if PROFILES.contains(name) || OTHER_PROFILES.contains(name) => Some(global(PROFILE)),
         [".config", "fish", "config.fish"] | [".config", "fish", "conf.d" | "functions", _, ..] => Some(global(PROFILE)),
@@ -1634,10 +1811,14 @@ fn project_relative(platform: Platform, all: &[&str]) -> Option<Planted> {
     if let Some(p) = project_place(platform, all, true) {
         return Some(in_place(p, false));
     }
+    if let Some(p) = project_settings(platform, all, false) {
+        return Some(p);
+    }
     let claude = Planted { owner: Some(CLAUDE), ..local(SETTINGS) };
     match all {
         [.., ".claude", "settings.json" | "settings.local.json"] => return Some(claude),
         [.., ".mcp.json"] | [.., ".cursor", "mcp.json"] | [.., ".gemini", "settings.json"] => return Some(local(SETTINGS)),
+        [.., ".codex", "config.toml"] => return Some(Planted { owner: Some(CODEX), ..local(SETTINGS) }),
         [.., ".vscode", "tasks.json" | "settings.json"] => return Some(local(SETTINGS)),
         [.., ".github", "copilot-instructions.md"] => return Some(local(INSTRUCTIONS)),
         // A project's build and package manager settings, which can name a
@@ -1703,17 +1884,20 @@ pub fn holds_planted_on(platform: Platform, path: &str) -> Option<Planted> {
     // `.github/workflows` or an agent place, or any folder inside them.
     let within = |a: &str, b: &str| all.windows(2).any(|w| w == [a, b]);
     let loads = project_place(platform, &all, false);
+    let settings = project_settings(platform, &all, true);
     let project = match all.as_slice() {
         _ if within(".cursor", "rules") => Some(local(INSTRUCTIONS_FOLDER)),
         _ if within(".git", "hooks") => Some(local(GIT_HOOK_FOLDER)),
         _ if within(".github", "workflows") => Some(local(WORKFLOW_FOLDER)),
         _ if loads.is_some() => loads.map(|p| in_place(p, true)),
+        _ if settings.is_some() => settings,
         [.., ".claude"] => Some(Planted { owner: Some(CLAUDE), ..local(SETTINGS_FOLDER) }),
-        [.., ".cursor" | ".gemini" | ".vscode"] => Some(local(SETTINGS_FOLDER)),
+        [.., ".cursor" | ".gemini" | ".vscode" | ".kiro"] => Some(local(SETTINGS_FOLDER)),
         [.., ".github"] => Some(local(GITHUB_FOLDER)),
         [.., ".git"] => Some(local(GIT_HOOK_FOLDER)),
         [.., ".cargo"] => Some(local(TOOL_FOLDER)),
         _ if above_project_place(platform, &all) => Some(Planted { loaded: true, ..local(LOADS_ABOVE) }),
+        [.., ".codex"] => Some(Planted { owner: Some(CODEX), ..local(SETTINGS_FOLDER) }),
         _ => None,
     };
     project.or_else(|| installed_folder(platform, &all)).or_else(|| starts::holds(platform, &all))
@@ -1769,6 +1953,7 @@ fn system_holds(platform: Platform, all: &[&str]) -> Option<Planted> {
         ["library", "startupitems", ..] => Some(late_session(global(SYSTEM_START_FOLDER))),
         ["opt", "homebrew", "etc", "ssh"] | ["usr", "local", "etc", "ssh"] => Some(late_session(installed(SYSTEM_SETTINGS_FOLDER))),
         ["opt", "homebrew", "etc"] => Some(late_session(installed(TOOL_FOLDER))),
+        ["opt", "homebrew", "etc", "wireguard" | "openvpn", ..] | ["usr", "local", "etc", "wireguard" | "openvpn", ..] => Some(late_session(installed(TOOL_FOLDER))),
         ["opt", "homebrew", "etc", ssl] | ["usr", "local", "etc", ssl] if ssl.starts_with("openssl") => Some(late_session(installed(TOOL_FOLDER))),
         ["opt"] | ["opt", "homebrew"] | ["opt", "homebrew", "bin" | "sbin"] => Some(program(PROGRAM_FOLDER)),
         ["usr"] | ["usr", "local"] | ["usr", "local", "bin" | "sbin"] => Some(program(PROGRAM_FOLDER)),
@@ -1785,6 +1970,19 @@ fn system_holds(platform: Platform, all: &[&str]) -> Option<Planted> {
     }
 }
 
+/// What of `rest`, a path below a home, is in a Node.js version nvm or fnm
+/// keeps there, whose `bin` they put on the PATH. Linux's are
+/// [`linux_agent_install`]'s, which it asks first.
+fn node_version<'a, 'b>(rest: &'b [&'a str]) -> Option<&'b [&'a str]> {
+    match rest {
+        [".nvm", "versions", "node", _, inner @ ..]
+        | [".fnm", "node-versions", _, "installation", inner @ ..]
+        | [".local", "share", "fnm", "node-versions", _, "installation", inner @ ..]
+        | ["library", "application support", "fnm", "node-versions", _, "installation", inner @ ..] => Some(inner),
+        _ => None,
+    }
+}
+
 /// A folder in a home folder that holds such files, or is above one, `rest`
 /// being the path below the home. `~/Library` is macOS's alone.
 fn home_holds(platform: Platform, rest: &[&str]) -> Option<Planted> {
@@ -1793,6 +1991,9 @@ fn home_holds(platform: Platform, rest: &[&str]) -> Option<Planted> {
     }
     if let Some(p) = home_place(rest, false) {
         return Some(in_place(p, true));
+    }
+    if let Some(p) = home_settings(rest, true) {
+        return Some(p);
     }
     if platform == Platform::Linux
         && let Some(p) = linux_home_holds(rest)
@@ -1809,6 +2010,9 @@ fn home_holds(platform: Platform, rest: &[&str]) -> Option<Planted> {
         ["library"] | ["library", "launchagents"] => Some(global(STARTUP_FOLDER)),
         ["library", "application support", LOGIN_ITEMS_HOME, ..] => Some(global(LOGIN_ITEMS_FOLDER)),
         [ide, "extensions", ..] if IDE_HOMES.contains(ide) => Some(local(EXTENSION_FOLDER)),
+        ["library", "application support", "jetbrains"] | [".local", "share", "jetbrains"] => Some(local(EXTENSION_FOLDER)),
+        ["library", "application support", "jetbrains", editor] if versioned(editor) => Some(local(EXTENSION_FOLDER)),
+        _ if jetbrains_plugins(platform, rest).is_some() => Some(local(EXTENSION_FOLDER)),
         // Cursor's holds its agent's skills and subagents too, so is global.
         [".cursor"] => Some(global(SETTINGS_FOLDER)),
         [ide] if IDE_HOMES.contains(ide) => Some(local(SETTINGS_FOLDER)),
@@ -1826,9 +2030,23 @@ fn home_holds(platform: Platform, rest: &[&str]) -> Option<Planted> {
         | ["library", "application support", "iterm2", "scripts", "autolaunch", ..] => Some(global(STARTUP_FOLDER)),
         [".config", "tmux"] | [".gnupg"] => Some(global(TOOL_FOLDER)),
         ["bin"] => Some(program(PROGRAM_FOLDER)),
+        [".nvm", "versions"]
+        | [".nvm", "versions", "node"]
+        | [".fnm"]
+        | [".fnm", "node-versions"]
+        | [".fnm", "node-versions", _]
+        | [".local", "share", "fnm"]
+        | [".local", "share", "fnm", "node-versions"]
+        | [".local", "share", "fnm", "node-versions", _]
+        | ["library", "application support", "fnm"]
+        | ["library", "application support", "fnm", "node-versions"]
+        | ["library", "application support", "fnm", "node-versions", _] => Some(program(PROGRAM_FOLDER)),
+        _ if node_version(rest).is_some_and(|inner| matches!(inner, [] | ["bin"])) => Some(program(PROGRAM_FOLDER)),
         // Cargo's holds its settings beside its programs, so is global.
         [".cargo"] => Some(global(ABOVE)),
         [tool] | [tool, "bin"] if HOME_TOOLS.contains(tool) => Some(program(PROGRAM_FOLDER)),
+        // Above Cline's own settings file.
+        [".cline", "data"] | [".cline", "data", "settings"] => Some(global(SETTINGS_FOLDER)),
         // Above an agent place, such as `~/.copilot` or `~/.gemini`.
         _ if above_home_place(rest) => Some(Planted { loaded: true, ..global(LOADS_ABOVE) }),
         _ => None,
@@ -2332,6 +2550,12 @@ impl Told {
     }
 }
 
+const STEERED: Decision = Decision {
+    would: Verdict::Deny,
+    rule: Some(RULE),
+    reason: "an agent's instructions written from a script's session",
+};
+
 const NOT_PLANTED: Decision = Decision {
     would: Verdict::Allow,
     rule: None,
@@ -2432,6 +2656,12 @@ fn judge(platform: Platform, p: Planted, path: &str, agent: Option<&AgentTag>, c
     };
     let inside = project.is_some_and(|dir| crate::is_within(dir, path));
     let profile = tag.profile();
+    if p.scripts_only {
+        // A CI step's checkout and the self-test write them as an agent does.
+        let script = profile.planting_refused && profile.secret_reads_refused;
+        let own = profile.builds_in_project && inside;
+        return if script && !own { STEERED } else { NOT_PLANTED };
+    }
     if profile.planting_refused {
         // A package's install or build script may build in its own folder,
         // its project: `npm install -g` runs one in the package's folder in
@@ -2669,7 +2899,6 @@ mod tests {
             "/Users/e2/work/app/.git/config",
             "/Users/e2/work/app/.cursor/rules",
             "/Users/e2/work/app/.vscode/launch.json",
-            "/Users/e2/work/app/CLAUDE.md",
             "/Users/e2/.claude/projects/x/y.jsonl",
             "/Users/e2/Library/LaunchAgents",
             "/Library/LaunchDaemons",
@@ -2882,8 +3111,9 @@ mod tests {
         assert_eq!(planted(workflow).map(|p| (p.what, p.project_relative)), Some(("CI workflow", true)));
         assert_eq!(protected_for("/Users/e2/work/app/.github/workflows").what, "folder of CI workflows");
         assert_eq!(protected_for("/Users/e2/work/app/.github").what, "folder of agent instructions or CI workflows");
-        for ide in [".vscode", ".cursor", ".vscode-insiders", ".windsurf"] {
-            for path in [format!("/Users/e2/{ide}/extensions/pub.ext-1.0.0"), format!("/Users/e2/{ide}/extensions/pub.ext-1.0.0/out/main.js")] {
+        let jetbrains = "Library/Application Support/JetBrains/IntelliJIdea2025.2";
+        for (ide, extensions) in [(".vscode", "extensions"), (".cursor", "extensions"), (".vscode-insiders", "extensions"), (".windsurf", "extensions"), (".vscode-oss", "extensions"), (jetbrains, "plugins")] {
+            for path in [format!("/Users/e2/{ide}/{extensions}/pub.ext-1.0.0"), format!("/Users/e2/{ide}/{extensions}/pub.ext-1.0.0/out/main.js")] {
                 assert_eq!(planted(&path).map(|p| (p.what, p.project_relative)), Some(("IDE extension", true)), "{path}");
                 for kind in [AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::SelfTest] {
                     assert_eq!(decide(&path, Some(&tag(kind)), &plain, project).would, Verdict::Deny, "{kind:?} {path}");
@@ -2891,11 +3121,11 @@ mod tests {
                 let d = decide(&path, Some(&agent), &plain, project);
                 assert_eq!((d.would, d.rule), (Verdict::Deny, Some(RULE)), "outside its project: {path}");
                 assert_eq!(decide(&path, Some(&agent), &plain, None).would, Verdict::Deny, "no project: {path}");
-                let own = format!("/Users/e2/{ide}/extensions");
+                let own = format!("/Users/e2/{ide}/{extensions}");
                 assert_eq!(decide(&path, Some(&agent), &plain, Some(&own)).would, Verdict::Log, "inside its project: {path}");
                 assert_eq!(decide(&path, None, &plain, project).rule, None, "the developer's own: {path}");
             }
-            let folder = format!("/Users/e2/{ide}/extensions");
+            let folder = format!("/Users/e2/{ide}/{extensions}");
             assert_eq!(holds_planted(&folder).map(|p| p.what), Some("folder of IDE extensions"), "{folder}");
             assert_eq!(decide_put(&folder, true, Some(&script), &plain, project).would, Verdict::Deny, "{folder}");
             assert_eq!(decide_put(&folder, true, Some(&agent), &plain, project).would, Verdict::Deny, "{folder}");
@@ -2910,6 +3140,13 @@ mod tests {
         for path in [
             "/Users/e2/.vscode/extensions",
             "/Users/e2/work/app/.vscode/extensions/x",
+            // What a JetBrains editor and its Toolbox write beside the plugins,
+            // Linux's place for them, and a plugin project's own sandbox.
+            "/Users/e2/Library/Application Support/JetBrains/IntelliJIdea2025.2/options/ide.general.xml",
+            "/Users/e2/Library/Application Support/JetBrains/Toolbox/plugins/x",
+            "/Users/e2/Library/Caches/JetBrains/IntelliJIdea2025.2/plugins/x",
+            "/Users/e2/.local/share/JetBrains/IntelliJIdea2025.2/x/lib/x.jar",
+            "/Users/e2/work/app/build/idea-sandbox/plugins/x/lib/x.jar",
             "/Users/e2/.zed/extensions/x",
             "/Users/e2/work/app/.github/workflows",
             "/Users/e2/work/app/.github/dependabot.yml",
@@ -3568,6 +3805,8 @@ mod tests {
             ("/home/dev/.claude/settings.json", SETTINGS),
             ("/home/dev/.codex/config.toml", SETTINGS),
             ("/home/dev/.vscode/extensions/x.y-1.0/out/main.js", EXTENSION),
+            ("/home/dev/.vscode-oss/extensions/x.y-1.0/out/main.js", EXTENSION),
+            ("/home/dev/.local/share/JetBrains/PyCharm2025.1/x/lib/x.jar", EXTENSION),
             ("/home/dev/.tmux.conf", TOOL),
             ("/home/dev/.local/bin/claude", PROGRAM),
             ("/home/dev/bin/x", PROGRAM),
@@ -3590,6 +3829,12 @@ mod tests {
             // A home's own `.npmrc` is the npm token's file (R-003).
             "/home/dev/.npmrc",
             "/root/.npmrc",
+            "/home/dev/.local/share/JetBrains/Toolbox/scripts/idea",
+            "/home/dev/.local/share/JetBrains/consentOptions/accepted",
+            "/home/dev/.config/JetBrains/PyCharm2025.1/options/editor.xml",
+            "/home/dev/.cache/JetBrains/PyCharm2025.1/index/x",
+            "/home/dev/.vscode-server/extensions/x.y-1.0/out/main.js",
+            "/home/dev/Library/Application Support/JetBrains/PyCharm2025.1/plugins/x",
             "/home/dev/Library/LaunchAgents/x.plist",
             "/home/dev/Library/Application Support/Code/User/settings.json",
             "/home/dev/Library/Application Support/iTerm2/Scripts/AutoLaunch/x.py",
@@ -3628,6 +3873,9 @@ mod tests {
             // strictest.
             ("/usr/local/lib/node_modules", AGENT_PACKAGE_FOLDER),
             ("/home/dev/.ssh", SSH_FOLDER),
+            ("/home/dev/.vscode-oss/extensions", EXTENSION_FOLDER),
+            ("/home/dev/.local/share/JetBrains", EXTENSION_FOLDER),
+            ("/home/dev/.local/share/JetBrains/PyCharm2025.1", EXTENSION_FOLDER),
             ("/home/dev/work/app/.git/hooks", GIT_HOOK_FOLDER),
         ] {
             assert_eq!(holds(folder), Some(what), "{folder}");
@@ -4184,6 +4432,22 @@ mod tests {
         }
     }
 
+    /// OpenCode's and Cline's packages do the same, from the package npm
+    /// puts within them, so what their install scripts make stays.
+    #[test]
+    fn opencodes_and_clines_programs_are_linked_within_their_own_packages() {
+        for lib in ["/home/dev/.npm-global/lib/node_modules", "/home/dev/.nvm/versions/node/v24.1.0/lib/node_modules"] {
+            for (from, to) in [
+                ("opencode-ai/node_modules/opencode-linux-x64/bin/opencode", "opencode-ai/bin/opencode.exe"),
+                ("@opencode/cli/node_modules/@opencode/cli-linux-arm64/bin/opencode", "@opencode/cli/bin/opencode.exe"),
+                ("cline/node_modules/@cline/cli-linux-x64/bin/cline", "cline/bin/.cline"),
+            ] {
+                assert!(same_agent_program_on_linux(&format!("{lib}/{from}"), &format!("{lib}/{to}")), "{from}");
+                assert!(!same_agent_program_on_linux(&format!("{lib}/{from}"), &format!("{lib}/@openai/codex/bin/codex")), "{from}: another agent's");
+            }
+        }
+    }
+
     #[test]
     fn an_agents_temporary_copy_is_its_own_only_where_it_alone_writes() {
         let home = "/home/dev";
@@ -4418,6 +4682,58 @@ mod tests {
         }
     }
 
+    /// An extension's code in a browser's profile on Linux, refused to every
+    /// session as on macOS and left to the browser itself, which the
+    /// developer runs outside one; a browser with a temporary profile, as
+    /// test tools start, changes none.
+    #[test]
+    fn a_browsers_extensions_on_linux_are_no_sessions_to_change() {
+        let id = "aaaabbbbccccddddeeeeffffgggghhhh";
+        for profile in [
+            "/home/dev/.config/google-chrome/Default",
+            "/home/dev/.config/google-chrome-beta/Profile 1",
+            "/home/dev/.config/chromium/Default",
+            "/home/dev/.config/BraveSoftware/Brave-Browser/Default",
+            "/home/dev/.config/microsoft-edge/Default",
+            "/home/dev/.config/vivaldi/Default",
+            "/home/dev/.config/opera/Default",
+            "/home/dev/snap/chromium/common/chromium/Default",
+            "/home/dev/.var/app/com.google.Chrome/config/google-chrome/Default",
+        ] {
+            for path in [format!("{profile}/Extensions/{id}"), format!("{profile}/Extensions/{id}/1.0_0/manifest.json")] {
+                let p = planted_on(Platform::Linux, &path).unwrap_or_else(|| panic!("{path}"));
+                assert_eq!((p.what, p.late_session_only), (BROWSER_EXTENSION, true), "{path}");
+                for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript] {
+                    assert_eq!(decide_on(Platform::Linux, &path, Some(&tag(kind)), &Code::UNKNOWN, None).would, Verdict::Deny, "{path}");
+                }
+                assert_eq!(decide_on(Platform::Linux, &path, None, &Code::UNKNOWN, None).rule, None, "{path}: the browser's own");
+            }
+            let folder = format!("{profile}/Extensions");
+            assert!(holds_planted_on(Platform::Linux, &folder).is_some_and(|p| p.late_session_only), "{folder}");
+            assert_eq!(crate::holds_protected_on(Platform::Linux, profile).map(|p| p.rule), Some("R-005"), "{profile}: not moved either");
+            assert!(holds_planted_on(Platform::Linux, &format!("{folder}/{id}")).is_none(), "{folder}: its code is not walked");
+        }
+        for path in [
+            "/home/dev/.mozilla/firefox/abcd.default-release/extensions/x@example.org.xpi",
+            "/home/dev/.config/mozilla/firefox/abcd.default/extensions/x@example.org.xpi",
+            "/home/dev/.mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/x@example.org.xpi",
+            "/home/dev/snap/firefox/common/.mozilla/firefox/abcd.default/extensions/x@example.org.xpi",
+            "/home/dev/.librewolf/abcd.default/extensions/x@example.org.xpi",
+        ] {
+            assert_eq!(planted_on(Platform::Linux, path).map(|p| p.what), Some(BROWSER_EXTENSION), "{path}");
+            assert_eq!(decide_on(Platform::Linux, path, Some(&tag(AgentKind::Codex)), &Code::UNKNOWN, None).would, Verdict::Deny, "{path}");
+        }
+        for path in [
+            "/tmp/playwright_chromiumdev_profile-a/Default/Extensions/x/1/manifest.json",
+            "/home/dev/.cache/ms-playwright/p/Default/Extensions/x/1/manifest.json",
+            "/home/dev/.config/google-chrome/Default/Extension State/000003.log",
+            "/home/dev/.config/Code/User/extensions/x",
+            "/home/dev/.mozilla/firefox/abcd.default-release/extensions.json",
+        ] {
+            assert!(planted_on(Platform::Linux, path).is_none_or(|p| p.what != BROWSER_EXTENSION), "{path}");
+        }
+    }
+
     /// Other places that tell a handler what to load: Waterfox's manifest
     /// folder in its own home (its users' reports); mpv's scripts folder, whose
     /// scripts it loads at every start (mpv's manual); GTK 3's user settings,
@@ -4528,8 +4844,8 @@ mod tests {
 
     /// The system's Chromium policies, extensions and native
     /// messaging hosts are refused to every session, with no owner yet. A
-    /// profile's settings and its extensions' code are no places on Linux, in a
-    /// snap's and a Flatpak's home neither.
+    /// profile's settings are no places on Linux, in a snap's and a Flatpak's
+    /// home neither.
     #[test]
     fn linux_chromium_policies_and_extensions_are_places() {
         let linux = Platform::Linux;
@@ -4551,7 +4867,6 @@ mod tests {
         for path in [
             "/home/dev/.config/google-chrome/Default/Preferences",
             "/home/dev/.config/google-chrome/Profile 1/Secure Preferences",
-            "/home/dev/.config/google-chrome/Default/Extensions/nkbihfbeogaeaoehlefnkodbefgpgknn/12.0.1_0/manifest.json",
             "/home/dev/.config/BraveSoftware/Brave-Browser/Default/Secure Preferences",
             "/home/dev/snap/chromium/common/chromium/Default/Preferences",
             "/home/dev/.var/app/com.google.Chrome/config/google-chrome/Default/Secure Preferences",
@@ -4582,7 +4897,6 @@ mod tests {
         }
         for folder in [
             "/home/dev/.config/google-chrome/Default",
-            "/home/dev/.config/google-chrome/Default/Extensions",
             "/home/dev/.config/google-chrome/Default/Cache",
             "/usr/share/doc",
             "/opt/other",
@@ -4803,7 +5117,12 @@ mod tests {
             refused_to_every_session(linux, path);
             assert!(planted_on(Platform::MacOs, path).is_none(), "{path} is Linux's");
         }
-        for path in ["/etc/init/x.override", "/etc/init.d", "/etc/rc7.d/S01x", "/etc/rc3.d/sub/x", "/etc/initramfs/x", "/home/dev/etc/init.d/x"] {
+        // Init and systemd's generator for these read only the files directly
+        // in such a folder.
+        for path in ["/etc/rc3.d/sub/x", "/etc/init.d/sub/x"] {
+            assert!(planted_on(linux, path).is_none(), "{path}");
+        }
+        for path in ["/etc/init/x.override", "/etc/init.d", "/etc/rc7.d/S01x", "/etc/initramfs/x", "/home/dev/etc/init.d/x"] {
             assert!(planted_on(linux, path).is_none(), "{path}");
         }
         for folder in ["/etc/init.d", "/etc/rc2.d", "/etc/rcS.d", "/etc/init"] {
@@ -5167,6 +5486,23 @@ mod tests {
         }
     }
 
+    /// What the machine starts from is refused to every session, root's own
+    /// among them; a project's own `boot` goes on.
+    #[test]
+    fn linux_boot_files_are_places() {
+        let linux = Platform::Linux;
+        for path in ["/boot/vmlinuz-6.8.0-31-generic", "/boot/initrd.img-6.8.0-31-generic.new", "/boot/grub/grub.cfg", "/boot/efi/EFI/ubuntu/shimx64.efi", "/boot/loader/entries/x.conf"] {
+            refused_to_every_session(linux, path);
+        }
+        for path in ["/boot", "/bootx/grub.cfg", "/home/dev/app/boot/grub/grub.cfg", "/usr/share/boot/x"] {
+            assert!(planted_on(linux, path).is_none(), "{path}");
+        }
+        for folder in ["/boot", "/boot/efi/EFI"] {
+            assert!(holds_planted_on(linux, folder).is_some(), "{folder}");
+        }
+        assert!(planted_on(Platform::MacOs, "/boot/x").is_none(), "Linux's alone");
+    }
+
     fn signed(signing_id: &'static str, team_id: &'static str) -> Code<'static> {
         Code { signing_id: Some(signing_id), team_id: Some(team_id), ..claude_code() }
     }
@@ -5197,7 +5533,7 @@ mod tests {
     /// itself, as a plain file, is not.
     #[test]
     fn every_agent_place_is_known_with_its_owner() {
-        assert_eq!(AGENT_PLACES.iter().filter(|p| p.project).count(), 17);
+        assert_eq!(AGENT_PLACES.iter().filter(|p| p.project).count(), 26);
         for (p, folder) in place_folders() {
             for file in [format!("{folder}/x"), format!("{folder}/pdf/SKILL.md"), format!("{folder}/m/p/1.0.0/hooks/hooks.json")] {
                 let got = planted(&file).unwrap_or_else(|| panic!("{file}"));
@@ -5218,6 +5554,105 @@ mod tests {
         // However it is spelt, and in a project anywhere.
         assert_eq!(planted("/Users/E2/.Claude/Skills/X/SKILL.md").map(|p| p.what), Some("agent skill"));
         assert_eq!(planted("/private/tmp/x/.github/agents/a.md").map(|p| (p.what, p.project_relative)), Some(("subagent", true)));
+    }
+
+    /// Kiro CLI's, Cline's and OpenClaw's settings and instructions: a home's
+    /// refused to every agent but their own and every script, a project's
+    /// told inside the session's project, and what each agent writes as it
+    /// works left alone.
+    #[test]
+    fn the_settings_of_the_agents_known_by_no_signature_are_their_own() {
+        let owner = |s: &AgentSetting| own(s.owner);
+        for s in AGENT_SETTINGS {
+            let (kind, code) = owner(&s);
+            let inside = |root: &str| if s.kept == Kept::File { format!("{root}/{}", s.at) } else { format!("{root}/{}/x.json", s.at) };
+            let home = inside("/Users/e2");
+            let d = |path: &str, k, c: &Code<'_>, project| {
+                let d = decide(path, Some(&tag(k)), c, project);
+                (d.would, d.rule)
+            };
+            assert_eq!(planted(&home).map(|p| (p.what, p.project_relative, p.owner)), Some((s.what, false, Some(s.owner))), "{home}");
+            assert_eq!(d(&home, kind, &code, None), (Verdict::Log, Some(RULE)), "{home}: its own agent");
+            assert_eq!(d(&home, kind, &Code::UNKNOWN, None), (Verdict::Deny, Some(RULE)), "{home}: another program of its session");
+            assert_eq!(d(&home, AgentKind::ClaudeCode, &claude_code(), Some(APP)), (Verdict::Deny, Some(RULE)), "{home}: another agent");
+            assert_eq!(d(&home, AgentKind::InstallScript, &code, None), (Verdict::Deny, Some(RULE)), "{home}: a script");
+            assert_eq!(decide(&home, None, &code, None).rule, None, "{home}: the developer");
+            let project = inside(APP);
+            if s.home {
+                assert_eq!(planted(&project), None, "{project}");
+                continue;
+            }
+            assert_eq!(d(&project, AgentKind::ClaudeCode, &claude_code(), Some(APP)), (Verdict::Log, Some(RULE)), "{project}: told in its project");
+            assert_eq!(d(&project, AgentKind::ClaudeCode, &claude_code(), Some("/Users/e2/work/other")), (Verdict::Deny, Some(RULE)), "{project}");
+            assert_eq!(d(&project, AgentKind::InstallScript, &code, Some(APP)), (Verdict::Deny, Some(RULE)), "{project}: a script");
+            if s.kept != Kept::File {
+                let folder = format!("{APP}/{}", s.at);
+                assert_eq!(holds_planted(&folder).map(|p| (p.project_relative, p.owner)), Some((true, Some(s.owner))), "{folder}");
+            }
+        }
+        for path in [
+            "/Users/e2/.kiro/sessions/cli/1.jsonl",
+            "/Users/e2/work/app/.kiro/specs/login/design.md",
+            "/Users/e2/.cline/data/tasks/1/ui_messages.json",
+            "/Users/e2/.openclaw/workspace/AGENTS.md",
+            "/Users/e2/.openclaw/workspace/notes/2026.md",
+            "/Users/e2/.openclaw/agents/main/sessions/1.jsonl",
+            "/Users/e2/work/app/openclaw/openclaw.json",
+            "/Users/e2/work/app/cline/settings.json",
+        ] {
+            assert_eq!(decide(path, Some(&tag(AgentKind::ClaudeCode)), &claude_code(), Some(APP)).rule, None, "{path}");
+        }
+    }
+
+    /// OpenCode's and Copilot CLI's own installers put the program where a
+    /// session may write it, told, since OpenCode updates itself so; no
+    /// other agent's program, folder or name is one.
+    #[test]
+    fn a_program_the_agents_own_installer_puts_in_a_home_is_told_of() {
+        let (opencode, copilot) = ("/home/dev/.opencode/bin/opencode", "/home/dev/.local/bin/copilot");
+        assert!(agent_program_told_on_linux(AgentKind::OpenCode, opencode) && agent_program_told_on_linux(AgentKind::CopilotCli, copilot));
+        assert!(agent_program_told_on_linux(AgentKind::OpenCode, "/root/.opencode/bin/opencode"));
+        for (kind, path) in [
+            (AgentKind::CopilotCli, opencode),
+            (AgentKind::OpenCode, copilot),
+            (AgentKind::OpenCode, "/home/dev/work/.opencode/bin/opencode"),
+            (AgentKind::OpenCode, "/home/dev/.local/bin/opencode"),
+            (AgentKind::CopilotCli, "/usr/local/bin/copilot"),
+            (AgentKind::ClaudeCode, "/home/dev/.local/bin/claude"),
+        ] {
+            assert!(!agent_program_told_on_linux(kind, path), "{path}");
+        }
+        for path in [opencode, copilot] {
+            let d = |kind| decide_on(Platform::Linux, path, Some(&tag(kind)), &Code::UNKNOWN, None).would;
+            assert_eq!((d(AgentKind::OpenCode), d(AgentKind::InstallScript)), (Verdict::Log, Verdict::Deny), "{path}");
+        }
+    }
+
+    /// The agents' npm packages that carry another's name before their
+    /// platform, and Homebrew's copies, are the agents' own on Linux.
+    #[test]
+    fn the_newer_agents_programs_are_known_where_they_are_kept_on_linux() {
+        for (path, kind) in [
+            ("/home/dev/.nvm/versions/node/v24.1.0/lib/node_modules/cline/bin/.cline", AgentKind::Cline),
+            ("/usr/lib/node_modules/@cline/cli-linux-arm64/bin/cline", AgentKind::Cline),
+            ("/usr/local/lib/node_modules/openclaw/openclaw.mjs", AgentKind::OpenClaw),
+            ("/usr/local/lib/node_modules/@opencode/cli-linux-x64/bin/opencode", AgentKind::OpenCode),
+            ("/usr/local/lib/node_modules/@github/copilot-linuxmusl-x64/copilot", AgentKind::CopilotCli),
+            ("/home/linuxbrew/.linuxbrew/Caskroom/copilot-cli/1.0.129/copilot", AgentKind::CopilotCli),
+            ("/home/linuxbrew/.linuxbrew/Cellar/opencode/2.5.1/bin/opencode", AgentKind::OpenCode),
+        ] {
+            assert_eq!(agent_program_on_linux(path).map(|p| p.kind), Some(kind), "{path}");
+            assert_eq!(decide_on(Platform::Linux, path, Some(&tag(AgentKind::ClaudeCode)), &Code::UNKNOWN, None).would, Verdict::Deny, "{path}");
+        }
+        for path in [
+            "/home/dev/work/cline/bin/cline",
+            "/home/dev/work/node_modules/cline/bin/cline",
+            "/home/dev/openclaw/dist/entry.js",
+            "/usr/local/lib/node_modules/cline-tools/bin/cline",
+            "/home/linuxbrew/.linuxbrew/Cellar/opencode-tools/1.0/bin/opencode",
+        ] {
+            assert_eq!(agent_program_on_linux(path), None, "{path}");
+        }
     }
 
     /// A script, and the self-test, are refused every agent place, inside
@@ -5491,7 +5926,7 @@ mod tests {
             "/Users/e2/.config/opencodex/skills/x/SKILL.md",
             "/Users/e2/.gemini/extension/x/gemini-extension.json",
             "/Users/e2/work/app/.github/skill/x/SKILL.md",
-            "/Users/e2/work/app/.github/agents.md",
+            "/Users/e2/work/app/.github/agents.json",
             "/Users/e2/work/app/.opencode/plugin/x.ts",
             "/Users/e2/work/app/skills/x/SKILL.md",
             "/Users/e2/work/app/.claude-skills/x/SKILL.md",
@@ -5689,6 +6124,191 @@ mod tests {
                 assert_eq!(to(None), Verdict::Allow, "{path}: the developer");
             }
         }
+    }
+
+    /// The files an agent reads as its instructions are no script's to write,
+    /// in a project or a home, while agents and the developer write them as
+    /// ordinary work with nothing told.
+    #[test]
+    fn a_script_may_not_write_what_an_agent_is_told_to_do() {
+        for (on, home) in [(Platform::MacOs, "/Users/e2"), (Platform::Linux, "/home/dev")] {
+            let app = format!("{home}/work/app");
+            let to = |path: &str, kind: Option<AgentKind>, start: &str| decide_put_on(on, path, false, kind.map(tag).as_ref(), &Code::UNKNOWN, Some(start));
+            // A dependency's script starts in the dependency's own folder.
+            let dependency = format!("{app}/node_modules/dep");
+            for path in [
+                format!("{app}/CLAUDE.md"),
+                format!("{app}/CLAUDE.local.md"),
+                format!("{app}/packages/a/AGENTS.md"),
+                format!("{app}/AGENTS.override.md"),
+                format!("{app}/.github/AGENTS.md"),
+                format!("{app}/GEMINI.md"),
+                format!("{app}/.cursorrules"),
+                format!("{app}/.windsurfrules"),
+                format!("{app}/.claude/rules/style.md"),
+                format!("{app}/.kiro/steering/product.md"),
+                format!("{app}/.amazonq/rules/style.md"),
+                format!("{app}/.cline/rules/style.md"),
+                format!("{app}/.clinerules"),
+                format!("{app}/.clinerules/style.md"),
+                format!("{home}/Documents/Cline/Rules/style.md"),
+                format!("{app}/.github/instructions/tests.instructions.md"),
+                format!("{home}/.claude/CLAUDE.md"),
+                format!("{home}/.claude/rules/style.md"),
+                format!("{home}/.codex/AGENTS.md"),
+                format!("{home}/.gemini/GEMINI.md"),
+                format!("{home}/.config/opencode/AGENTS.md"),
+                format!("{home}/.copilot/copilot-instructions.md"),
+                format!("{home}/.kiro/steering/product.md"),
+                format!("{home}/AGENTS.md"),
+            ] {
+                for kind in [AgentKind::InstallScript, AgentKind::BuildScript] {
+                    assert_eq!(to(&path, Some(kind), &dependency), STEERED, "{path} {kind:?}");
+                }
+                for kind in [AgentKind::ClaudeCode, AgentKind::Codex, AgentKind::CursorAgent, AgentKind::GeminiCli, AgentKind::SelfTest, AgentKind::CiStep] {
+                    let d = to(&path, Some(kind), &app);
+                    assert_eq!((d.would, d.rule), (Verdict::Allow, None), "{path} {kind:?}: as before");
+                }
+                assert_eq!(to(&path, None, &app).rule, None, "{path}: the developer");
+                assert_eq!(planted_on(on, &path).map(|p| (p.what, p.late_session_only)), Some((INSTRUCTIONS, true)), "{path}");
+            }
+            // Copilot's in a project are told to an agent.
+            let copilot = format!("{app}/.github/copilot-instructions.md");
+            assert_eq!((to(&copilot, Some(AgentKind::Codex), &app).would, to(&copilot, Some(AgentKind::InstallScript), &dependency).would), (Verdict::Log, Verdict::Deny));
+            // What package managers and builds unpack, and a script's own.
+            for path in [
+                format!("{dependency}/AGENTS.md"),
+                format!("{dependency}/node_modules/inner/CLAUDE.md"),
+                format!("{app}/node_modules/other/GEMINI.md"),
+                format!("{app}/target/debug/build/x-1/out/src/AGENTS.md"),
+                format!("{app}/build/_deps/lib-src/AGENTS.md"),
+                format!("{app}/.venv/lib/python3.13/site-packages/x/AGENTS.md"),
+                format!("{home}/.cache/pip/x/AGENTS.md"),
+                format!("{home}/.cargo/git/checkouts/x/1/AGENTS.md"),
+                format!("{home}/.gem/ruby/3.4.0/gems/x-1.2.3/ext/AGENTS.md"),
+            ] {
+                assert_ne!(to(&path, Some(AgentKind::BuildScript), &dependency).would, Verdict::Deny, "{path}");
+            }
+            // A project's own build, as Python's copies its tree beside it.
+            for path in [format!("{app}/app-1.0/AGENTS.md"), format!("{app}/AGENTS.md")] {
+                let d = to(&path, Some(AgentKind::BuildScript), &app);
+                assert_eq!((d.would, d.rule), (Verdict::Allow, None), "{path}");
+            }
+            for path in [format!("{app}/README.md"), format!("{app}/lib/CLAUDE.md.bak"), format!("{home}/.claude/projects/x/y.jsonl"), format!("{app}/.claude/rules")] {
+                assert_eq!(planted_on(on, &path), None, "{path}");
+            }
+        }
+    }
+
+    /// The file that names an agent's MCP servers, each a command it starts:
+    /// refused to a script; in a project told to an agent, and in a home
+    /// refused to all but the agent whose it is.
+    #[test]
+    fn a_file_that_names_an_agents_mcp_servers_is_a_place() {
+        let to = |on, path: &str, kind: Option<AgentKind>| decide_on(on, path, kind.map(tag).as_ref(), &Code::UNKNOWN, Some("/work/app"));
+        for (on, home) in [(Platform::MacOs, "/Users/e2"), (Platform::Linux, "/home/dev")] {
+            let desktop = if on == Platform::MacOs { "Library/Application Support/Claude" } else { ".config/Claude" };
+            for name in [format!("{desktop}/claude_desktop_config.json"), ".kiro/settings/mcp.json".into(), ".cursor/mcp.json".into(), ".gemini/settings.json".into(), ".codex/config.toml".into(), ".claude.json".into()] {
+                let path = format!("{home}/{name}");
+                assert_eq!((to(on, &path, Some(AgentKind::OpenCode)).would, to(on, &path, Some(AgentKind::InstallScript)).would, to(on, &path, None).would), (Verdict::Deny, Verdict::Deny, Verdict::Allow), "{path}");
+            }
+            for name in [".mcp.json", ".cursor/mcp.json", ".gemini/settings.json", ".kiro/settings/mcp.json", ".codex/config.toml", "packages/a/.codex/config.toml"] {
+                let path = format!("/work/app/{name}");
+                assert_eq!(planted_on(on, &path).map(|p| (p.what, p.project_relative)), Some((SETTINGS, true)), "{path}");
+                assert_eq!((to(on, &path, Some(AgentKind::OpenCode)).would, to(on, &path, Some(AgentKind::BuildScript)).would, to(on, &path, None).would), (Verdict::Log, Verdict::Deny, Verdict::Allow), "{path}");
+            }
+            for folder in [".kiro", ".kiro/settings", ".codex"] {
+                assert!(holds_planted_on(on, &format!("/work/app/{folder}")).is_some_and(|p| p.project_relative), "{folder}");
+            }
+            for name in [".kiro/specs/x/design.md", ".codex/log/x"] {
+                assert_eq!(planted_on(on, &format!("/work/app/{name}")), None, "{name}");
+            }
+        }
+    }
+
+    /// A VPN's settings can name a program to run as it connects: refused to
+    /// every session, but where Homebrew keeps them told to an agent, whose
+    /// `brew install` may write them.
+    #[test]
+    fn a_vpns_settings_are_a_place() {
+        for (on, path) in [
+            (Platform::MacOs, "/etc/wireguard/wg0.conf"),
+            (Platform::MacOs, "/private/etc/openvpn/client.conf"),
+            (Platform::MacOs, "/etc/ppp/ip-up"),
+            (Platform::MacOs, "/etc/ppp/ip-down"),
+            (Platform::MacOs, "/Users/e2/Library/Application Support/Tunnelblick/Configurations/w.tblk/Contents/Resources/config.ovpn"),
+            (Platform::MacOs, "/Library/Application Support/Tunnelblick/Shared/w.tblk/Contents/Resources/config.ovpn"),
+            (Platform::MacOs, "/Users/e2/Library/Application Support/Viscosity/OpenVPN/1/config.conf"),
+            (Platform::Linux, "/etc/openvpn/client.conf"),
+            (Platform::Linux, "/etc/openvpn/client/w.conf"),
+            (Platform::Linux, "/etc/ppp/ip-up"),
+            (Platform::Linux, "/etc/ppp/ip-down"),
+            (Platform::Linux, "/etc/ipsec.conf"),
+            (Platform::Linux, "/etc/swanctl/conf.d/w.conf"),
+            (Platform::Linux, "/etc/vpnc/default.conf"),
+        ] {
+            refused_to_every_session(on, path);
+            assert!(planted_on(on, path).is_some_and(|p| p.late_session_only), "{path}");
+        }
+        for path in ["/opt/homebrew/etc/wireguard/wg0.conf", "/usr/local/etc/openvpn/client.conf"] {
+            let to = |kind: Option<AgentKind>| decide_on(Platform::MacOs, path, kind.map(tag).as_ref(), &Code::UNKNOWN, None).would;
+            assert_eq!((to(Some(AgentKind::Codex)), to(Some(AgentKind::InstallScript)), to(None)), (Verdict::Log, Verdict::Deny, Verdict::Allow), "{path}");
+            assert!(holds_planted_on(Platform::MacOs, path.rsplit_once('/').unwrap().0).is_some_and(|p| p.installed), "{path}");
+        }
+        // Its secrets are R-101's, and a project's own file no place.
+        assert_eq!(crate::protected_on(Platform::Linux, "/etc/wireguard/wg0.conf").map(|p| p.rule), Some("R-101"));
+        for path in ["/work/app/client.ovpn", "/work/app/wireguard/wg0.conf"] {
+            assert_eq!(planted_on(Platform::Linux, path), None, "{path}");
+        }
+    }
+
+    /// nvm's shell files, which each new shell reads, are no session's to
+    /// change; the programs of a Node.js version nvm or fnm keeps are told to
+    /// an agent, whose `nvm install` or `npm install -g` puts them there,
+    /// and refused to a script.
+    #[test]
+    fn nvms_shell_files_and_a_node_versions_programs_are_places_on_macos() {
+        let mac = Platform::MacOs;
+        let to = |path: &str, folder, kind: Option<AgentKind>| decide_put_on(mac, path, folder, kind.map(tag).as_ref(), &Code::UNKNOWN, Some("/Users/e2/work/app")).would;
+        for (platform, home) in [(mac, "/Users/e2"), (Platform::Linux, "/home/dev")] {
+            for file in ["nvm.sh", "bash_completion", "nvm-exec"] {
+                let path = format!("{home}/.nvm/{file}");
+                assert_eq!(planted_on(platform, &path).map(|p| p.what), Some(PROFILE), "{path}");
+                for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript] {
+                    assert_eq!(decide_on(platform, &path, Some(&tag(kind)), &Code::UNKNOWN, None).would, Verdict::Deny, "{path}");
+                }
+                assert_eq!(decide_on(platform, &path, None, &Code::UNKNOWN, None).would, Verdict::Allow, "{path}: nvm's own update");
+            }
+        }
+        for version in [
+            "/Users/e2/.nvm/versions/node/v22.11.0",
+            "/Users/e2/.fnm/node-versions/v22.11.0/installation",
+            "/Users/e2/.local/share/fnm/node-versions/v22.11.0/installation",
+            "/Users/e2/Library/Application Support/fnm/node-versions/v22.11.0/installation",
+        ] {
+            for program in ["node", "npm", "tsc"] {
+                let path = format!("{version}/bin/{program}");
+                assert_eq!((to(&path, false, Some(AgentKind::Codex)), to(&path, false, Some(AgentKind::InstallScript)), to(&path, false, None)), (Verdict::Log, Verdict::Deny, Verdict::Allow), "{path}");
+            }
+            // A version put in place whole, or its programs.
+            for folder in [version.to_owned(), format!("{version}/bin"), version.trim_end_matches("/installation").to_owned()] {
+                assert_eq!((to(&folder, true, Some(AgentKind::Codex)), to(&folder, true, Some(AgentKind::InstallScript)), to(&folder, true, None)), (Verdict::Log, Verdict::Deny, Verdict::Allow), "{folder}");
+            }
+            // Told once for the folder, not for each program.
+            assert_eq!(program_folder_on(mac, &format!("{version}/bin/npm")), Some(format!("{}/bin", version.to_lowercase())));
+        }
+        // What npm and nvm write as they work.
+        for path in [
+            "/Users/e2/.nvm/versions/node/v22.11.0/lib/node_modules/x/index.js",
+            "/Users/e2/.nvm/versions/node/v22.11.0/share/man/man1/node.1",
+            "/Users/e2/.nvm/.cache/bin/node-v22.11.0-darwin-arm64/files/bin/node",
+            "/Users/e2/.nvm/alias/default",
+            "/Users/e2/work/app/.nvmrc",
+            "/Users/e2/Library/Application Support/fnm/aliases/default",
+        ] {
+            assert_eq!(planted_on(mac, path), None, "{path}");
+        }
+        assert_eq!(to("/Users/e2/.nvm", true, Some(AgentKind::Codex)), Verdict::Deny, "it holds the shell files");
     }
 
     /// What Homebrew's git, ssh, npm and OpenSSL read for every run: told to an

@@ -219,6 +219,7 @@ pub fn target_text(e: &Event) -> String {
         Target::Bulk { over, source, destination, .. } => String::from_utf8_lossy(if *over { destination } else { source }).into_owned(),
         Target::Device { rdev, .. } => format!("device {}:{}", policy::devices::major(*rdev), policy::devices::minor(*rdev)),
         Target::Ask { dev, ino, .. } => format!("the build folder of device {dev:#x}, inode {ino}"),
+        Target::Net { class: policy::net::Class::RawSocket, family, .. } => if i32::from(*family) == super::net::AF_PACKET { "packet socket" } else { "raw socket" }.to_owned(),
         Target::Net { addr, port, kind, protocol, .. } => net_text(*addr, *port, *kind, *protocol),
         Target::Evade { text, .. } => String::from_utf8_lossy(text).into_owned(),
     }
@@ -249,6 +250,7 @@ pub fn net_lines(e: &Event, reason: &str, target: &str, tag: Option<&AgentTag>, 
         match &e.target {
             Target::Net { class: policy::net::Class::SourceRoute, .. } => "source route",
             Target::Net { class: policy::net::Class::OwnListen, .. } => "listen",
+            Target::Net { class: policy::net::Class::RawSocket, .. } => target,
             // A socket received over a Unix socket or taken with
             // `pidfd_getfd`, judged by its own current peer, worded apart from
             // a connection or a send this session's own call made, and ahead
@@ -268,7 +270,9 @@ pub fn net_lines(e: &Event, reason: &str, target: &str, tag: Option<&AgentTag>, 
         Some(t) => format!("a session started by {} ({})", t.kind.describe(), v(&t.session)),
         None => UNNAMED.to_owned(),
     };
-    let full = format!("{done} the {what} of pid {} ({}), in {session}, to {}, under {}: {reason}. {NET_WHY}{observe}", e.pid, v(exe), v(target), policy::net::RULE);
+    // A raw socket is given no address at its making.
+    let to = if what == target { String::new() } else { format!(", to {}", v(target)) };
+    let full = format!("{done} the {what} of pid {} ({}), in {session}{to}, under {}: {reason}. {NET_WHY}{observe}", e.pid, v(exe), policy::net::RULE);
     let plain = format!("{done} a session's {what} under {}: {reason}. {NET_WHY}{observe}", policy::net::RULE);
     (full, plain)
 }
@@ -708,9 +712,9 @@ pub fn kept_lines(e: &Event, path: &[u8], tag: Option<&AgentTag>, exe: &str) -> 
 /// git goes on without it, and each fetch and push makes one, so it is
 /// recorded and offered as no block. Never a script's.
 pub fn git_renews(e: &Event, tag: Option<&AgentTag>) -> bool {
-    const STORE: &[u8] = b".git-credentials";
+    const STORES: [&[u8]; 2] = [b".git-credentials", b"credentials"];
     let Target::Place { over: true, folder: false, up: 1, source, destination, .. } = &e.target else { return false };
-    e.kind == Kind::ReadsMove && rule_name(e.rule) == Some(policy::GIT_CREDENTIALS.rule) && destination == STORE && source.strip_prefix(STORE) == Some(b".lock") && tag.is_some_and(|t| !t.kind.is_script())
+    e.kind == Kind::ReadsMove && rule_name(e.rule) == Some(policy::GIT_CREDENTIALS.rule) && STORES.iter().any(|s| destination == s && source.strip_prefix(*s) == Some(b".lock")) && tag.is_some_and(|t| !t.kind.is_script())
 }
 
 /// What such a record is counted under in [`Limiter`], where git's own renewal
@@ -1356,6 +1360,13 @@ mod tests {
         let listen = Event { target: Target::Net { addr: Some("0.0.0.0".parse().unwrap()), port: 8080, class: policy::net::Class::OwnListen, send: false, received: false, family: 2, kind: 1, protocol: 6, index: 4 }, ..e(Verdict::Refused, false) };
         let (listen_full, _) = net_lines(&listen, policy::net::reason(policy::net::Class::OwnListen), "tcp:0.0.0.0:8080", None, "y");
         assert!(listen_full.starts_with("refused the listen of pid 4242 (y)"), "{listen_full}");
+        for (family, name) in [(super::super::net::AF_PACKET as u16, "packet socket"), (2, "raw socket")] {
+            let raw = Event { target: Target::Net { addr: None, port: 0, class: policy::net::Class::RawSocket, send: false, received: false, family, kind: 3, protocol: 6, index: 4 }, ..e(Verdict::Told, false) };
+            assert_eq!(target_text(&raw), name);
+            let (full, plain) = net_lines(&raw, policy::net::reason(policy::net::Class::RawSocket), name, None, "/usr/bin/tcpdump");
+            assert!(full.starts_with(&format!("told of the {name} of pid ")) && !full.contains(", to ") && !full.contains("address read") && full.contains("under R-023: a raw or packet socket"), "{full}");
+            assert!(plain.starts_with(&format!("told of a session's {name} under R-023")), "{plain}");
+        }
         // A received socket's own line, worded apart from a connection's or a
         // send's own.
         let recvd = Event { target: Target::Net { addr: Some("203.0.113.67".parse().unwrap()), port: 443, class: policy::net::Class::Other, send: false, received: true, family: 2, kind: 1, protocol: 6, index: 4 }, ..e(Verdict::Refused, false) };
@@ -2095,6 +2106,7 @@ mod tests {
         assert!(git_renews(&Event { verdict: Verdict::WouldRefuse, ..git.clone() }, Some(&tag())));
         assert!(!git_renews(&git, Some(&AgentTag { kind: AgentKind::InstallScript, ..tag() })), "a script's");
         assert!(!git_renews(&git, None), "a session Guard cannot name");
+        assert!(git_renews(&at(Kind::ReadsMove, 4, true, false, 1, b"credentials.lock", b"credentials"), Some(&tag())), "its store in ~/.config/git");
         for (what, e) in [
             ("another file over it", at(Kind::ReadsMove, 4, true, false, 1, b"mine", store)),
             ("a name that only ends so", at(Kind::ReadsMove, 4, true, false, 1, b"x.git-credentials.lock", store)),
@@ -2108,6 +2120,8 @@ mod tests {
             ("GitHub's", at(Kind::ReadsMove, 4, true, false, 1, b"hosts.yml.lock", b"hosts.yml")),
             ("another credential's", at(Kind::ReadsMove, 3, true, false, 1, b".npmrc.lock", b".npmrc")),
             ("another rule", at(Kind::ReadsMove, 3, true, false, 1, lock, store)),
+            ("the AWS CLI's", at(Kind::ReadsMove, 1, true, false, 1, b"credentials.lock", b"credentials")),
+            ("one store's lock over the other", at(Kind::ReadsMove, 4, true, false, 1, lock, b"credentials")),
         ] {
             assert!(!git_renews(&e, Some(&tag())), "{what}");
         }

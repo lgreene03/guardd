@@ -182,6 +182,7 @@ WANT_PATHS="./
 ./usr/share/doc/guard/
 ./usr/share/doc/guard/CHANGELOG.md.gz
 ./usr/share/doc/guard/README.Debian
+./usr/share/doc/guard/THIRD-PARTY-NOTICES.gz
 ./usr/share/doc/guard/changelog.gz
 ./usr/share/doc/guard/copyright
 ./usr/share/doc/guard/security-model.md.gz
@@ -386,7 +387,7 @@ do_inspect() {
 	check "git-credential-guard is the build cargo named at $target/release, by the record's digest" program_ok "$build" git-credential-guard "$target" "$tmp/x/usr/lib/guard/git-credential-guard"
 	check "guard-setup.sh is the tree's packaging/linux/guard-setup.sh" same "$tmp/x/usr/lib/guard/guard-setup.sh" "$SRC/packaging/linux/guard-setup.sh"
 	check "README.Debian and copyright are the tree's" sh -c 'cmp -s "$1/README.Debian" "$2/README.Debian" && cmp -s "$1/copyright" "$2/copyright"' sh "$tmp/x/usr/share/doc/guard" "$SRC/packaging/linux/deb"
-	check "the security model and the changelog are the tree's, compressed" sh -c 'gzip -d -c "$1/security-model.md.gz" | cmp -s - "$2/docs/security-model.md" && gzip -d -c "$1/CHANGELOG.md.gz" | cmp -s - "$2/CHANGELOG.md"' sh "$tmp/x/usr/share/doc/guard" "$SRC"
+	check "the security model, the changelog and the third-party notices are the tree's, compressed" sh -c 'gzip -d -c "$1/THIRD-PARTY-NOTICES.gz" | cmp -s - "$2/THIRD-PARTY-NOTICES" && gzip -d -c "$1/security-model.md.gz" | cmp -s - "$2/docs/security-model.md" && gzip -d -c "$1/CHANGELOG.md.gz" | cmp -s - "$2/CHANGELOG.md"' sh "$tmp/x/usr/share/doc/guard" "$SRC"
 	check "the Debian changelog names guard $v, noble, the maintainer and the build's time" changelog_ok "$tmp/x/usr/share/doc/guard/changelog.gz" "$v" "$m" "${epoch:-0}"
 	check "lintian's overrides are the tree's packaging/linux/deb/lintian-overrides" same "$tmp/x/usr/share/lintian/overrides/guard" "$SRC/packaging/linux/deb/lintian-overrides"
 	check "every program is stripped: no symbol table in any" stripped_ok "$tmp/x/usr/lib/guard"

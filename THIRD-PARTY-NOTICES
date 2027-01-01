@@ -1,0 +1,259 @@
+Third-party notices
+
+Guard's programs are built from the Rust packages below. Each is used under
+the MIT licence, whether or not it offers others, and one under the Unicode
+licence as well. Both texts are at the end. Some are used only while building.
+
+The programs also hold Rust's standard library, used under the MIT licence:
+  https://github.com/rust-lang/rust
+  Copyright (c) The Rust Project Contributors
+The notices of what it is built from come with Rust, in
+share/doc/rust/COPYRIGHT-library.html.
+
+aead 0.6.1
+  https://github.com/RustCrypto/traits
+  Copyright (c) 2019-2026 The RustCrypto Project Developers
+  Copyright (c) 2019 MobileCoin, LLC
+
+block-buffer 0.12.1
+  https://github.com/RustCrypto/utils
+  Copyright (c) 2018-2025 The RustCrypto Project Developers
+
+block2 0.6.2
+  https://github.com/madsmtm/objc2
+  No copyright line. Authors: Mads Marquart.
+
+cfg-if 1.0.5
+  https://github.com/rust-lang/cfg-if
+  Copyright (c) 2014 Alex Crichton
+
+chacha20 0.10.2
+  https://github.com/RustCrypto/stream-ciphers
+  Copyright (c) 2019-2026 The RustCrypto Project Developers
+
+chacha20poly1305 0.11.0
+  https://github.com/RustCrypto/AEADs
+  Copyright (c) 2019-2026 The RustCrypto Project Developers
+
+cipher 0.5.2
+  https://github.com/RustCrypto/traits
+  Copyright (c) 2016-2025 RustCrypto Developers
+
+cmov 0.5.4
+  https://github.com/RustCrypto/utils
+  Copyright (c) 2022-2026 The RustCrypto Project Developers
+
+cpufeatures 0.3.1
+  https://github.com/RustCrypto/utils
+  Copyright (c) 2020-2026 The RustCrypto Project Developers
+
+crypto-common 0.2.2
+  https://github.com/RustCrypto/traits
+  Copyright (c) 2021-2026 RustCrypto Developers
+
+ctutils 0.4.9
+  https://github.com/RustCrypto/utils
+  Copyright (c) 2025-2026 The RustCrypto Project Developers
+
+digest 0.11.3
+  https://github.com/RustCrypto/traits
+  Copyright (c) 2017-2025 RustCrypto Developers
+  Copyright (c) 2017 Artyom Pavlov
+
+endpoint-sec 0.6.2
+  https://github.com/HarfangLab/endpoint-sec
+  No copyright line. Authors: HarfangLab Rust Team.
+
+endpoint-sec-sys 0.6.2
+  https://github.com/HarfangLab/endpoint-sec
+  No copyright line. Authors: HarfangLab Rust Team.
+
+equivalent 1.0.3
+  https://github.com/indexmap-rs/equivalent
+  Copyright (c) 2016--2023
+
+hashbrown 0.17.1
+  https://github.com/rust-lang/hashbrown
+  Copyright (c) 2016 Amanieu d'Antras
+
+hybrid-array 0.4.15
+  https://github.com/RustCrypto/hybrid-array
+  Copyright (c) 2022-2026 The RustCrypto Project Developers
+
+indexmap 2.14.2
+  https://github.com/indexmap-rs/indexmap
+  Copyright (c) 2016--2017
+
+inout 0.2.6
+  https://github.com/RustCrypto/utils
+  Copyright (c) 2022-2025 The RustCrypto Project Developers
+  Copyright (c) 2022 Artyom Pavlov
+
+itoa 1.0.18
+  https://github.com/dtolnay/itoa
+  No copyright line. Authors: David Tolnay.
+
+libc 0.2.191
+  https://github.com/rust-lang/libc
+  Copyright (c) The Rust Project Developers
+
+mach2 0.7.0
+  https://github.com/JohnTitor/mach2
+  Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
+
+memchr 2.8.3
+  https://github.com/BurntSushi/memchr
+  Copyright (c) 2015 Andrew Gallant
+
+objc2 0.6.5
+  https://github.com/madsmtm/objc2
+  No copyright line. Authors: Mads Marquart.
+
+objc2-encode 4.1.0
+  https://github.com/madsmtm/objc2
+  No copyright line. Authors: Mads Marquart.
+
+poly1305 0.9.1
+  https://github.com/RustCrypto/universal-hashes
+  Copyright (c) 2015-2026 The RustCrypto Project Developers
+
+proc-macro2 1.0.107
+  https://github.com/dtolnay/proc-macro2
+  No copyright line. Authors: David Tolnay, Alex Crichton.
+
+quote 1.0.47
+  https://github.com/dtolnay/quote
+  No copyright line. Authors: David Tolnay.
+
+serde 1.0.229
+  https://github.com/serde-rs/serde
+  No copyright line. Authors: Erick Tryzelaar, David Tolnay.
+
+serde_core 1.0.229
+  https://github.com/serde-rs/serde
+  No copyright line. Authors: Erick Tryzelaar, David Tolnay.
+
+serde_derive 1.0.229
+  https://github.com/serde-rs/serde
+  No copyright line. Authors: Erick Tryzelaar, David Tolnay.
+
+serde_json 1.0.154
+  https://github.com/serde-rs/json
+  No copyright line. Authors: none named.
+
+serde_spanned 1.1.3
+  https://github.com/toml-rs/toml
+  Copyright (c) Individual contributors
+
+sha2 0.11.1
+  https://github.com/RustCrypto/hashes
+  Copyright (c) 2016-2026 The RustCrypto Project Developers
+  Copyright (c) 2016 Artyom Pavlov
+  Copyright (c) 2009-2013 Mozilla Foundation
+  Copyright (c) 2006-2009 Graydon Hoare
+
+static_assertions 1.1.0
+  https://github.com/nvzqz/static-assertions-rs
+  Copyright (c) 2017 Nikolai Vazquez
+
+syn 3.0.9
+  https://github.com/dtolnay/syn
+  No copyright line. Authors: David Tolnay.
+
+toml 1.2.1+spec-1.1.0
+  https://github.com/toml-rs/toml
+  Copyright (c) Individual contributors
+
+toml_datetime 1.1.3+spec-1.1.0
+  https://github.com/toml-rs/toml
+  Copyright (c) Individual contributors
+
+toml_parser 1.1.5+spec-1.1.0
+  https://github.com/toml-rs/toml
+  Copyright (c) Individual contributors
+
+toml_writer 1.2.0+spec-1.1.0
+  https://github.com/toml-rs/toml
+  Copyright (c) Individual contributors
+
+typenum 1.20.1
+  https://github.com/paholg/typenum
+  Copyright (c) 2014 Paho Lurie-Gregg
+
+unicode-ident 1.0.27
+  https://github.com/dtolnay/unicode-ident
+  No copyright line. Authors: David Tolnay.
+
+universal-hash 0.6.1
+  https://github.com/RustCrypto/traits
+  Copyright (c) 2019-2025 RustCrypto Developers
+
+winnow 1.0.5
+  https://github.com/winnow-rs/winnow
+  No copyright line. Authors: none named.
+
+zmij 1.0.23
+  https://github.com/dtolnay/zmij
+  No copyright line. Authors: David Tolnay.
+
+The MIT licence
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The Unicode licence
+
+UNICODE LICENSE V3
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2023 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.

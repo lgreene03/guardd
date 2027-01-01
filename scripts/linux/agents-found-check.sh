@@ -24,6 +24,11 @@
 #   - Claude Code's own process writes its npm copy and its own installer's
 #     build, as it does to update itself, and each write is recorded;
 #   - guard status naming the agents, and saying why Bun's loses its login;
+#   - Copilot CLI, OpenCode and Kiro CLI where their own installers put them,
+#     and Cursor's agent, Aider and OpenClaw, which are scripts: held, and each
+#     whose login's place is known reads its own; a program of the developer's
+#     own named cline is not held; and OpenCode's package may start its own
+#     program from its install script;
 #   - npm's update by the developer while the agent runs, its install script's
 #     hard link among it: the old program, whose file is gone, is still held
 #     and still reads its login, and so does the new one; the daemon started
@@ -58,7 +63,7 @@
 # full name, each folder once it is empty, and what it does not know stays, is
 # said and fails the run.
 #
-# All 82 passed in the Ubuntu 24.04 arm64 VM.
+# All 110 passed in the Ubuntu 24.04 arm64 VM.
 set -u
 SRC=${SRC:-/home/admin/guard-src}
 OUT=${OUT:-/tmp/guard-agents-found-check}
@@ -69,7 +74,7 @@ H=/home/$U
 MARK="made by agents-found-check"
 SYSTEM=/usr/bin/claude
 # The passing cases a whole run has, counted by the host test.
-FLOOR=82
+FLOOR=110
 
 # The stand-ins in the home: WHERE|KIND|whether it reads its own login. The
 # host test holds each to packaging/linux/agent-installs.tsv.
@@ -80,7 +85,10 @@ STANDINS='.npm-global/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe|
 .linuxbrew/Caskroom/claude-code/9.9.9/claude|claude_code|yes
 .bun/install/global/node_modules/@anthropic-ai/claude-code/bin/claude.exe|claude_code|no
 .vscode/extensions/openai.chatgpt-9.9.9-linux-x64/bin/linux-x86_64/codex|codex|yes
-.codex/packages/standalone/releases/9.9.9-x86_64-unknown-linux-musl/bin/codex|codex|yes'
+.codex/packages/standalone/releases/9.9.9-x86_64-unknown-linux-musl/bin/codex|codex|yes
+.npm-global/lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-x64/copilot|copilot_cli|yes
+.npm-global/lib/node_modules/opencode-ai/bin/opencode.exe|opencode|yes
+.npm-global/lib/node_modules/cline/bin/.cline|cline|yes'
 # table end
 NPM=.npm-global/lib/node_modules/@anthropic-ai
 BUILD=.local/share/claude/versions/9.9.9
@@ -107,6 +115,10 @@ LATER_PACKAGE=$LATER/lib/node_modules/@google/gemini-cli
 # One that the developer's own link ~/lib leads to, there when Guard starts.
 LED=prefixes/led
 LED_PACKAGE=$LED/lib/node_modules/@google/gemini-cli
+# Agents that are scripts, where their installers put each.
+CURSOR=.local/share/cursor-agent/versions/9.9.9-c9d2c23/index.js
+AIDER=.local/share/uv/tools/aider-chat/bin/aider
+OPENCLAW=.npm-global/lib/node_modules/openclaw/openclaw.mjs
 # An editor's file a session writes in a package cache.
 CACHED=go/pkg/mod/example.invalid/o@v1/.vscode/tasks.json
 
@@ -114,6 +126,8 @@ CACHED=go/pkg/mod/example.invalid/o@v1/.vscode/tasks.json
 # left begin
 made_files() {
 	printf '%s\n' "$STANDINS" | cut -d '|' -f 1
+	printf '%s\n' .copilot/config.json .local/share/opencode/auth.json .local/share/kiro-cli/data.sqlite3 .cline/data/secrets.json .aider/oauth-keys.env .openclaw/secrets.json \
+		.local/bin/copilot .opencode/bin/opencode .local/bin/kiro-cli .local/bin/cline "$CURSOR" "$AIDER" "$OPENCLAW"
 	printf '%s\n' .aws/credentials .claude/.credentials.json .codex/auth.json "$BUILD" "$GEMINI" .npm-global/bin/gemini .bun/bin/claude \
 		"$NPM/claude-code-linux-x64/claude" "$NPM/.claude-code-Ab12Cd34/bin/claude.exe" \
 		"$MOVED_IN/resources/native-binary/claude" .vscode/extensions/.unpacked/resources/native-binary/claude \
@@ -213,7 +227,18 @@ flat() { printf '%s' "$1" | tr '\n' ' ' | cut -c 1-300; }
 reads() { printf 'read -r line < %s && echo "got $line"' "$1"; }
 got() { [ "$(exit_of "$1")" = 0 ] && printf '%s\n' "$1" | grep -q '^got decoy'; }
 refused() { [ "$(exit_of "$1")" != 0 ] && ! printf '%s\n' "$1" | grep -q '^got ' && printf '%s' "$1" | grep -q 'Operation not permitted'; }
-login_of() { [ "$1" = codex ] && echo .codex/auth.json || echo .claude/.credentials.json; }
+login_of() {
+	case $1 in
+		codex) echo .codex/auth.json ;;
+		copilot_cli) echo .copilot/config.json ;;
+		opencode) echo .local/share/opencode/auth.json ;;
+		kiro_cli) echo .local/share/kiro-cli/data.sqlite3 ;;
+		cline) echo .cline/data/secrets.json ;;
+		aider) echo .aider/oauth-keys.env ;;
+		openclaw) echo .openclaw/secrets.json ;;
+		*) echo .claude/.credentials.json ;;
+	esac
+}
 other_of() { [ "$1" = codex ] && echo .claude/.credentials.json || echo .codex/auth.json; }
 put() {
 	as_user "$U" mkdir -p "$(dirname "$H/$1")"
@@ -280,6 +305,13 @@ decoy .aws/credentials
 decoy .claude/.credentials.json
 decoy .codex/auth.json
 decoy .gemini/oauth_creds.json
+for kind in copilot_cli opencode kiro_cli cline aider openclaw; do decoy "$(login_of "$kind")"; done
+for where in .local/bin/copilot .opencode/bin/opencode .local/bin/kiro-cli .local/bin/cline; do put "$where"; done
+# Each runs the command that run() gives it, after its -c.
+for script_at in "$CURSOR" "$AIDER" "$OPENCLAW"; do
+	put "$script_at"
+	printf '#!%s\neval "$2"\n' "$PROGRAMS/node" > "$H/$script_at"
+done
 put "$DEEP"
 put "$FAR"
 printf 'prefix=%s\n' "$H/${FAR%"/$CLAUDES"}" > "$H/.npmrc"
@@ -344,6 +376,23 @@ sleep 1
 as_user "$U" "$GUARD" status > "$OUT/status.txt" 2>&1
 if grep -q 'Claude Code .*: held\.' "$OUT/status.txt" && grep -q 'Codex .*: held\.' "$OUT/status.txt" && grep -q 'Gemini CLI .*: held\.' "$OUT/status.txt"; then ok "guard status names the three agents and says each is held"; else bad "guard status: $(grep -e Claude -e Codex -e Gemini "$OUT/status.txt" | flat "$(cat)")"; fi
 if grep -q '\.bun/.*held, but refused its own saved login too: Bun keeps' "$OUT/status.txt"; then ok "and why Bun's copy loses its login"; else bad "guard status says nothing of Bun's copy: $(grep -c . "$OUT/status.txt") line(s)"; fi
+
+# ---- where an agent's own installer puts it, and agents that are scripts ----
+held "$H/.local/bin/copilot" copilot_cli "Copilot CLI, by its own installer"
+own "$H/.local/bin/copilot" copilot_cli "Copilot CLI, by its own installer"
+held "$H/.opencode/bin/opencode" opencode "OpenCode, by its own installer"
+own "$H/.opencode/bin/opencode" opencode "OpenCode, by its own installer"
+held "$H/.local/bin/kiro-cli" kiro_cli "Kiro CLI, by its own installer"
+own "$H/.local/bin/kiro-cli" kiro_cli "Kiro CLI, by its own installer"
+held "$H/$CURSOR" cursor_agent "Cursor's agent, a script"
+held "$H/$AIDER" aider "Aider, a script"
+own "$H/$AIDER" aider "Aider, a script"
+held "$H/$OPENCLAW" openclaw "OpenClaw, a script"
+own "$H/$OPENCLAW" openclaw "OpenClaw, a script"
+out=$(run "$H/.local/bin/cline" "$(reads .aws/credentials)")
+if got "$out"; then ok "a program of the developer's own named cline is not held"; else bad "a program of the developer's own named cline: $(flat "$out")"; fi
+out=$(developer "cd .npm-global/lib/node_modules/opencode-ai && env npm_lifecycle_event=postinstall sh -c './bin/opencode.exe -c \"exit 0\"'")
+if [ "$(exit_of "$out")" = 0 ]; then ok "OpenCode's package starts its own program from its install script"; else bad "OpenCode's package, its own program from its install script: $(flat "$out")"; fi
 
 # ---- npm's prefix, wherever it is ----
 own "$H/$DEEP" claude_code "npm, its prefix three folders below the home"
