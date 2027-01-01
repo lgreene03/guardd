@@ -76,8 +76,9 @@ done
 libraries=$(sed -n '/^libraries)$/,/^	;;$/p' "$guest")
 missing=""
 for c in "as_rule guard script-app-elsewhere script" "as_rule guard script-library script" "as_exec script-dock script" \
-	"told_lines agent-app-elsewhere 1 R-013" "told_lines agent-library 1 R-013" "told_lines agent-dock 1 R-013" "told_lines agent-package 1 R-018" \
-	"told_lines agent-app-downloaded 0 R-013" "told_lines agent-library-project 0 R-013" "told_lines agent-dock-look 0 R-013" "told_lines agent-package-asked 0 R-018" \
+	"as_rule guard script-app-holder script" "as_exec script-package script" "told_times agent-app-holder 1 R-013" \
+	"told_times agent-app-elsewhere 1 R-013" "told_times agent-library 1 R-013" "told_times agent-dock 1 R-013" "told_times agent-package 1 R-018" \
+	"told_times agent-app-downloaded 0 R-013" "told_times agent-library-project 0 R-013" "told_times agent-dock-look 0 R-013" "told_times agent-package-asked 0 R-018" \
 	"as works developer-app-elsewhere dev" "as works developer-library dev" "as works developer-dock dev"; do
 	printf '%s\n' "$libraries" | grep -q -F "	$c " || missing="$missing, $c"
 done

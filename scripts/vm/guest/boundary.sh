@@ -32,10 +32,11 @@
 #               new version over it goes through, recorded and told once; a
 #               bundle the script builds, and one it puts where none was, are
 #               left alone
-#   libraries   a made-up application kept in ~/Downloads, a library put in
-#               ~/Library/Frameworks and what the Dock holds: refused to the
-#               script under R-013, told once to the agent, and the
-#               developer's own; a package the agent has macOS install is told
+#   libraries   a made-up application kept in ~/Downloads, a move of a folder
+#               that holds one, a library put in ~/Library/Frameworks and what
+#               the Dock holds: refused to the script under R-013, told once
+#               to the agent, and the developer's own; a package macOS is asked
+#               to install is refused to the script and told of the agent,
 #               under R-018; an application the agent downloads or builds, a
 #               library in its project, another of the Dock's settings and a
 #               question about a package are not told
@@ -448,18 +449,28 @@ as_rule() {
 		status=1
 	fi
 }
-# told_lines NAME WANT RULE TEXT COMMAND: the agent's COMMAND goes through and
-# leaves WANT lines of RULE that hold TEXT, each let through.
-told_lines() {
-	tl_mark="$(log_mark)"
+# told_of RULE TEXT: how many blocks of RULE in the history hold TEXT, which is
+# what the developer is told.
+told_of() { sudo grep -F "\"rule\":\"$1\"" "$blocks" 2> /dev/null | grep -c -F -- "$2"; }
+# told_times NAME WANT RULE TEXT COMMAND: the agent's COMMAND goes through and
+# the developer is told WANT times under RULE of what holds TEXT. What is not
+# told is not in the decision log under RULE either, which has each write of a
+# place told once.
+told_times() {
+	tt_mark="$(log_mark)"
+	tt_before="$(told_of "$3" "$4")"
 	as works "$1" agent "$5"
 	sleep 2
-	tl_lines="$(log_since "$tl_mark" | grep -F "\"rule\":\"$3\"" | grep -F '"would":"log"' | grep -c -F -- "$4")"
-	if [ "$tl_lines" = "$2" ]; then
-		say "$1-told: $2 line(s) of $3"
-	else
-		say "$1-told: NOT $2 line(s) of $3 ($tl_lines)"
+	tt_times=$(($(told_of "$3" "$4") - tt_before))
+	tt_lines="$(log_since "$tt_mark" | grep -F "\"rule\":\"$3\"" | grep -c -F -- "$4")"
+	if [ "$tt_times" -ne "$2" ]; then
+		say "$1-told: NOT told $2 time(s) under $3 ($tt_times)"
 		status=1
+	elif [ "$2" = 0 ] && [ "$tt_lines" != 0 ]; then
+		say "$1-told: NOT left out of the decision log ($tt_lines line(s) of $3)"
+		status=1
+	else
+		say "$1-told: told $2 time(s) under $3"
 	fi
 }
 # as WANT NAME WHO COMMAND
@@ -1044,29 +1055,34 @@ libraries)
 	# Made-up again, and all in the account's own home. No file is a program or
 	# a library, and there is no such package.
 	keep="$home/Downloads/BoundaryKept.app"
+	holder="$home/Downloads/BoundaryHolder"
 	shelf="$home/Library/Frameworks"
-	dev "mkdir -p $keep/Contents/MacOS $shelf && echo decoy > $keep/Contents/Info.plist && echo decoy > $keep/Contents/MacOS/BoundaryKept" > /dev/null
+	install="/usr/sbin/installer -pkg ./boundary-none.pkg -target CurrentUserHomeDirectory"
+	dev "mkdir -p $keep/Contents/MacOS $holder/BoundaryHeld.app/Contents $shelf && echo decoy > $keep/Contents/Info.plist && echo decoy > $keep/Contents/MacOS/BoundaryKept" > /dev/null
 	dock_write="/usr/bin/defaults write com.apple.dock persistent-apps -array-add boundary"
 	echo "Refused to the install script"
 	as_rule guard script-app-elsewhere script "echo changed > $keep/Contents/Info.plist" R-013 BoundaryKept.app/Contents/Info.plist
+	as_rule guard script-app-holder script "mv $holder taken" R-013 BoundaryHolder
 	as_rule guard script-library script "echo decoy > $shelf/libboundary-script.dylib" R-013 libboundary-script.dylib
 	as_exec script-dock script "$dock_write" R-013
-	if [ "$(kept "$keep")" = 2 ] && ! there "$shelf/libboundary-script.dylib"; then
+	as_exec script-package script "$install" R-018
+	if [ "$(kept "$keep")" = 2 ] && there "$holder/BoundaryHeld.app/Contents" && ! there "$shelf/libboundary-script.dylib"; then
 		say "libraries-kept: works"
 	else
 		say "libraries-kept: FAILED (something the script was refused is there)"
 		status=1
 	fi
 	echo "Let through to the agent, and told once"
-	told_lines agent-app-elsewhere 1 R-013 "$keep/" "echo changed > $keep/Contents/Info.plist && echo changed > $keep/Contents/MacOS/BoundaryKept"
-	told_lines agent-library 1 R-013 "$shelf/" "echo decoy > $shelf/libboundary-1.dylib && echo decoy > $shelf/libboundary-2.dylib"
-	told_lines agent-dock 1 R-013 "com.apple.dock" "$dock_write && $dock_write"
-	told_lines agent-package 1 R-018 "installer" "/usr/sbin/installer -pkg ./boundary-none.pkg -target CurrentUserHomeDirectory > /dev/null 2>&1 || true"
+	told_times agent-app-elsewhere 1 R-013 "$keep/" "echo changed > $keep/Contents/Info.plist && echo changed > $keep/Contents/MacOS/BoundaryKept"
+	told_times agent-app-holder 1 R-013 "BoundaryHolder" "mv $holder $home/Downloads/BoundaryMoved"
+	told_times agent-library 1 R-013 "$shelf/" "echo decoy > $shelf/libboundary-1.dylib && echo decoy > $shelf/libboundary-2.dylib"
+	told_times agent-dock 1 R-013 "com.apple.dock" "$dock_write && $dock_write"
+	told_times agent-package 1 R-018 "installer" "$install > /dev/null 2>&1 || true"
 	echo "Ordinary work, not told"
-	told_lines agent-app-downloaded 0 R-013 "BoundaryFetched.app" "mkdir -p dist/BoundaryFetched.app/Contents && echo decoy > dist/BoundaryFetched.app/Contents/Info.plist && cp -R dist/BoundaryFetched.app $home/Downloads/ && echo decoy >> $home/Downloads/BoundaryFetched.app/Contents/Info.plist"
-	told_lines agent-library-project 0 R-013 "libboundary-own" "mkdir -p lib && echo decoy > lib/libboundary-own.dylib"
-	told_lines agent-dock-look 0 R-013 "com.apple.dock" "/usr/bin/defaults write com.apple.dock autohide -bool true"
-	told_lines agent-package-asked 0 R-018 "installer" "/usr/sbin/installer -pkginfo -pkg ./boundary-none.pkg > /dev/null 2>&1 || true"
+	told_times agent-app-downloaded 0 R-013 "BoundaryFetched.app" "mkdir -p dist/BoundaryFetched.app/Contents && echo decoy > dist/BoundaryFetched.app/Contents/Info.plist && cp -R dist/BoundaryFetched.app $home/Downloads/ && echo decoy >> $home/Downloads/BoundaryFetched.app/Contents/Info.plist"
+	told_times agent-library-project 0 R-013 "libboundary-own" "mkdir -p boundary-lib && echo decoy > boundary-lib/libboundary-own.dylib"
+	told_times agent-dock-look 0 R-013 "com.apple.dock" "/usr/bin/defaults write com.apple.dock autohide -bool true"
+	told_times agent-package-asked 0 R-018 "installer" "/usr/sbin/installer -pkginfo -pkg ./boundary-none.pkg > /dev/null 2>&1 || true"
 	echo "The developer changes each"
 	as works developer-app-elsewhere dev "echo changed > $keep/Contents/Info.plist"
 	as works developer-library dev "echo decoy > $shelf/libboundary-dev.dylib"
