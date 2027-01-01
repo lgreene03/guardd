@@ -156,6 +156,7 @@ devinstall_stub
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in outside-check: no SRC given"; exit 2; }
 lines pass: "${FAKE_OUTSIDE_PASS:-430}"
+echo "stand-in outside-check: no restart \"${OUTSIDE_NO_RESTART:-}\""
 lines FAIL: "${FAKE_OUTSIDE_FAIL:-0}"
 EOF
 } > "$G/scripts/linux/outside-check.sh"
@@ -989,6 +990,23 @@ canned_linux
 empty_hash=$(printf '' | shasum -a 256 | cut -d' ' -f1)
 guest_run outside
 grep -q "^== programs under test: built from stand-in-commit, the tree is stand-in-commit; guardd-linux $empty_hash\$" "$T/guest-outside.txt" && [ "$grc" = 0 ] && tail -n 1 "$T/guest-outside.txt" | grep -q "^result: pass outside: " && pass "a check that runs the programs: its log's head names the commit and guardd-linux's hash, and it passes where they are this tree's" || fail "programs current: exit $grc: $(head -n 3 "$T/guest-outside.txt"): $(tail -n 1 "$T/guest-outside.txt")"
+# A lower least, given where a machine cannot run a named case.
+gl_list=$(sed -n 's/^outside:\([0-9]*\)$/\1/p' "$script")
+gl_lower=$((gl_list - 4))
+export FAKE_OUTSIDE_PASS="$gl_lower" GUARD_LEAST="$gl_lower" OUTSIDE_NO_RESTART=1
+guest_run outside
+[ "$grc" = 0 ] && [ "$(tail -n 1 "$T/guest-outside.txt")" = "result: pass outside: $gl_lower passed, 0 failed, at least $gl_lower expected, $gl_list in the virtual machine" ] && grep -q 'no restart "1"' "$T/guest-outside.txt" && pass "a lower least holds the check to that many, and its line says both; outside-check.sh is told of the restart" || fail "a lower least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
+GUARD_LEAST=$((gl_lower + 1))
+guest_run outside
+[ "$grc" = 1 ] && pass "one case fewer than the lower least fails" || fail "fewer than the lower least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
+unset GUARD_LEAST OUTSIDE_NO_RESTART
+guest_run outside
+[ "$grc" = 1 ] && grep -q 'no restart ""' "$T/guest-outside.txt" && pass "with no lower least given, the list's own holds" || fail "no lower least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
+unset FAKE_OUTSIDE_PASS
+export GUARD_LEAST=$((gl_list + 1))
+guest_run outside
+unset GUARD_LEAST
+[ "$grc" = 0 ] && tail -n 1 "$T/guest-outside.txt" | grep -q "at least $gl_list expected$" && pass "a least above the list's own changes nothing" || fail "a higher least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
 printf 'a-later-commit\n' > "$G/.tree-commit"
 guest_run outside
 [ "$grc" = 1 ] && grep -q "^result: FAIL outside: the programs in .*/target/release were built from stand-in-commit, not from this tree, a-later-commit; run the build check\$" "$T/guest-outside.txt" && ! grep -q "stand-in outside-check" "$T/guest-outside.txt" && pass "programs built from another commit than the tree's: the check fails, naming both, and does not run" || fail "stale commit: exit $grc: $(cat "$T/guest-outside.txt")"
