@@ -624,7 +624,7 @@ pub fn guard_started(files: policy::footholds::Setting, signals: policy::foothol
         lines.push(one(files, what, "gunlink, grmdir, grename, gsetattr and ggone", "R-008: a session's rename, removal and change of mode, owner or size of Guard's own files and folders is neither told nor refused, as Guard's BPF programs for them are off, which is the default; only an open that writes one is refused"));
     }
     if !failed.contains(&Group::GuardSignals) {
-        lines.push(one(signals, sig, "gsig", "R-008: a session's signal to one of Guard's own programs is neither told nor refused, as Guard's BPF program for it (gsig) is off, which is the default until its lock order has been shown under a kernel that checks locks"));
+        lines.push(one(signals, sig, "gsig", "R-008: a session's signal to one of Guard's own programs is neither told nor refused, as Guard's BPF program for it (gsig) is off, which is the default"));
     }
     lines
 }
@@ -845,20 +845,17 @@ pub fn reach_record(e: &Event, process: model::ProcessInfo) -> (model::EventKind
 }
 
 /// What the start says of R-033's dumping signal program by its setting: off
-/// loads none, and is the default, until its
-/// lock order has been shown under a kernel that checks locks (told first once
-/// that is shown, off until then); told lets a signal through and tells it;
+/// loads none, and is the default; told lets a signal through and tells it;
 /// refused refuses it; observe mode refuses nothing.
 pub fn signals_started(setting: policy::footholds::Setting, observe: bool) -> String {
     use policy::footholds::Setting;
     let ten = "SIGQUIT, SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV, SIGXCPU, SIGXFSZ and SIGSYS";
     let kept = "every other signal, SIGTERM and SIGKILL among them, is let through whatever the setting";
-    // Told is judged by the same program, for every kind of session alike,
-    // and asks for the same cgroups as refused does.
-    let told = "for every kind of session, the remote, content and exposed kinds' included, and makes the same kernel calls as refusing does, so the lock order that keeps it off by default applies to it too";
+    // Told is judged by the same program, for every kind of session alike.
+    let told = "for every kind of session, the remote, content and exposed kinds' included";
     let unseen = format!("a session can still have a process outside it dump with no signal this program sees, {}", policy::reach::DUMP_UNSEEN);
     match (setting, observe) {
-        (Setting::Off, _) => "R-033: a session's signal that makes a process outside it dump its memory is neither told nor refused, as Guard's signal program (sigdump) is off, which is the default until its lock order has been shown under a kernel that checks locks".to_owned(),
+        (Setting::Off, _) => "R-033: a session's signal that makes a process outside it dump its memory is neither told nor refused, as Guard's signal program (sigdump) is off, which is the default".to_owned(),
         (Setting::Told, _) => format!("R-033: a session's signal to a process outside it that makes it dump its memory ({ten}) is let through and told by Guard's BPF program (sigdump), {told}; {kept}; {unseen}"),
         (Setting::Refused, true) => format!("R-033: a session's signal to a process outside it that makes it dump its memory ({ten}) would be refused by Guard's BPF program (sigdump), which in observe mode lets it through and tells it; {kept}; {unseen}"),
         (Setting::Refused, false) => format!("R-033: a session's signal to a process outside it that makes it dump its memory ({ten}) is refused by Guard's BPF program (sigdump); {kept}; {unseen}"),
@@ -870,9 +867,9 @@ pub fn signals_started(setting: policy::footholds::Setting, observe: bool) -> St
 pub fn attach_started(setting: policy::footholds::Setting, observe: bool) -> String {
     use policy::footholds::Setting;
     let family = format!("a session's attach to a process outside it, by {}", policy::reach::ATTACH_ROUTES);
-    let told = "for every kind of session, the remote, content and exposed kinds' included, and makes the same kernel calls as refusing does, so the lock order that keeps it off by default applies to it too";
+    let told = "for every kind of session, the remote, content and exposed kinds' included";
     match (setting, observe) {
-        (Setting::Off, _) => format!("R-033: {family}, is Yama's to refuse alone, as Guard's attach program (attach) is off, which is the default until its lock order has been shown under a kernel that checks locks"),
+        (Setting::Off, _) => format!("R-033: {family}, is Yama's to refuse alone, as Guard's attach program (attach) is off, which is the default"),
         (Setting::Told, _) => format!("R-033: {family}, is let through and told by Guard's BPF program (attach), {told}"),
         (Setting::Refused, true) => format!("R-033: {family}, would be refused by Guard's BPF program (attach), which in observe mode lets it through and tells it"),
         (Setting::Refused, false) => format!("R-033: {family}, is refused by Guard's BPF program (attach)"),
@@ -2442,24 +2439,22 @@ mod tests {
     }
 
     /// The start says each of R-033's two programs by its setting, never a
-    /// refusal in observe mode, and each program's off by default with why, the
-    /// lock order not yet shown under a kernel that checks locks, in plain
-    /// words.
+    /// refusal in observe mode, and each program's off as the default, in
+    /// plain words.
     #[test]
     fn the_start_says_r033s_programs_by_their_settings() {
         use policy::footholds::Setting::{Off, Refused, Told};
         for observe in [false, true] {
             let off = signals_started(Off, observe);
-            assert!(off.contains("Guard's signal program (sigdump) is off, which is the default until its lock order has been shown under a kernel that checks locks"), "{off}");
+            assert!(off.contains("Guard's signal program (sigdump) is off, which is the default"), "{off}");
             assert!(off.contains("neither told nor refused") && !off.contains("--signals off was given"), "{off}");
             assert!(signals_started(Told, observe).contains("let through and told") && signals_started(Told, observe).contains("SIGTERM and SIGKILL"));
-            assert!(attach_started(Off, observe).contains("Yama's to refuse alone") && attach_started(Off, observe).contains("lock order"));
+            assert!(attach_started(Off, observe).contains("Yama's to refuse alone") && attach_started(Off, observe).contains("is off, which is the default"));
             assert!(attach_started(Told, observe).contains("let through and told"));
-            // Told is judged for every kind of session and asks for the same
-            // cgroups as refusing, so it is no safe setting; each says the
-            // routes it leaves.
+            // Told is judged for every kind of session; each says the routes
+            // it leaves.
             for told in [signals_started(Told, observe), attach_started(Told, observe)] {
-                assert!(told.contains("for every kind of session, the remote, content and exposed kinds' included") && told.contains("makes the same kernel calls as refusing does"), "{told}");
+                assert!(told.contains("for every kind of session, the remote, content and exposed kinds' included") && !told.contains("lock order"), "{told}");
             }
             for started in [signals_started(Told, observe), signals_started(Refused, observe)] {
                 assert!(started.contains("a session can still have a process outside it dump with no signal this program sees") && started.contains("F_SETOWN with F_SETSIG") && started.contains("CPU or file-size limit"), "{started}");
