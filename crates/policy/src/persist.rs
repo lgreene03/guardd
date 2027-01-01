@@ -12,7 +12,8 @@
 //! Copilot's; the agents' skills, custom commands, subagents and
 //! plugins, IDE extensions, CI workflows, programs in the folders
 //! on the developer's PATH, the code those programs run where package
-//! managers install it, and Python's start-up files. Nor may a folder or a
+//! managers install it, the folders macOS programs look for a library in, and
+//! Python's start-up files. Nor may a folder or a
 //! symbolic link be put where it would put such files in place
 //! ([`decide_put`]), one be hard-linked, which gives it a name to be written
 //! by, or one be renamed away.
@@ -228,6 +229,7 @@ file_kinds! {
     INSTRUCTIONS = "agent instructions", Runs;
     PROGRAM = "program on the PATH", Runs;
     INSTALLED = "installed program code", Runs;
+    LIBRARY = "shared library", Runs;
     CRATE_SOURCE = "downloaded crate source", Runs;
     PYTHON_START = "Python start-up code", Runs;
     LOGIN_ITEMS = "Login Items store", Runs;
@@ -326,6 +328,7 @@ const INSTRUCTIONS_FOLDER: &str = "folder of agent instructions";
 const PROGRAM_FOLDER: &str = "folder of programs on the PATH";
 const TOOL_FOLDER: &str = "folder of tool settings";
 const INSTALLED_FOLDER: &str = "folder of installed program code";
+const LIBRARY_FOLDER: &str = "folder of shared libraries";
 const CRATE_SOURCE_FOLDER: &str = "folder of downloaded crate source";
 const PYTHON_START_FOLDER: &str = "folder of Python start-up code";
 const LOGIN_ITEMS_FOLDER: &str = "folder of the Login Items store";
@@ -743,6 +746,82 @@ fn installed_root(platform: Platform, all: &[&str]) -> Option<(&'static str, usi
     Some((if root[0] == ".cargo" { CRATE_SOURCE } else { INSTALLED }, base + root.len()))
 }
 
+/// The folders a macOS program's usual search finds a library or a framework
+/// in, which `all` is or lies in, with what is below it: dyld's own fallbacks
+/// that are not sealed (`dyld(1)`), a home's frameworks, and Homebrew's, by
+/// whose links in `opt` its programs name each other's libraries.
+fn library_place<'a, 'b>(all: &'a [&'b str]) -> Option<(Libraries, &'a [&'b str])> {
+    let rest = below_home(Platform::MacOs, all).unwrap_or(all);
+    match rest {
+        ["library", "frameworks", below @ ..] => Some((Libraries::Frameworks, below)),
+        ["opt", "homebrew", "frameworks", below @ ..] | ["usr", "local", "frameworks", below @ ..] if rest.len() == all.len() => Some((Libraries::Frameworks, below)),
+        ["opt", "homebrew", "lib", below @ ..] | ["usr", "local", "lib", below @ ..] if rest.len() == all.len() => Some((Libraries::Plain, below)),
+        ["opt", "homebrew", "opt", below @ ..] | ["usr", "local", "opt", below @ ..] if rest.len() == all.len() => Some((Libraries::Links, below)),
+        _ => None,
+    }
+}
+
+/// How a folder of [`library_place`]'s keeps its libraries.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Libraries {
+    Plain,
+    Frameworks,
+    /// A link to each package's own folder.
+    Links,
+}
+
+/// Whether a file's name is one a library is loaded by.
+fn library_name(name: &str) -> bool {
+    name.ends_with(".dylib") || name.ends_with(".so") || name.contains(".so.") || (name.starts_with("lib") && !name.contains('.'))
+}
+
+/// Whether the components `all` name a library where a program's usual search
+/// finds one ([`library_place`]): by its name, or as a framework's own program
+/// or the link to its current version. A package of Python's or npm's is its
+/// package manager's.
+fn library(all: &[&str]) -> bool {
+    let Some((kind, below)) = library_place(all) else { return false };
+    if below.iter().any(|c| matches!(*c, "site-packages" | "dist-packages" | "node_modules")) {
+        return false;
+    }
+    let named = below.last().is_some_and(|n| library_name(n));
+    match kind {
+        Libraries::Plain => named,
+        Libraries::Links => below.len() == 1,
+        Libraries::Frameworks => {
+            named
+                || match below {
+                    [bundle] | [bundle, "versions", "current"] => bundle.ends_with(".framework"),
+                    [bundle, name] | [bundle, "versions", _, name] => bundle.strip_suffix(".framework") == Some(*name),
+                    _ => false,
+                }
+        }
+    }
+}
+
+/// Whether the components `all` name a folder of [`library_place`]'s, or one of
+/// a framework's down to its versions.
+fn library_folder(all: &[&str]) -> bool {
+    match library_place(all) {
+        Some((_, [])) => true,
+        Some((Libraries::Frameworks, [bundle] | [bundle, "versions"] | [bundle, "versions", _])) => bundle.ends_with(".framework"),
+        _ => false,
+    }
+}
+
+/// The folder a write of a library at `all` is told once by
+/// ([`told_once_by`]): Homebrew's folder of programs for its own, so that one
+/// install of a package is told as one, and else the folder it is found in.
+fn library_told_by(all: &[&str]) -> Option<String> {
+    let below = library_place(all)?.1;
+    let top = &all[..all.len() - below.len()];
+    Some(match top {
+        ["opt", "homebrew", _] => "/opt/homebrew/cellar".to_owned(),
+        ["usr", "local", "opt" | "frameworks"] => "/usr/local/cellar".to_owned(),
+        _ => format!("/{}", top.join("/")),
+    })
+}
+
 /// Whether the components `all` name a file Python runs at its start,
 /// directly in a `site-packages` or `dist-packages` folder: a `.pth` file,
 /// whose `import` lines run at every start, `sitecustomize.py` or
@@ -886,6 +965,7 @@ fn system_planted(platform: Platform, all: &[&str]) -> Option<Planted> {
         ["opt", "homebrew", "etc", ssl, "openssl.cnf"] | ["usr", "local", "etc", ssl, "openssl.cnf"] if ssl.starts_with("openssl") => {
             Some(late_session(installed(TOOL)))
         }
+        _ if library(all) => Some(late_session(installed(LIBRARY))),
         // A program directly in a folder on the PATH.
         ["opt", "homebrew", "bin" | "sbin", _] | ["usr", "local", "bin" | "sbin", _] => Some(program(PROGRAM)),
         _ => None,
@@ -1770,6 +1850,7 @@ fn home_planted(platform: Platform, rest: &[&str]) -> Option<Planted> {
     }
     match rest {
         ["library", "launchagents", _, ..] => Some(global(STARTUP)),
+        ["library", "frameworks", ..] if library(rest) => Some(late_session(installed(LIBRARY))),
         ["library", "application support", LOGIN_ITEMS_HOME, _, ..] => Some(global(LOGIN_ITEMS)),
         [ide, "extensions", _, ..] if IDE_HOMES.contains(ide) => Some(local(EXTENSION)),
         _ if jetbrains_plugins(platform, rest).is_some_and(|below| !below.is_empty()) => Some(local(EXTENSION)),
@@ -1955,6 +2036,8 @@ fn system_holds(platform: Platform, all: &[&str]) -> Option<Planted> {
         ["opt", "homebrew", "etc"] => Some(late_session(installed(TOOL_FOLDER))),
         ["opt", "homebrew", "etc", "wireguard" | "openvpn", ..] | ["usr", "local", "etc", "wireguard" | "openvpn", ..] => Some(late_session(installed(TOOL_FOLDER))),
         ["opt", "homebrew", "etc", ssl] | ["usr", "local", "etc", ssl] if ssl.starts_with("openssl") => Some(late_session(installed(TOOL_FOLDER))),
+        // `lib` is a folder of installed code beside.
+        _ if library_folder(all) && all.last() != Some(&"lib") => Some(late_session(installed(LIBRARY_FOLDER))),
         ["opt"] | ["opt", "homebrew"] | ["opt", "homebrew", "bin" | "sbin"] => Some(program(PROGRAM_FOLDER)),
         ["usr"] | ["usr", "local"] | ["usr", "local", "bin" | "sbin"] => Some(program(PROGRAM_FOLDER)),
         // `/private` and `/private/var` hold Guard's files, so are R-008's.
@@ -2008,6 +2091,7 @@ fn home_holds(platform: Platform, rest: &[&str]) -> Option<Planted> {
     match rest {
         [] | [".config"] | ["library", "application support"] => Some(global(ABOVE)),
         ["library"] | ["library", "launchagents"] => Some(global(STARTUP_FOLDER)),
+        ["library", "frameworks", ..] if library_folder(rest) => Some(late_session(installed(LIBRARY_FOLDER))),
         ["library", "application support", LOGIN_ITEMS_HOME, ..] => Some(global(LOGIN_ITEMS_FOLDER)),
         [ide, "extensions", ..] if IDE_HOMES.contains(ide) => Some(local(EXTENSION_FOLDER)),
         ["library", "application support", "jetbrains"] | [".local", "share", "jetbrains"] => Some(local(EXTENSION_FOLDER)),
@@ -2080,6 +2164,11 @@ pub fn program_folder_on(platform: Platform, path: &str) -> Option<String> {
     let mut parts = crate::normalise(path)?;
     let all: Vec<&str> = parts.iter().map(String::as_str).collect();
     let file = planted_on(platform, path);
+    if platform == Platform::MacOs
+        && file.or_else(|| holds_planted_on(platform, path)).is_some_and(|p| matches!(p.what, LIBRARY | LIBRARY_FOLDER))
+    {
+        return library_told_by(&all);
+    }
     let keep = if file.is_some_and(|p| p.on_path) {
         all.len() - 1
     } else if file.is_some_and(|p| p.installed) {
@@ -3431,7 +3520,7 @@ mod tests {
         // Not installed code: outside those folders, not directly in a
         // site-packages folder, or not a start-up file.
         for path in [
-            "/opt/homebrew/lib/libz.dylib",
+            "/opt/homebrew/lib/pkgconfig/z.pc",
             "/opt/homebrew/Cellar",
             "/Users/e2/.cargo/registry/cache/index.crates.io-1949cf8c6b5b557f/serde-1.0.0.crate",
             "/Users/e2/.cargo/registry/index/x",
@@ -3466,6 +3555,92 @@ mod tests {
         }
         assert_eq!(protected_for("/opt/homebrew/Cellar").what, "folder of installed program code");
         assert!(!installed_code("/opt/homebrew/bin/node") && !installed_code("/Users/e2/.zshrc"));
+    }
+
+    /// A library put where macOS programs look for one by its name: refused to a
+    /// script, told of an agent once for each place, and let be outside every
+    /// session.
+    #[test]
+    fn a_library_put_where_programs_look_for_one_is_refused_to_a_script_and_told_for_an_agent() {
+        let brewed = "/opt/homebrew/cellar";
+        for (path, top) in [
+            ("/Library/Frameworks/Sparkle.framework/Versions/B/Sparkle", "/library/frameworks"),
+            ("/Library/Frameworks/Sparkle.framework/Sparkle", "/library/frameworks"),
+            ("/Library/Frameworks/Sparkle.framework/Versions/Current", "/library/frameworks"),
+            ("/Library/Frameworks/Python.framework/Versions/3.13/lib/libssl.3.dylib", "/library/frameworks"),
+            ("/Library/Frameworks/Sparkle.framework", "/library/frameworks"),
+            ("/Library/Frameworks/libusb.dylib", "/library/frameworks"),
+            ("/System/Volumes/Data/Library/Frameworks/libusb.dylib", "/library/frameworks"),
+            ("/Users/e2/Library/Frameworks/SDL2.framework/Versions/A/SDL2", "/users/e2/library/frameworks"),
+            ("/private/var/root/Library/Frameworks/libusb.dylib", "/private/var/root/library/frameworks"),
+            ("/usr/local/lib/libssl.3.dylib", "/usr/local/lib"),
+            ("/usr/local/lib/libssl", "/usr/local/lib"),
+            ("/USR/LOCAL/LIB/libssl.DYLIB", "/usr/local/lib"),
+            ("/opt/homebrew/lib/libssl.3.dylib", brewed),
+            ("/opt/homebrew/lib/gio/modules/libx.so", brewed),
+            ("/opt/homebrew/Frameworks/Python.framework/Versions/3.13/Python", brewed),
+            ("/opt/homebrew/opt/openssl@3", brewed),
+            ("/usr/local/opt/openssl@3", "/usr/local/cellar"),
+        ] {
+            assert_eq!(planted_on(Platform::MacOs, path).map(|p| (p.what, p.installed, p.late_session_only)), Some(("shared library", true, true)), "{path}");
+            assert_eq!(program_folder_on(Platform::MacOs, path).as_deref(), Some(top), "{path}");
+            let would = |t: Option<&AgentTag>| decide_put_on(Platform::MacOs, path, true, t, &Code::UNKNOWN, Some("/Users/e2/work/app"));
+            for kind in [AgentKind::InstallScript, AgentKind::BuildScript, AgentKind::CiStep, AgentKind::SelfTest] {
+                assert_eq!((would(Some(&tag(kind))).would, would(Some(&tag(kind))).rule), (Verdict::Deny, Some(RULE)), "{kind:?} {path}");
+            }
+            let agent = would(Some(&tag(AgentKind::ClaudeCode)));
+            assert_eq!((agent.would, told_once_by_on(Platform::MacOs, path, &agent).as_deref()), (Verdict::Log, Some(top)), "{path}");
+            assert_eq!(would(None).rule, None, "{path}");
+            assert_eq!(planted_on(Platform::Linux, path).filter(|p| p.what == "shared library"), None, "{path}");
+        }
+        // What no program loads by its name there, and what pip and Python
+        // itself write into a Python kept in a framework.
+        let python = "/Library/Frameworks/Python.framework/Versions/3.13";
+        for path in [
+            "/usr/local/lib/pkgconfig/x.pc",
+            "/usr/local/lib/libssl.a",
+            "/usr/local/lib/notes.txt",
+            "/opt/homebrew/lib/cmake/x/x.cmake",
+            "/opt/homebrew/lib/python3.13/site-packages/numpy/core.so",
+            "/Users/e2/work/app/lib/libx.dylib",
+            "/Users/e2/work/app/Library/Frameworks/X.framework/X",
+            "/Users/e2/Library/Frameworks",
+            "/Library/Frameworks",
+            &format!("{python}/lib/python3.13/site-packages/numpy/core.so"),
+            &format!("{python}/lib/python3.13/__pycache__/os.cpython-313.pyc"),
+            &format!("{python}/Resources/Info.plist"),
+        ] {
+            assert_eq!(planted_on(Platform::MacOs, path), None, "{path}");
+        }
+        // The folders, moved into place or away.
+        for folder in ["/Library/Frameworks", "/Library/Frameworks/Sparkle.framework/Versions", "/Users/e2/Library/Frameworks", "/opt/homebrew/opt", "/opt/homebrew/Frameworks", "/opt/homebrew/lib", "/usr/local/lib"] {
+            let would = |kind| decide_put_on(Platform::MacOs, folder, true, Some(&tag(kind)), &Code::UNKNOWN, None).would;
+            assert_eq!((would(AgentKind::InstallScript), would(AgentKind::Codex)), (Verdict::Deny, Verdict::Log), "{folder}");
+        }
+    }
+
+    /// `brew install` started by an agent writes the program, its links and its
+    /// libraries, and each goes on, told for the folder of programs and once for
+    /// all the rest.
+    #[test]
+    fn homebrews_own_work_goes_on_for_an_agent_told_twice_at_most() {
+        let mut told = Told::default();
+        let agent = tag(AgentKind::ClaudeCode);
+        let mut times = 0;
+        for path in [
+            "/opt/homebrew/Cellar/openssl@3/3.6.0/lib/libssl.3.dylib",
+            "/opt/homebrew/opt/openssl@3",
+            "/opt/homebrew/bin/openssl",
+            "/opt/homebrew/lib/libssl.3.dylib",
+            "/opt/homebrew/lib/pkgconfig/openssl.pc",
+            "/opt/homebrew/Frameworks/Python.framework",
+            "/opt/homebrew/var/homebrew/linked/openssl@3",
+        ] {
+            let d = decide_put_on(Platform::MacOs, path, true, Some(&agent), &Code::UNKNOWN, None);
+            assert_ne!(d.would, Verdict::Deny, "{path}");
+            times += usize::from(told_once_by_on(Platform::MacOs, path, &d).is_some_and(|place| told.first("1.1", &place)));
+        }
+        assert_eq!(times, 2);
     }
 
     /// A script's session started inside a session of code from outside, which

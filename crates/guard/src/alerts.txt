@@ -164,6 +164,8 @@ R-013 changing a program on the PATH | changed a program on the PATH | Nothing w
     write
 R-013 changing a scheduled job | changed a scheduled job | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a shared library | changed a shared library | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    write
 R-013 changing a shell profile | changed a shell profile | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a startup item | changed a startup item | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.

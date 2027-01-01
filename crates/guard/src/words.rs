@@ -6677,6 +6677,10 @@ pub(crate) mod tests {
             "{body}"
         );
         assert!(log_line(&told, Some("/Users/e2")).contains("Allowed “zsh” to create “~/Library/Python/3.13/lib/python/site-packages/x.pth” (Python start-up code, rule R-013)."));
+        let mut library = planted("create", "/Library/Frameworks/Sparkle.framework/Sparkle", "shared library");
+        library.outcome = Outcome::Told;
+        assert_eq!(notification(&library, None).0, "Claude Code changed installed code");
+        assert!(log_line(&library, None).contains("(shared library, rule R-013)."), "{}", log_line(&library, None));
     }
 
     /// A credential deleted or emptied, or a link made beside one, is
