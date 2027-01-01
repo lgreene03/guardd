@@ -10205,6 +10205,63 @@ pub mod tests {
         }
     }
 
+    /// The programs that do ask by it, and so take `css_set_lock`, are on these
+    /// functions of the kernel's and no other, so that a program on another has
+    /// the locks held there looked at first.
+    ///
+    /// Three are called with a socket's spinlock held, on Linux 6.8 and 7.0. A
+    /// Unix socket's state lock (`net/unix/af_unix.c`) is held around
+    /// `security_unix_stream_connect` by `unix_stream_connect`, both sockets',
+    /// and around `security_unix_may_send` by `unix_dgram_connect`, both, and
+    /// `unix_dgram_sendmsg`, the receiver's; and an SCTP socket's
+    /// (`bh_lock_sock`, `sctp_rcv`) around `security_sctp_bind_connect` for an
+    /// address a peer adds (`sctp_process_asconf_param`). So `stream`, `netbus`,
+    /// `datagram` and `netassoc` take `css_set_lock` inside one of these. The
+    /// other order is never taken: `css_set_lock` is held in `kernel/cgroup`
+    /// alone, with interrupts off, so that the network's code never runs there
+    /// by an interrupt, and what is called inside it moves tasks between
+    /// css_sets, counts them, wakes waiters and marks a cgroup's files changed
+    /// (`kernfs_notify`), none of which takes a socket's lock.
+    ///
+    /// The rest are called with none of the kernel's spinlocks held, but with
+    /// at most a lock that sleeps, a folder's or a socket's own.
+    #[test]
+    fn the_programs_that_ask_by_the_kernels_function_are_on_hooks_whose_locks_are_known() {
+        use std::collections::BTreeSet;
+        let k = kernel();
+        let asks = |p: &crate::outside::load::ProgSpec| build(p.prog, &k, &fds()).is_ok_and(|code| code.iter().any(|i| i.code == 0x85 && i.src == 2 && i.imm == k.kfunc.task_get_cgroup1));
+        let every = crate::outside::load::every_program();
+        let asking: Vec<_> = every.iter().filter(|p| asks(p)).collect();
+        let inside: BTreeSet<&str> = asking.iter().filter(|p| ["security_unix_stream_connect", "security_unix_may_send", "security_sctp_bind_connect"].contains(&p.target.unwrap_or(""))).map(|p| p.name).collect();
+        assert_eq!(inside, BTreeSet::from(["datagram", "netassoc", "netbus", "stream"]));
+        let hooks: BTreeSet<&str> = asking.iter().map(|p| p.target.unwrap_or(p.name)).collect();
+        let known = [
+            "inet6_bind", "inet_bind", "inet_csk_listen_start", "security_bprm_check", "security_file_open", "security_file_receive", "security_inode_link", "security_inode_mknod",
+            "security_inode_rename", "security_inode_rmdir", "security_inode_setattr", "security_inode_setxattr", "security_inode_symlink", "security_inode_unlink", "security_path_truncate",
+            "security_sctp_bind_connect", "security_socket_connect", "security_socket_listen", "security_socket_post_create", "security_socket_sendmsg", "security_socket_setsockopt",
+            "security_unix_may_send", "security_unix_stream_connect", "vfs_mknod",
+        ];
+        assert_eq!(hooks, BTreeSet::from(known));
+    }
+
+    /// The css_set is read again only after every read of the walk is done:
+    /// between the last of them and it lies an atomic operation that gives the
+    /// old value and succeeds, comparing a 0 just stored with 0, which the
+    /// kernel makes a full barrier (`Documentation/atomic_t.txt`).
+    #[test]
+    fn a_full_barrier_lies_between_a_walks_last_read_and_the_css_set_read_again() {
+        let k = kernel();
+        let cgroups = k.links.clone().unwrap().task_cgroups;
+        for (p, walks) in [(Prog::Attach, 2), (Prog::SigDump, 2), (Prog::GSig, 1)] {
+            let code = build(p, &k, &fds()).expect("assembled");
+            let reads: Vec<usize> = (0..code.len()).filter(|i| code[*i] == load(DW, R8, R7, cgroups) || code[*i] == load(DW, R1, R7, cgroups)).collect();
+            assert_eq!(reads.len(), 2 * walks, "{p:?}: each walk's first read and its last");
+            for again in reads.chunks(2).map(|r| r[1]) {
+                assert_eq!(code[again - 4..again], [store_imm(DW, R10, K8, 0), mov_imm(R0, 0), mov_imm(R1, 0), cmpxchg(R10, K8, R1)], "{p:?}");
+            }
+        }
+    }
+
     /// A world whose caller is in Guard's cgroup `cg` and a program of
     /// Guard's outside every session, 901: what each program that finds a
     /// cgroup with no lock returns for the caller's act on it.
