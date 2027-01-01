@@ -113,7 +113,7 @@ By priority the 529 rows are 73 P1, 195 P2 and 261 P3. By reach, 328 are in mode
 
 Many `partial` rows rest on one narrow mechanism:
 
-- **A new address told (R-023)** is all that 40 rows on macOS and 51 on Linux have. It says where a session connected and, past a limit, how much it sent, not what it did there.
+- **A new address told (R-023)** is all that 38 rows on macOS and 48 on Linux have. It says where a session connected and, past a limit, how much it sent, not what it did there.
 - **A command told by its name or form (R-103)** is all that 47 rows on macOS and 48 on Linux have. The same act by another tool, or inside a program, is not told; nor, on Linux, is a renamed copy.
 - **The analyser’s detectors** are all that 47 rows on macOS and 42 on Linux have. On macOS the analyser is off by default. On Linux one detector, a burst of commands that look round the machine, is told on a new install; the others write only to a file that root reads.
 

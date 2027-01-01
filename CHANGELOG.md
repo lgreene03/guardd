@@ -38,9 +38,11 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - On macOS, a session’s signal that ends or pauses a program outside it, such as a server in another terminal, once for each program in a session.
 - On Linux, a command that changes the firewall, the audit’s rules or SELinux’s mode, and on both systems one that changes a kernel setting.
 - A browser, or an application built on one, given a flag that has it start another program.
-- A command that gives a file a set-ID bit or a capability, lets every account write to it, changes its access list or the mark that locks it, or gives it a time other than now, once for each in a session. `chmod +x`, `chmod 755` and a plain `touch` are not told.
+- A command that gives a file a set-ID bit or a capability, lets every account write to it, changes its access list, the mark that locks it or its owner, or gives it a time other than now, and one that sets the machine’s clock, once for each kind in a session. `chmod +x`, `chmod 755` and a plain `touch` are not told.
 - On macOS, a file hidden from the Finder, a volume mounted where it is not easily seen, and an encrypted disk image made by `hdiutil`.
 - A command that makes or changes an account in a directory, such as `net`, `kadmin` or `ldapmodify`, a program that guesses sign-ins, and a command that stops a well-known security program.
+- A program that lets another machine control this one, such as TeamViewer, AnyDesk or a VNC server, once for each in a session.
+- On Linux, a command that gives programs started later a loader variable, such as `LD_PRELOAD`, or a `PATH`.
 - On Linux, a command that keeps the machine from sleeping or its screen from locking.
 - On Linux, a command that deletes a snapshot kept by btrfs, ZFS, LVM, Snapper or Timeshift.
 - On Linux, a session’s change to the machine’s accounts or groups, its PAM modules, its list of trusted certificates, or the systemd units and udev rules its packages install, once for each of the five in a session.
