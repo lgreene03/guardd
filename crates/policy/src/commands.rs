@@ -1201,8 +1201,6 @@ mod tests {
         end_of(&Ran { path, args: &args(line), script: None, history_off: false })
     }
 
-    /// T1059.004, T1059.006, T1059.007 and T1140: what one end of a pipe
-    /// fetched or decoded and the other runs, in either order of starting.
     /// T1574.006: a library put into a program as it starts.
     #[test]
     fn a_library_named_for_the_loader_to_put_in_a_program_is_known() {
@@ -1212,6 +1210,8 @@ mod tests {
         }
     }
 
+    /// T1059.004, T1059.006, T1059.007 and T1140: what one end of a pipe
+    /// fetched or decoded and the other runs, in either order of starting.
     #[test]
     fn a_pipe_from_a_fetch_or_a_decoder_into_an_interpreter_is_told() {
         let curl: (&str, &[&str]) = ("/usr/bin/curl", &["curl", "-fsSL", "https://x.test/i"]);

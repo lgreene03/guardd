@@ -101,7 +101,8 @@ impl State {
     }
 
     /// The records `seen` makes of the exec that `exec` records: one for each
-    /// kind not yet told in its session, and one for the program that runs
+    /// kind not yet told in its session, for a library put into a program each
+    /// program of its own, and one for the program that runs
     /// what comes through a pipe once both its ends are seen.
     pub fn tells(&mut self, exec: &Record, seen: Seen) -> Vec<Record> {
         let mut out = Vec::new();
@@ -134,7 +135,13 @@ impl State {
 
     fn once(&mut self, exec: &Record, key: &str, class: Class) -> Option<Record> {
         let session = &exec.agent.as_ref()?.session;
-        self.told.first(session, key).then(|| Record { args: vec![class.name().to_owned()], ..told_beside(exec, tools::RULE) })
+        // One program given a library is not the next, which may have asked for
+        // more protection.
+        let of_program = match &exec.target {
+            Target::Process(p) if class == Class::LibraryInserted => format!("{key} {}", p.path),
+            _ => key.to_owned(),
+        };
+        self.told.first(session, &of_program).then(|| Record { args: vec![class.name().to_owned()], ..told_beside(exec, tools::RULE) })
     }
 }
 
@@ -255,6 +262,21 @@ mod tests {
             assert_eq!(s.tells(&exec("b", 9, path), look()).len(), 1, "{path}: another session");
         }
         assert_eq!(seen("/bin/ls", &["ls", "-l"], "/bin/zsh", [Some(1), Some(2)]), None);
+    }
+
+    /// T1574.006: each program a library is put into, and each once.
+    #[test]
+    fn a_library_put_into_one_program_hides_none_put_into_another() {
+        let mut s = State::default();
+        let mut told = |path| {
+            let args = ["x".to_owned()];
+            let ran = Ran { path, args: &args, script: None, history_off: false };
+            let seen = look(&ran, None, None, "/bin/zsh", None, vec![Class::LibraryInserted], |_| None).expect(path);
+            kinds(&s.tells(&exec("a", 7, path), seen)).len()
+        };
+        assert_eq!(told("/Users/dev/app/target/debug/app"), 1);
+        assert_eq!(told("/Users/dev/app/target/debug/app"), 0);
+        assert_eq!(told("/Applications/Signal.app/Contents/MacOS/Signal"), 1);
     }
 
     /// A script is run by its interpreter's file, and is told by its own name.
