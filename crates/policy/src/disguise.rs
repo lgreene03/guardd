@@ -69,8 +69,11 @@ pub enum Tell {
     MemoryBacked,
     /// A copy of a system program under another name.
     SystemCopy,
-    /// A program signed ad hoc under an identifier of Apple's.
+    /// A program signed ad hoc, or by another maker, under an identifier of
+    /// Apple's.
     ClaimsApple,
+    /// A program whose signature is not valid.
+    InvalidSignature,
     /// A program packed by UPX.
     Packed,
     /// The file macOS's loader puts code in that a program held in its memory.
@@ -82,7 +85,7 @@ pub enum Tell {
 }
 
 /// Every tell, in the order of [`Tell`].
-pub const TELLS: [Tell; 14] = [
+pub const TELLS: [Tell; 15] = [
     Tell::BidiControl,
     Tell::InvisibleCharacter,
     Tell::TrailingSpace,
@@ -93,6 +96,7 @@ pub const TELLS: [Tell; 14] = [
     Tell::MemoryBacked,
     Tell::SystemCopy,
     Tell::ClaimsApple,
+    Tell::InvalidSignature,
     Tell::Packed,
     Tell::LoadedFromMemory,
     Tell::DetachingTool,
@@ -113,6 +117,7 @@ impl Tell {
             Tell::MemoryBacked => "it is kept in memory-backed storage",
             Tell::SystemCopy => "it is a copy of a system program under another name",
             Tell::ClaimsApple => "its signature names it as one of Apple's programs and is not Apple's",
+            Tell::InvalidSignature => "its signature is not valid, so it may have been changed since it was signed",
             Tell::Packed => "it is packed with UPX, which hides what it holds until it runs, so check where it came from",
             Tell::LoadedFromMemory => "it holds code that a program had in its memory alone and loads from there",
             Tell::DetachingTool => "it starts a program that outlives its parent",
@@ -133,6 +138,7 @@ impl Tell {
             Tell::MemoryBacked => "memory_backed",
             Tell::SystemCopy => "system_copy",
             Tell::ClaimsApple => "claims_apple",
+            Tell::InvalidSignature => "invalid_signature",
             Tell::Packed => "packed",
             Tell::LoadedFromMemory => "loaded_from_memory",
             Tell::DetachingTool => "detaching_tool",
@@ -933,14 +939,14 @@ mod tests {
                 assert!(in_ranges(&HIDDEN, c) && !invisible(char::from_u32(c).unwrap()), "U+{c:04X}: a bidi control is hidden and is not invisible");
             }
         }
-        assert_eq!(TELLS.len(), 14);
+        assert_eq!(TELLS.len(), 15);
         let mut reasons: Vec<&str> = TELLS.iter().map(|t| t.reason()).collect();
         let mut names: Vec<&str> = TELLS.iter().map(|t| t.name()).collect();
         reasons.sort_unstable();
         names.sort_unstable();
         reasons.dedup();
         names.dedup();
-        assert_eq!((reasons.len(), names.len()), (14, 14));
+        assert_eq!((reasons.len(), names.len()), (15, 15));
     }
 
     #[test]
@@ -952,7 +958,7 @@ mod tests {
         }
         assert_eq!(Tell::from_name("bidi"), None);
         assert_eq!(TELLS[0].reason(), "the name holds a character that changes how it is shown");
-        assert_eq!(TELLS[13].reason(), "it hides a window");
+        assert_eq!(TELLS[14].reason(), "it hides a window");
     }
 
     #[test]

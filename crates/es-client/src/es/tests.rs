@@ -4525,8 +4525,8 @@ fn each_decision_is_called_where_it_is_made() {
             ],
         ),
         (es, "fn passed_over(", &["=> policy::outside::service(c.service_name().as_encoded_bytes(), |n| helpers.holds(n)).is_none(),", "=> policy::input::device(o.user_client_class().as_encoded_bytes()).is_none(),"]),
-        (es, "fn on_exec(", &["claims }, &target.executable())"]),
-        (es, "fn packed(ctx", &["let version = crate::disguise::Version::of(file.stat());"]),
+        (es, "fn on_exec(", &["signature: signature.tell() }, &target.executable())"]),
+        (es, "fn start_tell(ctx", &["let version = crate::disguise::Version::of(file.stat());"]),
         (es, "pub fn run(", &["root_helpers: crate::root_helpers::start(policy::outside::HELPERS.into(), crate::root_helpers::EVERY),"]),
         (es, "fn on_reached(", &["what.expected_of(&info.path, info.signing_id.as_deref(), actor.is_platform_binary())", ".first(&agent, what, &info.path)", "    tell_service(ctx, msg, event, agent, (info, parent_token), (name, domain), what.told(), entry);"]),
         (es, "fn work(ctx: &Ctx, lane: usize, job: Job)", &["ctx.order.done(seq)"]),
@@ -6936,7 +6936,7 @@ fn filesystem_calls_on_a_sessions_paths_take_their_strict_forms_when_they_cannot
         (dir.join(name).to_string_lossy().into_owned(), version)
     };
     let (packed, plain) = (run("packed", b"\xcf\xfa\xed\xfe....UPX!"), run("plain", b"\xcf\xfa\xed\xfe....upx!"));
-    assert_eq!((fs_calls.packed(&packed.0, packed.1), fs_calls.packed(&plain.0, plain.1)), (Some(true), Some(false)));
+    assert_eq!((fs_calls.program_start(&packed.0, packed.1).map(|r| r.packed), fs_calls.program_start(&plain.0, plain.1).map(|r| r.packed)), (Some(true), Some(false)));
 
     // Every helper stuck: strict at once.
     let held = stall_all(&h);
@@ -6948,7 +6948,7 @@ fn filesystem_calls_on_a_sessions_paths_take_their_strict_forms_when_they_cannot
     assert_eq!(fs_calls.reach(dev, &dir.join("app").to_string_lossy()), None, "not read: refused");
     assert_eq!(fs_calls.real_script(&dir.join("a").to_string_lossy()), None);
     assert!(fs_calls.scan(dev, &top, soon(), folder_job(dir.clone())).1);
-    assert_eq!(fs_calls.packed(&packed.0, packed.1), None, "not read: not told");
+    assert_eq!(fs_calls.program_start(&packed.0, packed.1), None, "not read: not told");
     assert!(before.elapsed() < Duration::from_millis(100), "{:?}", before.elapsed());
     assert_eq!(h.turned_away.load(Ordering::Relaxed), 8);
     drop(held);
@@ -6967,7 +6967,7 @@ fn filesystem_calls_on_a_sessions_paths_take_their_strict_forms_when_they_cannot
         assert_eq!(fs_calls.stat_bound(d, &top), None);
         assert_eq!(fs_calls.reach(d, &top), Some(Reach::Other), "a link elsewhere is not read");
         assert!(fs_calls.scan(d, &top, soon(), folder_job(dir.clone())).1);
-        assert_eq!(fs_calls.packed(&packed.0, crate::disguise::Version { dev: d, ..packed.1 }), None);
+        assert_eq!(fs_calls.program_start(&packed.0, crate::disguise::Version { dev: d, ..packed.1 }), None);
     }
     assert_eq!(fs_calls.real_script(&dir.join("a").to_string_lossy()), None);
     assert_eq!(none.turned_away.load(Ordering::Relaxed), 0, "no call was even tried");

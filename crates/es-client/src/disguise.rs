@@ -17,8 +17,8 @@ pub struct Ran<'a> {
     pub script: Option<&'a str>,
     /// The signing identifier, for a program Apple's platform vouches for.
     pub signed: Option<&'a str>,
-    /// Its signature claims to be Apple's and is not (`mac::claims_apple`).
-    pub claims: bool,
+    /// What its signature is told for (`mac::Signature::tell`).
+    pub signature: Option<Tell>,
 }
 
 /// What each session was told: each name and program once, and so many in all.
@@ -29,7 +29,24 @@ pub struct State {
     /// that a session cannot use up the one to hide the other.
     made: disguise::Told,
     ran: disguise::Told,
-    packed: HashMap<Version, bool>,
+    starts: HashMap<Version, Start>,
+    copies: mac::Programs,
+}
+
+/// What the start of a program's file says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Start {
+    packed: bool,
+    /// Which of the system's programs it is a copy of.
+    copied: Option<usize>,
+}
+
+/// What is read of a program's file: whether one of the programs it holds is
+/// packed, and the identifier of each.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Read {
+    pub packed: bool,
+    pub ids: Vec<mac::Uuid>,
 }
 
 const VERSIONS: usize = 4096;
@@ -51,27 +68,27 @@ impl Version {
 }
 
 /// What a run is told for, with the file it is told of: the script, or the
-/// program, whose file `packed` reads where nothing else tells. The program
+/// program, whose file `start` reads where nothing else tells. The program
 /// that starts a session outside every other is the developer's own run, and is
 /// not judged, but for a kind of session that something the developer did not
 /// start begins.
-pub fn judge(tag: &AgentTag, ran: &Ran<'_>, packed: impl FnOnce() -> bool) -> Option<(Tell, String)> {
+pub fn judge(tag: &AgentTag, ran: &Ran<'_>, start: impl FnOnce() -> Option<Tell>) -> Option<(Tell, String)> {
     let foreign = matches!(tag.kind, AgentKind::Remote | AgentKind::Content | AgentKind::Exposed);
     if tag.root_token == ran.token && tag.outer.is_none() && !foreign {
         return None;
     }
-    let script = ran.script.map(mac::real_place).and_then(|s| Some((mac::exec_tell(s.as_bytes(), None, false)?, s.into_owned())));
+    let script = ran.script.map(mac::real_place).and_then(|s| Some((mac::exec_tell(s.as_bytes(), None, None)?, s.into_owned())));
     let program = || {
         let path = ran.path.as_bytes();
-        let tell = mac::exec_tell(path, ran.signed, ran.claims).or_else(|| (mac::wants_head(path) && packed()).then_some(Tell::Packed))?;
+        let tell = mac::exec_tell(path, ran.signed, ran.signature).or_else(|| mac::wants_head(path).then(start).flatten())?;
         Some((tell, ran.path.to_owned()))
     };
     script.or_else(program)
 }
 
-/// Whether the program at `path` is packed, by the start of each program its
-/// file holds; None where the file cannot be read, or is not `file` any more.
-pub fn read_packed(path: &str, file: &Version) -> Option<bool> {
+/// What the start of each program in the file at `path` says; None where the
+/// file cannot be read, or is not `file` any more.
+pub fn read_start(path: &str, file: &Version) -> Option<Read> {
     let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
     let m = f.metadata().ok()?;
     let now = Version { dev: m.dev(), ino: m.ino(), size: m.size().try_into().ok()?, changed: (m.ctime(), m.ctime_nsec()) };
@@ -91,12 +108,21 @@ pub fn read_packed(path: &str, file: &Version) -> Option<bool> {
         Some(head)
     };
     let first = start(0)?;
+    let mut read = Read::default();
     for at in mac::programs(&first) {
-        if mac::packed(&start(at)?) {
-            return Some(true);
-        }
+        let head = start(at)?;
+        read.packed |= mac::packed(&head);
+        read.ids.extend(mac::uuid(&head));
     }
-    Some(false)
+    Some(read)
+}
+
+/// The identifiers of the system's own program at `path`, a name of Apple's.
+fn system_ids(path: &str) -> Vec<mac::Uuid> {
+    let version = |m: std::fs::Metadata| Version { dev: m.dev(), ino: m.ino(), size: m.size() as i64, changed: (m.ctime(), m.ctime_nsec()) };
+    let real = std::fs::canonicalize(path).ok();
+    let read = real.and_then(|p| read_start(p.to_str()?, &version(std::fs::symlink_metadata(&p).ok()?)));
+    read.unwrap_or_default().ids
 }
 
 /// Which of the two a tell is counted under.
@@ -107,6 +133,11 @@ enum What {
 }
 
 impl State {
+    /// A state that knows the system's programs, read now.
+    pub fn with_system_programs() -> State {
+        State { copies: mac::Programs::survey(system_ids), ..State::default() }
+    }
+
     /// What the name `path` is told for, which `tag`'s session made or moved a
     /// file to.
     pub fn made(&mut self, tag: &AgentTag, path: &str) -> Option<Tell> {
@@ -119,18 +150,28 @@ impl State {
         self.first(tag, tell, What::Run, &file).then_some((tell, file))
     }
 
-    /// Whether the program of `file` was packed when it was last read.
-    pub fn known(&self, file: &Version) -> Option<bool> {
-        self.packed.get(file).copied()
+    /// What the program of `file` was when it was last read.
+    pub fn known(&self, file: &Version) -> Option<Start> {
+        self.starts.get(file).copied()
+    }
+
+    /// What a run of `path` is told for by the start of its file.
+    pub fn start_tell(&self, start: Start, path: &str) -> Option<Tell> {
+        if start.copied.is_some_and(|c| self.copies.renamed(c, path.as_bytes())) {
+            return Some(Tell::SystemCopy);
+        }
+        start.packed.then_some(Tell::Packed)
     }
 
     /// Keeps what was read of `file`, and of so many files that no build reads
     /// its tools again; past that all are forgotten and read once more.
-    pub fn learn(&mut self, file: Version, packed: bool) {
-        if self.packed.len() >= VERSIONS {
-            self.packed.clear();
+    pub fn learn(&mut self, file: Version, read: &Read) -> Start {
+        if self.starts.len() >= VERSIONS {
+            self.starts.clear();
         }
-        self.packed.insert(file, packed);
+        let start = Start { packed: read.packed, copied: self.copies.copied(&read.ids) };
+        self.starts.insert(file, start);
+        start
     }
 
     /// Whether this is the first telling of `what`, and there is room for it.
@@ -191,11 +232,11 @@ mod tests {
 
     /// What a run is told for, of a file that is packed or not.
     fn runs(s: &mut State, tag: &AgentTag, ran: &Ran<'_>, packed: bool) -> Option<(Tell, String)> {
-        judge(tag, ran, || packed).and_then(|found| s.ran(tag, found))
+        judge(tag, ran, || packed.then_some(Tell::Packed)).and_then(|found| s.ran(tag, found))
     }
 
     fn ran<'a>(pid: u32, path: &'a str, script: Option<&'a str>, signed: Option<&'a str>) -> Ran<'a> {
-        Ran { token: ProcessToken::for_test(pid, 1), path, script, signed, claims: false }
+        Ran { token: ProcessToken::for_test(pid, 1), path, script, signed, signature: None }
     }
 
     #[test]
@@ -216,7 +257,7 @@ mod tests {
         assert_eq!(runs(&mut s, &a, &ran(9, "/usr/bin/python3", Some("/tmp/.x/a.py"), None), false), Some((Tell::HiddenInTemp, "/private/tmp/.x/a.py".into())), "/tmp as typed");
         assert_eq!(runs(&mut s, &a, &ran(9, "/Users/dev/helper", None, Some("com.apple.curl")), false), None, "told once");
         assert_eq!(runs(&mut s, &a, &ran(9, "/usr/bin/curl", None, Some("com.apple.curl")), false), None);
-        let claims = Ran { claims: true, ..ran(9, "/Users/dev/curl", None, None) };
+        let claims = Ran { signature: Some(Tell::ClaimsApple), ..ran(9, "/Users/dev/curl", None, None) };
         assert_eq!(runs(&mut s, &a, &claims, false), Some((Tell::ClaimsApple, "/Users/dev/curl".into())));
     }
 
@@ -252,7 +293,7 @@ mod tests {
             (p.to_str().unwrap().to_owned(), version(&p))
         };
         let macho = |marker: &[u8]| [&[0xcf, 0xfa, 0xed, 0xfe][..], &[0; 200], marker, &[0; 9000]].concat();
-        let read = |(path, file): &(String, Version)| read_packed(path, file);
+        let read = |(path, file): &(String, Version)| read_start(path, file).map(|r| r.packed);
         let packed = put("packed", &macho(b"UPX!"));
         assert_eq!((read(&packed), read(&put("plain", &macho(b"")))), (Some(true), Some(false)));
         // One for each kind of processor, the second of them packed.
@@ -269,22 +310,47 @@ mod tests {
             assert_eq!(read(&put(name, bytes)), Some(false), "{name}");
         }
         // Another file, one changed since, a link and a folder are not read.
-        assert_eq!(read_packed(&packed.0, &Version { ino: packed.1.ino + 1, ..packed.1 }), None);
-        assert_eq!(read_packed(&packed.0, &Version { size: packed.1.size + 1, ..packed.1 }), None);
-        assert_eq!(read_packed(&packed.0, &Version { changed: (packed.1.changed.0 - 1, 0), ..packed.1 }), None);
+        assert_eq!(read_start(&packed.0, &Version { ino: packed.1.ino + 1, ..packed.1 }), None);
+        assert_eq!(read_start(&packed.0, &Version { size: packed.1.size + 1, ..packed.1 }), None);
+        assert_eq!(read_start(&packed.0, &Version { changed: (packed.1.changed.0 - 1, 0), ..packed.1 }), None);
         std::os::unix::fs::symlink(&packed.0, dir.join("link")).unwrap();
-        assert_eq!(read_packed(dir.join("link").to_str().unwrap(), &packed.1), None);
-        assert_eq!((read_packed(dir.to_str().unwrap(), &version(&dir)), read_packed("/nowhere/x", &packed.1)), (None, None));
+        assert_eq!(read_start(dir.join("link").to_str().unwrap(), &packed.1), None);
+        assert_eq!((read_start(dir.to_str().unwrap(), &version(&dir)), read_start("/nowhere/x", &packed.1)), (None, None));
         let null = std::path::Path::new("/dev/null");
-        assert_eq!(read_packed("/dev/null", &version(null)), None, "a device");
+        assert_eq!(read_start("/dev/null", &version(null)), None, "a device");
         // A pipe with no writer, which a plain open waits for.
         let pipe = dir.join("pipe");
         let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
         // SAFETY: `name` is a C string that outlives the call.
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         let (asked, (tx, rx)) = ((pipe.to_str().unwrap().to_owned(), version(&pipe)), std::sync::mpsc::channel());
-        std::thread::spawn(move || tx.send(read_packed(&asked.0, &asked.1)));
+        std::thread::spawn(move || tx.send(read_start(&asked.0, &asked.1)));
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(20)), Ok(None), "a pipe");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// T1036.003: a real program of the system's, copied under another name, by
+    /// what its file holds. Read, and never run.
+    #[test]
+    fn a_copy_of_a_real_system_program_is_known_by_its_file() {
+        let mut s = State::with_system_programs();
+        let dir = std::env::temp_dir().join(format!("guard-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut told = |from: &str, name: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, std::fs::read(from).unwrap()).unwrap();
+            let m = std::fs::symlink_metadata(&p).unwrap();
+            let v = Version { dev: m.dev(), ino: m.ino(), size: m.size() as i64, changed: (m.ctime(), m.ctime_nsec()) };
+            let p = p.to_str().unwrap();
+            let start = s.learn(v, &read_start(p, &v).unwrap());
+            s.start_tell(start, p)
+        };
+        for from in ["/usr/bin/curl", "/bin/zsh", "/usr/bin/osascript", "/usr/bin/nc"] {
+            assert_eq!(told(from, "updater"), Some(Tell::SystemCopy), "{from}");
+            assert_eq!(told(from, from.rsplit('/').next().unwrap()), None, "{from} under its own name");
+        }
+        assert_eq!(told("/usr/bin/true", "updater"), None, "no program that is named");
+        assert_eq!(told(std::env::current_exe().unwrap().to_str().unwrap(), "updater"), None, "one built here");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -312,13 +378,14 @@ mod tests {
     fn what_was_read_of_a_file_is_kept_until_it_changes_and_within_a_bound() {
         let mut s = State::default();
         let of = |ino: u64, at: i64| Version { dev: 1, ino, size: 9, changed: (at, 0) };
-        s.learn(of(1, 5), true);
-        assert_eq!((s.known(&of(1, 5)), s.known(&of(1, 6)), s.known(&of(2, 5))), (Some(true), None, None));
+        let (packed, plain) = (Start { packed: true, copied: None }, Start { packed: false, copied: None });
+        assert_eq!(s.learn(of(1, 5), &Read { packed: true, ids: vec![[1; 16]] }), packed);
+        assert_eq!((s.known(&of(1, 5)), s.known(&of(1, 6)), s.known(&of(2, 5))), (Some(packed), None, None));
         for ino in 0..2 * VERSIONS as u64 {
-            s.learn(of(10 + ino, 5), false);
-            assert!(s.packed.len() <= VERSIONS);
+            s.learn(of(10 + ino, 5), &Read::default());
+            assert!(s.starts.len() <= VERSIONS);
         }
-        assert_eq!(s.known(&of(9 + 2 * VERSIONS as u64, 5)), Some(false));
+        assert_eq!(s.known(&of(9 + 2 * VERSIONS as u64, 5)), Some(plain));
     }
 
     /// The developer's own start of a session is not judged. One started in
@@ -350,19 +417,19 @@ mod tests {
     #[test]
     fn the_daemon_asks_after_every_kind_of_name_and_run() {
         let es = include_str!("es.rs").split("\nmod tests;").next().unwrap();
-        assert!(es.contains("disguise: config.disguise.then(Mutex::default),"));
+        assert!(es.contains("disguise: config.disguise.then(|| Mutex::new(crate::disguise::State::with_system_programs())),"));
         assert_eq!(es.matches("odd_name(ctx, agent.as_ref(), &decision, &path)").count(), 1, "a file made");
         assert_eq!(es.matches("odd_name(ctx, agent.as_ref(), &decision, &destination)").count(), 1, "one moved, by where it goes");
         assert_eq!(es.matches("odd_name(ctx, ").count(), 2);
         assert_eq!(es.matches("            odd_decoy(ctx, &rec, t, ").count(), 2, "a decoy given such a name leaves the record any file would");
         assert!(!es.contains("decoy.is_some() { None } else { odd_name") && !es.contains("decoy.is_none() && matches!(event, EventKind::AuthCreate"));
-        assert!(es.contains("signed: e.signing_id.filter(|_| platform), claims }"), "an identifier Apple does not vouch for says nothing of a copy");
-        assert!(es.contains("claims_apple(id, platform, target.codesigning_flags() & sockets::CS_ADHOC != 0)"));
+        assert!(es.contains("signed: e.signing_id.filter(|_| platform), signature: signature.tell() }"), "an identifier Apple does not vouch for says nothing of a copy");
+        assert!(es.contains("adhoc: flags & sockets::CS_ADHOC != 0,"));
+        assert!(es.contains("broken: flags & sockets::CS_SIGNED != 0 && flags & sockets::CS_VALID == 0,"));
         assert_eq!(es.matches("odd_run(ctx, ").count(), 1);
         for part in [
-            "crate::disguise::judge(tag, ran, || packed(ctx, state, ran.path, file))?",
-            "if let Some(known) = lock(state).known(&version) {",
-            "    let read = ctx.fs().packed(ran, version);\n    if let Some(is) = read {\n        lock(state).learn(version, is);\n    }\n    read == Some(true)\n}",
+            "crate::disguise::judge(tag, ran, || start_tell(ctx, state, ran.path, file))?",
+            "    let known = lock(state).known(&version);\n    let start = match known {\n        Some(start) => start,\n        None => {\n            let read = ctx.fs().program_start(ran, version)?;\n            lock(state).learn(version, &read)\n        }\n    };\n    lock(state).start_tell(start, ran)\n}",
         ] {
             assert!(es.contains(part), "no {part}");
         }

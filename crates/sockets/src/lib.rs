@@ -156,13 +156,14 @@ pub struct Holder {
 
 /// From `kern/cs_blobs.h` in the macOS 26.5 SDK's Kernel framework: the
 /// status flags of a valid signature, an ad hoc one, one the linker made,
-/// and a platform binary. A program the linker signed, as `cargo` builds
+/// a platform binary, and a program that has a signature, valid or not. A program the linker signed, as `cargo` builds
 /// one, shows the linker's flag and not the ad hoc one (this crate's test
 /// binary on macOS 26.5), though `codesign` calls it both.
 pub const CS_VALID: u32 = 0x0000_0001;
 pub const CS_ADHOC: u32 = 0x0000_0002;
 pub const CS_LINKER_SIGNED: u32 = 0x0002_0000;
 pub const CS_PLATFORM_BINARY: u32 = 0x0400_0000;
+pub const CS_SIGNED: u32 = 0x2000_0000;
 
 impl Holder {
     /// An Apple platform binary.

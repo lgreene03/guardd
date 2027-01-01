@@ -1868,6 +1868,7 @@ fn disguise_noun(b: &Block) -> &'static str {
         Some(Tell::LoadedFromMemory) => "a file for loading code from memory",
         Some(Tell::MemoryBacked) => "a program kept in memory",
         Some(Tell::SystemCopy | Tell::ClaimsApple) => "a disguised program",
+        Some(Tell::InvalidSignature) => "a program that may have been changed",
         Some(Tell::Packed) => "a program that hides what it holds",
         Some(Tell::DetachingTool) => "a program that leaves others running",
         Some(Tell::ConcealingTool) => "a program that hides a window",
@@ -4476,7 +4477,7 @@ pub(crate) mod tests {
             for tell in policy::disguise::TELLS {
                 let b = disguised_block(event, "/home/dev/work/report", tell.name());
                 let (title, body) = notification_on(&b, Some("/home/dev"), Platform::Linux);
-                let of_its_name = !matches!(tell, Tell::MemoryBacked | Tell::SystemCopy | Tell::ClaimsApple | Tell::Packed | Tell::LoadedFromMemory | Tell::DetachingTool | Tell::ConcealingTool);
+                let of_its_name = !matches!(tell, Tell::MemoryBacked | Tell::SystemCopy | Tell::ClaimsApple | Tell::InvalidSignature | Tell::Packed | Tell::LoadedFromMemory | Tell::DetachingTool | Tell::ConcealingTool);
                 assert!(title.starts_with(&format!("Claude Code {titled} a ")), "{event}: {title}");
                 assert_eq!(title.ends_with(" a file with a misleading name"), of_its_name, "{tell:?}: {title}");
                 let why = tell.reason().split(", so check").next().unwrap();

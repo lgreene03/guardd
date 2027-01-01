@@ -1021,7 +1021,7 @@ impl Layers {
             session_root: config.session_root,
             path_lookalike: config.path_lookalike,
             commands: config.session_tools.then(Mutex::default),
-            disguise: config.disguise.then(Mutex::default),
+            disguise: config.disguise.then(|| Mutex::new(crate::disguise::State::with_system_programs())),
             traces: config.traces,
             reached: Mutex::default(),
             saved: Mutex::default(),
@@ -3465,8 +3465,15 @@ fn on_exec(
         Some(tag) if ctx.layers.disguise.is_some() => {
             let given = script.is_none().then(|| given_script(exec, &path)).flatten();
             let script = script.or(given.as_deref());
-            let claims = e.signing_id.is_some_and(|id| policy::disguise::mac::claims_apple(id, platform, target.codesigning_flags() & sockets::CS_ADHOC != 0));
-            odd_run(ctx, tag, &crate::disguise::Ran { token, path: &path, script, signed: e.signing_id.filter(|_| platform), claims }, &target.executable())
+            let flags = target.codesigning_flags();
+            let signature = policy::disguise::mac::Signature {
+                id: e.signing_id.unwrap_or_default(),
+                team: &target.team_id().to_string_lossy(),
+                platform,
+                adhoc: flags & sockets::CS_ADHOC != 0,
+                broken: flags & sockets::CS_SIGNED != 0 && flags & sockets::CS_VALID == 0,
+            };
+            odd_run(ctx, tag, &crate::disguise::Ran { token, path: &path, script, signed: e.signing_id.filter(|_| platform), signature: signature.tell() }, &target.executable())
         }
         _ => None,
     };
@@ -3653,23 +3660,24 @@ fn odd_decoy(ctx: &Ctx, rec: &model::Record, tell: policy::disguise::Tell, at: O
 /// What a session's run is told for (R-045), with the file it is told of.
 fn odd_run(ctx: &Ctx, tag: &AgentTag, ran: &crate::disguise::Ran<'_>, file: &File<'_>) -> Option<(policy::disguise::Tell, String)> {
     let state = ctx.layers.disguise.as_ref()?;
-    let found = crate::disguise::judge(tag, ran, || packed(ctx, state, ran.path, file))?;
+    let found = crate::disguise::judge(tag, ran, || start_tell(ctx, state, ran.path, file))?;
     lock(state).ran(tag, found)
 }
 
-/// Whether the program run from `file` is packed, as it was found before or by
-/// its start, read once for each content of a file. One that cannot be read in
-/// time, or is on a volume that is not local, is not told.
-fn packed(ctx: &Ctx, state: &Mutex<crate::disguise::State>, ran: &str, file: &File<'_>) -> bool {
+/// What the program run from `file` is told for by the start of that file, as
+/// it was found before or read once for each content of a file. One that cannot
+/// be read in time, or is on a volume that is not local, is not told.
+fn start_tell(ctx: &Ctx, state: &Mutex<crate::disguise::State>, ran: &str, file: &File<'_>) -> Option<policy::disguise::Tell> {
     let version = crate::disguise::Version::of(file.stat());
-    if let Some(known) = lock(state).known(&version) {
-        return known;
-    }
-    let read = ctx.fs().packed(ran, version);
-    if let Some(is) = read {
-        lock(state).learn(version, is);
-    }
-    read == Some(true)
+    let known = lock(state).known(&version);
+    let start = match known {
+        Some(start) => start,
+        None => {
+            let read = ctx.fs().program_start(ran, version)?;
+            lock(state).learn(version, &read)
+        }
+    };
+    lock(state).start_tell(start, ran)
 }
 
 /// What of a session's exec R-103 may tell, where it is told: read once the
@@ -5330,12 +5338,12 @@ impl FsCalls<'_> {
         self.helper.call(call_until(), move || fs::symlink_metadata(&path).ok().map(|m| (m.dev(), m.ino()))).flatten()
     }
 
-    /// Whether the program at `path`, whose file was `file` as it was run, is
-    /// packed (R-045); None with no answer.
-    fn packed(&self, path: &str, file: crate::disguise::Version) -> Option<bool> {
+    /// What the start of the program at `path` says, whose file was `file` as it
+    /// was run (R-045); None with no answer.
+    fn program_start(&self, path: &str, file: crate::disguise::Version) -> Option<crate::disguise::Read> {
         self.local(file.dev, path)?;
         let path = path.to_owned();
-        self.helper.call(call_until(), move || crate::disguise::read_packed(&path, &file)).flatten()
+        self.helper.call(call_until(), move || crate::disguise::read_start(&path, &file)).flatten()
     }
 
     /// An interpreter's absolute script argument as its real path
