@@ -71,6 +71,15 @@ for s in $(sed -n 's/^[[:space:]]*step \([a-z-]*\)$/\1/p' "$driver"); do
 	grep -q "^$s)\$" "$guest" || missing="$missing $s"
 done
 [ -z "$missing" ] && pass "every step the driver runs is one the guest has" || fail "the guest has no step:$missing"
+grep -q '^step bulk-endings$' "$driver" && pass "the driver runs the bulk-endings step" || fail "the driver does not run the bulk-endings step"
+# What the step and the driver look for, as the product writes it at its limit.
+renames_limit=$(sed -n 's/^pub const RENAMES: usize = \([0-9]*\);$/\1/p' "$root/crates/policy/src/bulk.rs")
+grep -q -F 'format!("{} files to .{} in {}", self.files, self.ending, self.folder)' "$root/crates/policy/src/bulk.rs" \
+	&& [ "$(sed -n '/^bulk-endings)$/,/^	;;$/p' "$guest" | grep -c -F "$renames_limit files to .locked in \$endings/letters")" = 1 ] \
+	&& pass "the record the step looks for is the product's, at its limit of $renames_limit" || fail "the step looks for another record than the product's"
+grep -q -F 'format!("add “.{}” to the names of {} files in {}", r.ending, r.files, named(&r.folder))' "$root/crates/guard/src/words.rs" \
+	&& grep -q -F "expect_allowed log \"to add “.locked” to the names of $renames_limit files in “\$e/letters”" "$driver" \
+	&& pass "and the words the driver looks for are the product's" || fail "the driver looks for other words than the product's"
 grep -q '^step saved$' "$driver" && pass "the driver runs the saved step" || fail "the driver does not run the saved step"
 words="read a password saved in the Keychain, with security"
 grep -q -F "\"$words\"" "$root/crates/guard/src/words.rs" && pass "the words this test knows are the product's" || fail "the product no longer says \"$words\""

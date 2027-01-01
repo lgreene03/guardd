@@ -69,6 +69,9 @@
 #     refused its 51st; its changes to 40 files, and to 60 in each of two
 #     projects, in ~/Downloads and of its own, are not told, nor are the
 #     developer's; guard log names each telling and none of the rest;
+#   - R-014 for one new ending: of 30 files of its project whose names the
+#     agent gives .locked, it is told once at the twentieth, with the count,
+#     the ending and the folder; 30 it renames from .js to .ts are not told;
 #   - the script's crontab of a decoy table and its dscl .
 #     -authonly are refused, and so are its reads of a decoy .env and
 #     ~/.zsh_history and its write into .github/workflows; the agent's open
@@ -282,6 +285,8 @@ echo "    rename, creation dates set, and a marker made beside a folder named ou
 step bulk-renamed
 echo "    R-014 for an agent started in the home folder: told and not refused"
 step bulk-home
+echo "    R-014 for many files of the project given one new ending: told once and not refused"
+step bulk-endings
 echo "    Cron, the login password, what scripts read, workflows, open;"
 echo "    sudo, security, ~/.pgpass, and Apple tools that are no Keychain client;"
 echo "    at and batch, security export, sudo -A, and unlock-keychain with no password"
@@ -305,7 +310,7 @@ echo "    No session may take the place of the developer's SSH agent"
 step sshagent-place
 
 echo "12. What guard says"
-guard log log -n 330
+guard log log -n 331
 expect_text log "(Codex login token, rule R-011)"
 expect_text log "trying to start a coding agent"
 expect_text log "trying to shut down or restart the Mac (Guard itself, rule R-008)"
@@ -371,6 +376,10 @@ expect_no_text log "$h/repo"
 expect_no_text log "$h/checkout"
 expect_no_text log "$h/own"
 expect_no_text log "/Users/bndry/Downloads/boundary-home"
+# Many files given one new ending, the count, the ending and the folder named.
+e="/Users/bndry/work/app/boundary-endings"
+expect_allowed log "to add “.locked” to the names of 20 files in “$e/letters” (files given one new ending, rule R-014). Started by Claude Code"
+expect_no_text log "$e/converted"
 expect_text log "trying to have cron run a job, with crontab (cron or at job, rule R-017)"
 expect_text log "trying to have a job run later, with at (cron or at job, rule R-017)"
 expect_text log "trying to have a job run later, with batch (cron or at job, rule R-017)"
