@@ -73,7 +73,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 |---|---|---|---|---|---|---|
 | Initial Access | 0 | 0 | 14 | 6 | 0 | 1 |
 | Execution | 6 | 1 | 16 | 4 | 0 | 27 |
-| Persistence | 13 | 14 | 20 | 0 | 0 | 52 |
+| Persistence | 12 | 13 | 22 | 0 | 0 | 52 |
 | Privilege Escalation | 11 | 8 | 14 | 0 | 0 | 56 |
 | Stealth | 2 | 10 | 62 | 9 | 0 | 60 |
 | Defense Impairment | 0 | 6 | 7 | 2 | 0 | 22 |
@@ -84,7 +84,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Command and Control | 0 | 1 | 31 | 13 | 0 | 0 |
 | Exfiltration | 0 | 2 | 15 | 0 | 0 | 1 |
 | Impact | 4 | 1 | 20 | 5 | 0 | 0 |
-| Every row, once | 23 | 39 | 255 | 39 | 0 | 173 |
+| Every row, once | 22 | 38 | 257 | 39 | 0 | 173 |
 
 **Windows**
 
