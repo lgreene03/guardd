@@ -888,6 +888,21 @@ fn program_kind(b: &Block) -> &'static str {
         Some(Class::SnapshotDeleted) => "which deletes a snapshot or a volume that files could be brought back from",
         Some(Class::LauncherNamed) => "which was given a flag that has it start another program",
         Some(Class::LibraryInserted) => "which was started with a library set to be loaded into it",
+        Some(Class::Guesser) => "a program that guesses passwords at a sign-in",
+        Some(Class::SetIdGiven) => "which lets whoever runs a file have its owner's rights, or some of root's",
+        Some(Class::SetGroupGiven) => "which lets whoever runs a file have its group's rights",
+        Some(Class::OpenToAll) => "which lets every account on this machine write to a file",
+        Some(Class::AccessListChanged) => "which changes the list of who else may use a file",
+        Some(Class::LockChanged) => "which changes the mark that keeps a file from being changed",
+        Some(Class::OwnerChanged) => "which gives a file to another account or group",
+        Some(Class::TimeSet) => "which gives a file a time other than now, so that it can look older or newer than it is",
+        Some(Class::ClockSet) => "which sets this machine's clock, so that files made after it can bear a false time",
+        Some(Class::HiddenMark) => "which marks a file so that the Finder does not show it",
+        Some(Class::DirectoryAccount) => "which asks a directory of accounts, such as a company's, to add or change one",
+        Some(Class::HiddenVolume) => "which mounts a volume where it is not easily seen, or makes an encrypted disk image",
+        Some(Class::SecurityStopped) => "which stops a security program, or keeps one from starting",
+        Some(Class::RemoteControl) => "a program that lets someone at another machine see and use this one",
+        Some(Class::EnvironmentSet) => "which sets a variable that says what code programs started later load or run",
         None => "a program of a kind Guard tells you of",
     }
 }
@@ -3112,7 +3127,7 @@ fn program_act(b: &Block) -> Act {
         _ => policy::tools::class_of(&b.file).map_or("a program Guard watches for", |(_, name)| name),
     };
     let worry = match class {
-        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger) => Worry::Unusual,
+        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger | Class::Guesser | Class::SecurityStopped) => Worry::Unusual,
         _ => Worry::Unsaid,
     };
     Act::new(format!("running {name}"), format!("ran {name}"), "It was not run.").worry(worry)
@@ -7796,6 +7811,21 @@ pub(crate) mod tests {
             ("/usr/bin/btrfs", "snapshot-deleted", "which deletes a snapshot or a volume that files could be brought back from"),
             ("/opt/x/x", "launcher-named", "which was given a flag that has it start another program"),
             ("/opt/x/x", "library-inserted", "which was started with a library set to be loaded into it"),
+            ("/usr/bin/x", "guesser", "a program that guesses passwords at a sign-in"),
+            ("/usr/bin/x", "set-id-given", "which lets whoever runs a file have its owner's rights, or some of root's"),
+            ("/usr/bin/x", "set-group-given", "which lets whoever runs a file have its group's rights"),
+            ("/usr/bin/x", "open-to-all", "which lets every account on this machine write to a file"),
+            ("/usr/bin/x", "access-list-changed", "which changes the list of who else may use a file"),
+            ("/usr/bin/x", "lock-changed", "which changes the mark that keeps a file from being changed"),
+            ("/usr/bin/x", "owner-changed", "which gives a file to another account or group"),
+            ("/usr/bin/x", "time-set", "which gives a file a time other than now, so that it can look older or newer than it is"),
+            ("/usr/bin/x", "clock-set", "which sets this machine's clock, so that files made after it can bear a false time"),
+            ("/usr/bin/x", "hidden-mark", "which marks a file so that the Finder does not show it"),
+            ("/usr/bin/x", "directory-account", "which asks a directory of accounts, such as a company's, to add or change one"),
+            ("/usr/bin/x", "hidden-volume", "which mounts a volume where it is not easily seen, or makes an encrypted disk image"),
+            ("/usr/bin/x", "security-stopped", "which stops a security program, or keeps one from starting"),
+            ("/usr/bin/x", "remote-control", "a program that lets someone at another machine see and use this one"),
+            ("/usr/bin/x", "environment-set", "which sets a variable that says what code programs started later load or run"),
         ] {
             let b = ran(file, Some(class), AgentKind::InstallScript, Outcome::Told);
             let name = file.rsplit('/').next().unwrap();

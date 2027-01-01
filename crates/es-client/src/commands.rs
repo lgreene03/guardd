@@ -19,6 +19,8 @@ use policy::tools::{self, Class};
 pub struct Seen {
     /// The kind its name gives, and the name.
     named: Option<(Class, &'static str)>,
+    /// The script whose name that is, where it is not the program's own.
+    script: Option<String>,
     classes: Vec<Class>,
     end: Option<(End, u64)>,
     file: Option<FileUse>,
@@ -48,10 +50,28 @@ pub fn look(ran: &Ran<'_>, signed: Option<&str>, cwd: Option<&str>, by: &str, fo
         classes.push(Class::HangupIgnored);
     }
     // A script is run by its interpreter's file, so its own name is asked too.
-    let named = tools::class_of(ran.path).or_else(|| tools::class_of(signed?.path)).or_else(|| tools::class_of(ran.script?).filter(|(class, _)| class.is_a_scripts()));
+    let of_script = || ran.script.and_then(|s| Some((tools::class_of(s).filter(|(class, _)| class.is_a_scripts())?, s.to_owned())));
+    let (named, script) = match tools::class_of(ran.path).or_else(|| tools::class_of(signed?.path)) {
+        None => of_script().unzip(),
+        program => (program, None),
+    };
     let end = commands::end_of(ran).or_else(|| commands::end_of(&signed?)).and_then(|e| Some((e, pipe(e.fd())?)));
     let file = commands::file_use(ran, cwd).or_else(|| commands::file_use(&signed?, cwd));
-    (named.is_some() || !classes.is_empty() || end.is_some() || file.is_some()).then_some(Seen { named, classes, end, file, forked })
+    (named.is_some() || !classes.is_empty() || end.is_some() || file.is_some()).then_some(Seen { named, script, classes, end, file, forked })
+}
+
+impl Seen {
+    /// What is left to tell without `class`, if anything is.
+    pub fn without(mut self, class: Class) -> Option<Seen> {
+        self.classes.retain(|c| *c != class);
+        (self.named.is_some() || !self.classes.is_empty() || self.end.is_some() || self.file.is_some()).then_some(self)
+    }
+}
+
+/// Whether `ran`, or the program it was signed as, gives a file to another
+/// account, run as root or not.
+pub fn gives_away(ran: &Ran<'_>, signed: Option<&str>, root: bool) -> bool {
+    commands::gives_away(ran, root) || signed.is_some_and(|path| commands::gives_away(&Ran { path, ..*ran }, root))
 }
 
 /// Who is at one end of a pipe: the exec, when its process began and when it
@@ -122,7 +142,10 @@ impl State {
     pub fn tells(&mut self, exec: &Record, seen: Seen) -> Vec<Record> {
         let mut out = Vec::new();
         if let Some((class, name)) = seen.named {
-            out.extend(self.once(exec, name, class));
+            out.extend(self.once(exec, name, class).map(|told| match seen.script {
+                Some(script) => of_the_script(told, script),
+                None => told,
+            }));
         }
         for class in seen.classes {
             out.extend(self.once(exec, class.name(), class));
@@ -154,6 +177,15 @@ impl State {
         let first = class == Class::LibraryInserted || self.told.first(session, key);
         first.then(|| Record { args: vec![class.name().to_owned()], ..told_beside(exec, tools::RULE) })
     }
+}
+
+/// `told` as of the script at `path` that its program runs: that program's own
+/// signature says nothing of it.
+fn of_the_script(mut told: Record, path: String) -> Record {
+    if let Target::Process(p) = &mut told.target {
+        (p.path, p.signing_id, p.team_id, p.code) = (path, None, None, None);
+    }
+    told
 }
 
 /// What of `exec`'s record `rule` tells beside it: who ran which file, and
@@ -273,6 +305,8 @@ mod tests {
             assert_eq!(s.tells(&exec("b", 9, path), look()).len(), 1, "{path}: another session");
         }
         assert_eq!(seen("/bin/ls", &["ls", "-l"], "/bin/zsh", [Some(1), Some(2)]), None);
+        let mut told = |path: &str| s.tells(&exec("a", 7, path), seen(path, &["x"], "/bin/zsh", [None, None]).expect(path)).len();
+        assert_eq!((told("/opt/homebrew/bin/vncserver"), told("/opt/homebrew/bin/Xvnc"), told("/opt/homebrew/bin/anydesk")), (1, 0, 1), "one act that starts two is told once");
     }
 
     /// T1574.006: a set of libraries once in a session, whatever programs carry
@@ -304,7 +338,12 @@ mod tests {
     fn a_named_script_is_told_by_its_own_name() {
         let args: Vec<String> = ["python3", "/opt/x/jwt_tool.py"].map(String::from).into();
         let ran = Ran { path: "/usr/bin/python3", args: &args, script: Some("/opt/x/jwt_tool.py"), history_off: false };
-        assert_eq!(look(&ran, None, None, "/bin/zsh", None, vec![], |_| None).unwrap().named, Some((Class::Forger, "jwt_tool")));
+        let seen = || look(&ran, None, None, "/bin/zsh", None, vec![], |_| None).unwrap();
+        assert_eq!(seen().named, Some((Class::Forger, "jwt_tool")));
+        let mut s = State::default();
+        let told = s.tells(&exec("a", 7, ran.path), seen());
+        assert!(matches!(&told[..], [r] if matches!(&r.target, Target::Process(p) if p.path == "/opt/x/jwt_tool.py" && p.signing_id.is_none())), "{told:?}");
+        assert!(s.tells(&exec("a", 8, ran.path), seen()).is_empty(), "once");
         for ordinary in ["/x/ab.py", "/x/mail.py", "/x/siege.js"] {
             let seen = look(&Ran { script: Some(ordinary), ..ran }, None, None, "/bin/zsh", None, vec![], |_| None).expect(ordinary);
             assert!(State::default().tells(&exec("a", 7, ran.path), seen).is_empty(), "{ordinary}");
@@ -339,6 +378,23 @@ mod tests {
             ("/usr/bin/python3", &["python3", "-c", "libc.sysctl(mib, 4, buf, size, None, 0); held = flags(buf) & P_TRACED"], "/bin/zsh", Some(Class::TracerCheck)),
             ("/bin/zsh", &["zsh", "-c", "ps -o stat= -p $$ | grep -q X"], "/bin/zsh", Some(Class::TracerCheck)),
             ("/usr/bin/lldb", &["lldb", "-p", "31"], "/bin/zsh", None),
+            ("/bin/chmod", &["chmod", "u+s", "x"], "/bin/zsh", Some(Class::SetIdGiven)),
+            ("/bin/chmod", &["chmod", "-R", "777", "x"], "/bin/zsh", Some(Class::OpenToAll)),
+            ("/bin/chmod", &["chmod", "+a", "guest allow write", "x"], "/bin/zsh", Some(Class::AccessListChanged)),
+            ("/bin/chmod", &["chmod", "g+s", "x"], "/bin/zsh", Some(Class::SetGroupGiven)),
+            ("/bin/date", &["date", "010100001971"], "/bin/zsh", Some(Class::ClockSet)),
+            ("/bin/date", &["date", "-v-1d", "+%F"], "/bin/zsh", None),
+            ("/bin/chmod", &["chmod", "+x", "x"], "/bin/zsh", None),
+            ("/usr/bin/chflags", &["chflags", "nouchg", "x"], "/bin/zsh", Some(Class::LockChanged)),
+            ("/usr/bin/chflags", &["chflags", "hidden", "x"], "/bin/zsh", Some(Class::HiddenMark)),
+            ("/usr/bin/touch", &["touch", "-r", "/bin/ls", "x"], "/bin/zsh", Some(Class::TimeSet)),
+            ("/Library/Developer/CommandLineTools/usr/bin/SetFile", &["SetFile", "-d", "01/01/2020", "x"], "/bin/zsh", Some(Class::TimeSet)),
+            ("/usr/bin/touch", &["touch", "x"], "/bin/zsh", None),
+            ("/usr/bin/ldapmodify", &["ldapadd", "-H", "ldap://x.test"], "/bin/zsh", Some(Class::DirectoryAccount)),
+            ("/usr/sbin/dsconfigad", &["dsconfigad", "-show"], "/bin/zsh", None),
+            ("/bin/launchctl", &["launchctl", "bootout", "system/com.objective-see.lulu"], "/bin/zsh", Some(Class::SecurityStopped)),
+            ("/usr/bin/pgrep", &["pkill", "-9", "BlockBlock"], "/bin/zsh", Some(Class::SecurityStopped)),
+            ("/usr/bin/killall", &["killall", "node"], "/bin/zsh", None),
         ] {
             let got = seen(path, line, by, [None, None]);
             assert_eq!(got.map(|s| (s.named, s.classes, s.end)), want.map(|c| (None, vec![c], None)), "{line:?}");
@@ -414,6 +470,59 @@ mod tests {
             assert_eq!(covers(path, line), (false, false), "{line:?}");
         }
         assert_eq!(covers("/sbin/mount", &["mount", "-uw", "/"]), (true, true), "R-013's, so not looked at here");
+    }
+
+    /// T1564.005: a volume put where it is not easily seen and an encrypted
+    /// image, and what Homebrew, a build and a developer mount.
+    #[test]
+    fn a_volume_mounted_out_of_sight_is_told_and_an_ordinary_one_is_not() {
+        let hides = |path: &str, line: &[&str]| {
+            let args: Vec<String> = line.iter().map(|a| (*a).to_owned()).collect();
+            policy::mount::run_hides_a_volume(policy::mount::mounter(path, None, true).expect(path), &args, true, Some("/Users/dev/w"))
+        };
+        for (path, line) in [
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "-nobrowse", "-mountpoint", "/private/tmp/.x", "x.dmg"][..]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/Users/dev/.cache/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", ".x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountroot", "/Users/dev/Library/Fonts"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountrandom", "/Users/Shared"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/private/var/db/x"]),
+            ("/usr/sbin/diskutil", &["diskutil", "mount", "-mountPoint", "/Library/Fonts/x", "disk4s1"]),
+            ("/sbin/mount", &["mount", "-t", "apfs", "/dev/disk4s1", "/usr/share/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "create", "-size", "9m", "-encryption", "AES-256", "-stdinpass", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "convert", "a.dmg", "-format", "UDZO", "-Encryption", "-o", "x.dmg"]),
+        ] {
+            assert!(hides(path, line), "{line:?}");
+        }
+        for (path, line) in [
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg"][..]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "-plist", "-nobrowse", "-readonly", "-mountrandom", "/private/tmp/homebrew-unpack-1", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "-mountrandom", "/Volumes", "-readwrite", "-noverify", "-noautoopen", "-nobrowse", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/var/folders/ab/cd/T/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "build/mnt"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/Users/dev/w/.worktrees/a/build/mnt"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/Users/dev/Library/Caches/x/mnt"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "imageinfo", "x.dmg", "-mountpoint", "/Users/dev/.x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/Library/Developer/CoreSimulator/Volumes/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "create", "-srcfolder", "x.app", "-format", "UDZO", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "imageinfo", "-encryption", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/usr/bin"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "detach", "/Users/dev/.x"]),
+            ("/usr/sbin/diskutil", &["diskutil", "info", "/Users/Shared"]),
+            ("/sbin/mount", &["mount"]),
+        ] {
+            assert!(!hides(path, line), "{line:?}");
+        }
+    }
+
+    /// T1222.002: a file root gives to another account, by the program's own
+    /// name or the one it was signed as.
+    #[test]
+    fn a_file_root_gives_away_is_told() {
+        let args = ["x", "nobody", "f"].map(str::to_owned);
+        let ran = Ran { path: "/private/tmp/x", args: &args, script: None, history_off: false };
+        assert!(gives_away(&ran, Some("/private/tmp/chown"), true) && gives_away(&Ran { path: "/usr/sbin/chown", ..ran }, None, true));
+        assert!(!gives_away(&ran, Some("/private/tmp/chown"), false) && !gives_away(&ran, None, true));
     }
 
     /// The two ends of one pipe, in either order: the program that runs what
@@ -557,9 +666,16 @@ mod tests {
             "let (now, starter) = (model_token(&target.audit_token()).key, target.parent_audit_token().map(|t| model_token(&t).key));",
             "let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);",
             "let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);",
-            "crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).chain(inserts).collect(), pipe)",
             "let inserts = exec.envs().find(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes()));",
             "let inserts = inserts.filter(|v| lock(state).puts_in_another(&tag.session, v.as_encoded_bytes())).map(|_| Class::LibraryInserted);",
+            "let root = target.audit_token().euid() == 0;",
+            "let hides = mounter.filter(|m| policy::mount::run_hides_a_volume(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::HiddenVolume);",
+            "let gives = crate::commands::gives_away(&ran, signed.as_deref(), root).then_some(Class::OwnerChanged);",
+            "let mode = |p: &str| ctx.fs().mode(p);",
+            "let copied = policy::commands::copies_a_mode(&ran, cwd.as_deref(), mode);",
+            "let more = [rewrites, covers, inserts, hides, gives].into_iter().flatten().chain(copied).collect();",
+            "let seen = crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), more, pipe)?;",
+            "if policy::commands::groups_only_folders(&ran, cwd.as_deref(), mode) { seen.without(Class::SetGroupGiven) } else { Some(seen) }",
         ] {
             assert!(look.contains(part), "no {part}");
         }

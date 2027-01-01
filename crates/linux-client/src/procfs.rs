@@ -820,6 +820,11 @@ pub trait Reader {
     fn pipe(&self, _pid: u32, _fd: u32) -> Option<u64> {
         None
     }
+    /// The type and mode of the file at `path`, no link followed on the way to
+    /// it; None where it cannot be read so.
+    fn mode(&self, _path: &str) -> Option<u32> {
+        None
+    }
     /// Whether it ignores SIGHUP, as `nohup` leaves the program it runs.
     fn ignores_hangup(&self, _pid: u32) -> bool {
         false
@@ -1011,6 +1016,22 @@ impl Reader for Proc {
 
     fn pipe(&self, pid: u32, fd: u32) -> Option<u64> {
         parse_pipe(std::fs::read_link(format!("/proc/{pid}/fd/{fd}")).ok()?.to_str()?)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn mode(&self, path: &str) -> Option<u32> {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::fs::MetadataExt;
+        let path = std::ffi::CString::new(path).ok()?;
+        // SAFETY: a zeroed open_how is valid; its fields are set below.
+        let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+        how.flags = (libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) as u64;
+        how.resolve = libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_MAGICLINKS;
+        // SAFETY: a NUL-terminated path and an open_how of the size given.
+        let fd = unsafe { libc::syscall(libc::SYS_openat2, libc::AT_FDCWD, path.as_ptr(), &how, size_of::<libc::open_how>()) };
+        // SAFETY: a descriptor just made, owned from here.
+        let file = (fd >= 0).then(|| unsafe { std::fs::File::from_raw_fd(fd as i32) })?;
+        file.metadata().ok().map(|m| m.mode())
     }
 
     fn ignores_hangup(&self, pid: u32) -> bool {

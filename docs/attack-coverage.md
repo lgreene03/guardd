@@ -54,9 +54,9 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 |---|---|---|---|---|---|---|
 | Initial Access | 0 | 0 | 14 | 6 | 0 | 1 |
 | Execution | 5 | 5 | 14 | 5 | 0 | 25 |
-| Persistence | 18 | 8 | 19 | 3 | 0 | 51 |
-| Privilege Escalation | 17 | 9 | 8 | 1 | 0 | 54 |
-| Stealth | 4 | 10 | 52 | 13 | 0 | 64 |
+| Persistence | 18 | 10 | 17 | 3 | 0 | 51 |
+| Privilege Escalation | 17 | 11 | 6 | 1 | 0 | 54 |
+| Stealth | 4 | 11 | 51 | 13 | 0 | 64 |
 | Defense Impairment | 4 | 2 | 9 | 3 | 0 | 19 |
 | Credential Access | 2 | 1 | 31 | 2 | 0 | 23 |
 | Discovery | 0 | 0 | 37 | 1 | 0 | 4 |
@@ -65,7 +65,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Command and Control | 0 | 2 | 23 | 20 | 0 | 0 |
 | Exfiltration | 0 | 2 | 13 | 2 | 0 | 1 |
 | Impact | 5 | 2 | 17 | 6 | 0 | 0 |
-| Every row, once | 37 | 35 | 228 | 57 | 0 | 172 |
+| Every row, once | 37 | 40 | 223 | 57 | 0 | 172 |
 
 **Linux**
 
@@ -73,9 +73,9 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 |---|---|---|---|---|---|---|
 | Initial Access | 0 | 0 | 14 | 6 | 0 | 1 |
 | Execution | 6 | 1 | 16 | 4 | 0 | 27 |
-| Persistence | 12 | 11 | 24 | 0 | 0 | 52 |
-| Privilege Escalation | 11 | 8 | 14 | 0 | 0 | 56 |
-| Stealth | 2 | 8 | 64 | 9 | 0 | 60 |
+| Persistence | 12 | 13 | 22 | 0 | 0 | 52 |
+| Privilege Escalation | 11 | 10 | 12 | 0 | 0 | 56 |
+| Stealth | 2 | 9 | 63 | 9 | 0 | 60 |
 | Defense Impairment | 0 | 6 | 7 | 2 | 0 | 22 |
 | Credential Access | 0 | 5 | 32 | 1 | 0 | 21 |
 | Discovery | 0 | 1 | 37 | 0 | 0 | 4 |
@@ -84,7 +84,7 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 | Command and Control | 0 | 4 | 28 | 13 | 0 | 0 |
 | Exfiltration | 0 | 2 | 15 | 0 | 0 | 1 |
 | Impact | 4 | 1 | 20 | 5 | 0 | 0 |
-| Every row, once | 22 | 38 | 257 | 39 | 0 | 173 |
+| Every row, once | 22 | 43 | 252 | 39 | 0 | 173 |
 
 **Windows**
 
@@ -96,24 +96,24 @@ A row counts once under each tactic it carries, so the tactics add up to more th
 |---|---|---|---|
 | Applicable techniques | 357 | 356 | 479 |
 | Host-reachable (applicable, not pre-compromise or out of reach) | 315 | 313 | 431 |
-| Tier A: a default-on setting enforces or tells, of the applicable | 247 | 283 | 0 |
-| Tier B: built and host-tested, off by default or in shadow, of the applicable | 53 | 34 | 0 |
+| Tier A: a default-on setting enforces or tells, of the applicable | 247 | 284 | 0 |
+| Tier B: built and host-tested, off by default or in shadow, of the applicable | 53 | 33 | 0 |
 | Tier C: nothing built that a person can turn on, of the applicable | 57 | 39 | 479 |
-| Tier A, of the host-reachable | 238 | 273 | 0 |
-| Tier B, of the host-reachable | 48 | 24 | 0 |
+| Tier A, of the host-reachable | 238 | 274 | 0 |
+| Tier B, of the host-reachable | 48 | 23 | 0 |
 | Tier C, of the host-reachable | 29 | 16 | 431 |
-| Tier A as a share of the host-reachable | 75.6% | 87.2% | 0.0% |
+| Tier A as a share of the host-reachable | 75.6% | 87.5% | 0.0% |
 | Tiers A and B as a share of the host-reachable | 90.8% | 94.9% | 0.0% |
 | Tiers A and B as a share of the applicable | 84.0% | 89.0% | 0.0% |
 | Windows, tables only: rows with a decision table that is built and host-tested, wired to nothing and never run on Windows, in no tier | | | 50 |
 
-By priority the 529 rows are 74 P1, 194 P2 and 261 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
+By priority the 529 rows are 72 P1, 191 P2 and 266 P3. By reach, 328 are in model, 153 need behaviour, 33 are pre-compromise and 15 are out of reach.
 
 ## Where the coverage is thin
 
 Many `partial` rows rest on one narrow mechanism:
 
-- **A new address told (R-023)** is all that 36 rows on macOS and 47 on Linux have. It says where a session connected, what kind of service a well-known port or, on Linux, a well-known name makes plain and, past a limit, how much was sent, not what was done there.
+- **A new address told (R-023)** is all that 34 rows on macOS and 44 on Linux have. It says where a session connected, what kind of service a well-known port or, on Linux, a well-known name makes plain and, past a limit, how much was sent, not what was done there.
 - **A command told by its name or form (R-103)** is all that 47 rows on macOS and 48 on Linux have. The same act by another tool, or inside a program, is not told; nor, on Linux, is a renamed copy.
 - **The analyser’s detectors** are all that 47 rows on macOS and 42 on Linux have. On macOS the analyser is off by default. On Linux one detector, a burst of commands that look round the machine, is told on a new install; the others write only to a file that root reads.
 

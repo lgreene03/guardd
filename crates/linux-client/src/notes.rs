@@ -3228,6 +3228,7 @@ mod tests {
             ("authorisation plug-in or rule", "/private/var/db/auth.db"),
             ("kernel or system extension", "/Library/Extensions/x.kext/Contents/Info.plist"),
             ("managed preferences", "/Library/Managed Preferences/x.plist"),
+            ("Dock's list of applications", "/Users/dev/Library/Preferences/com.apple.dock.plist"),
         ];
         let failed = Held::failed("the record is not root's alone".into());
         let view = failed.view();

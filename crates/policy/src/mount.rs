@@ -582,6 +582,36 @@ pub fn run_covers_a_program(m: Mounter, args: &[String], whole: bool, cwd: Optio
     asked(m, args, whole, cwd).over.iter().any(|p| covers_a_program(p))
 }
 
+/// Whether a run of `m` puts a volume where it is not easily seen, or makes an
+/// encrypted disk image. `-nobrowse` alone is none of it: what unpacks or makes
+/// an installer's image gives it, and mounts below `/Volumes`, a temporary
+/// folder or its own.
+pub fn run_hides_a_volume(m: Mounter, args: &[String], whole: bool, cwd: Option<&str>) -> bool {
+    let asked = asked(m, args, whole, cwd);
+    let makes = || args.get(1).is_some_and(|v| ["create", "convert"].iter().any(|w| v.eq_ignore_ascii_case(w)));
+    let encrypts = || args.iter().skip(2).any(|a| a.eq_ignore_ascii_case("-encryption"));
+    (asked.mounts && asked.over.iter().any(|p| out_of_sight(p))) || (m == Mounter::Hdiutil && makes() && encrypts())
+}
+
+/// Whether a volume mounted at `point` would have a dot name or stand straight in
+/// a dot folder, or in one that nobody looks in and no program is kept in: a
+/// library, or the system's own files. A dot folder further up may hold a whole
+/// project, as `.worktrees` does.
+fn out_of_sight(point: &str) -> bool {
+    let Some(at) = crate::normalise(point) else { return false };
+    let at: Vec<&str> = at.iter().map(String::as_str).collect();
+    let at = at.strip_prefix(&["private"]).unwrap_or(&at);
+    // Xcode keeps its simulators' volumes in the one, and builds use the other.
+    let library = |below: &[&str]| !matches!(below.first(), Some(&("developer" | "caches")));
+    at.iter().rev().take(2).any(|c| c.starts_with('.'))
+        || match at {
+            ["library", below @ ..] | ["users", _, "library", below @ ..] => library(below),
+            ["var", below @ ..] => !matches!(below.first(), Some(&("folders" | "tmp"))),
+            ["users", "shared", ..] | ["etc" | "usr" | "system", ..] => !covers_a_program(point),
+            _ => false,
+        }
+}
+
 /// Where the system's own programs are, and applications, by the folded names
 /// of their folders. R-013 keeps the folders on the PATH that need no root.
 const INSTALLED: [&[&str]; 10] = [

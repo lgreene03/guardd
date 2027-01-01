@@ -7,6 +7,8 @@
 #     told by a command's arguments, its pipe, its environment or what started
 #     it, told by one record that names the program, each paired at once with
 #     the developer's own run, which is not told;
+#   - the ordinary command beside each act on a file's mode, time, mark and
+#     volume, a directory and a security program, told nothing;
 #   - fetches and shells on pipes of their own, one after another, told nothing;
 #   - a file a session makes, removes or moves into /private/tmp, and a system
 #     file it opens, recorded, and a folder and the developer's own not;
@@ -23,10 +25,10 @@
 set -eu
 
 # The passing cases a whole run has, counted from
-# guest/programs.sh by test-programs-check.sh (two for each of 13 programs and
-# 36 acts, twenty-six more, and two with the setting off) and here (the daemon runs
+# guest/programs.sh by test-programs-check.sh (two for each of 15 programs and
+# 47 acts, thirty-five more, and two with the setting off) and here (the daemon runs
 # and holds the rule, 1; the uninstall left nothing, 1).
-FLOOR=128
+FLOOR=163
 
 # shellcheck disable=SC1091 # beside this script.
 . "$(dirname "$0")/check-lib.sh"

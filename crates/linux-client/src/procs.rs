@@ -381,6 +381,9 @@ pub struct Procs<R: Reader> {
     session_execs: Option<Vec<Kept>>,
     /// What the commands sessions run do, where it is told (`commands.rs`).
     pub commands: Option<crate::commands::Commands>,
+    /// What each session was told it ran (R-103), by the worker at a program's
+    /// open and by `commands`, so that neither says again what the other did.
+    pub tools_told: policy::persist::Told,
     /// Guard's cgroup hierarchy, once asked for ([`Procs::use_marks`]).
     marking: Option<Marking>,
     /// Processes that ended lately, by pid, each with the order of its exit
@@ -480,6 +483,7 @@ impl<R: Reader> Procs<R> {
             warnings: Vec::new(),
             session_execs: None,
             commands: None,
+            tools_told: policy::persist::Told::default(),
             marking: None,
             ended: HashMap::new(),
             ended_order: std::collections::VecDeque::new(),
@@ -1641,7 +1645,7 @@ impl<R: Reader> Procs<R> {
                 None => None,
             };
             if let (Some(tag), Some(c)) = (tag, &mut self.commands) {
-                c.add(seen, tag);
+                c.add(seen, tag, &mut self.tools_told);
             }
         }
         self.commands.as_mut().map(crate::commands::Commands::take).unwrap_or_default()
@@ -2780,6 +2784,8 @@ mod tests {
         // hangup.
         RefCell<HashMap<(u32, u32), u64>>,
         RefCell<HashSet<u32>>,
+        // The type and mode of the file at each path.
+        RefCell<HashMap<String, u32>>,
     );
 
     /// A program that starts in the system's loader, with no loader
@@ -2963,6 +2969,9 @@ mod tests {
         }
         fn pipe(&self, pid: u32, fd: u32) -> Option<u64> {
             self.15.borrow().get(&(pid, fd)).copied()
+        }
+        fn mode(&self, path: &str) -> Option<u32> {
+            self.17.borrow().get(path).copied()
         }
         fn ignores_hangup(&self, pid: u32) -> bool {
             assert_ne!(pid, FAULTY, "a fault in reading a command");
@@ -3794,6 +3803,86 @@ mod tests {
         assert_eq!(told(&mut p), [by(308, Class::Unscheduled)]);
         runs(&mut p, &fake, 200, 309, "/usr/bin/crontab", &["crontab", "-r"]);
         assert_eq!(told(&mut p), []);
+
+        // A file given to another account, which only root can do: a real user
+        // of root's with another effective one is not root.
+        for (pid, users, want) in [(310, None, None), (311, Some(((0, 1000), None)), None), (312, Some(((1000, 0), Some(1000))), Some(by(312, Class::OwnerChanged)))] {
+            if let Some(users) = users {
+                fake.8.borrow_mut().insert(pid, users);
+            }
+            runs(&mut p, &fake, 200, pid, "/usr/bin/chown", &["chown", "nobody", "x"]);
+            assert_eq!(told(&mut p), Vec::from_iter(want), "{pid}");
+        }
+        for (pid, args, class) in [
+            (313, &["chmod", "4755", "x"][..], Class::SetIdGiven),
+            (314, &["chmod", "o+w", "x"], Class::OpenToAll),
+            (315, &["touch", "-d", "@0", "x"], Class::TimeSet),
+            (316, &["systemctl", "mask", "sleep.target"], Class::SleepChanged),
+            (317, &["systemctl", "stop", "falco"], Class::SecurityStopped),
+            (318, &["adcli", "create-user", "x"], Class::DirectoryAccount),
+            // Each told by itself, whatever a kind near it said before.
+            (324, &["chmod", "g+s", "x"], Class::SetGroupGiven),
+            (325, &["chattr", "+i", "x"], Class::LockChanged),
+            (326, &["setfacl", "-b", "x"], Class::AccessListChanged),
+            (327, &["date", "-s", "@0"], Class::ClockSet),
+            (328, &["systemctl", "--user", "set-environment", "LD_PRELOAD=/x.so"], Class::EnvironmentSet),
+        ] {
+            runs(&mut p, &fake, 200, pid, &format!("/usr/bin/{}", args[0]), args);
+            assert_eq!(told(&mut p), [by(pid, class)]);
+        }
+        for (pid, args) in [(319, &["chmod", "755", "x"][..]), (320, &["touch", "x"]), (321, &["systemctl", "stop", "postgresql"])] {
+            runs(&mut p, &fake, 200, pid, &format!("/usr/bin/{}", args[0]), args);
+            assert_eq!(told(&mut p), []);
+        }
+    }
+
+    /// A tool that is a script is told once, by the script's name: by the open
+    /// the kernel makes of it where it is run by itself, and by its
+    /// interpreter's arguments where it is not.
+    #[test]
+    fn a_tool_that_is_a_script_is_told_once_and_named() {
+        use policy::footholds::Setting;
+        use policy::tools::Class;
+        let fake = Fake::default();
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = seeded(&fake);
+        runs(&mut p, &fake, 100, 200, AGENT, &["agent-sh"]);
+        p.commands = Some(crate::commands::Commands::default());
+        let tag = p.tag(200).1.expect("a session");
+        let python = |p: &mut Procs<&Fake>, pid, script: &str| {
+            p.apply(ProcEvent::Fork { parent: 200, child: pid });
+            fake.0.borrow_mut().insert(pid, Image { ppid: 200, path: "/usr/bin/python3.12".into(), args: vec!["python3".into(), script.into()], script: Some(script.into()), real_script: Some(script.into()), ..Image::default() });
+            p.apply(ProcEvent::Exec { pid });
+            p.take_commands().into_iter().map(|t| (t.class, t.run.path)).collect::<Vec<_>>()
+        };
+        // Opened to run, and so told, before its interpreter's exec is read.
+        assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/patator", Setting::Told, &mut p.tools_told).is_some());
+        assert_eq!(python(&mut p, 300, "/usr/bin/patator"), []);
+        assert_eq!(python(&mut p, 301, "/home/dev/netexec.py"), [(Class::Guesser, "/home/dev/netexec.py".to_owned())], "another tool of its kind");
+        assert_eq!(python(&mut p, 302, "/home/dev/netexec.py"), []);
+        assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/netexec", Setting::Told, &mut p.tools_told).is_none());
+        assert_eq!(python(&mut p, 303, "/usr/bin/pip"), []);
+        assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/Xtigervnc", Setting::Told, &mut p.tools_told).is_some());
+        assert_eq!(python(&mut p, 304, "/usr/bin/vncserver"), [], "the script that starts it");
+    }
+
+    /// T1548.001: a folder's set-group-ID bit, and a mode copied from a file
+    /// that has one, by the modes of the files named.
+    #[test]
+    fn a_mode_is_judged_by_the_files_it_is_given_to_and_taken_from() {
+        use policy::tools::Class;
+        let fake = Fake::default();
+        fake.17.borrow_mut().extend([("/w/folder".to_owned(), 0o040_755), ("/usr/bin/su".to_owned(), 0o104_755)]);
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = seeded(&fake);
+        runs(&mut p, &fake, 100, 200, AGENT, &["agent-sh"]);
+        p.commands = Some(crate::commands::Commands::default());
+        for (pid, args, want) in [(300, &["chmod", "g+s", "/w/folder"][..], None), (301, &["chmod", "g+s", "/w/x"], Some(Class::SetGroupGiven)), (302, &["chmod", "--reference=/usr/bin/su", "/w/x"], Some(Class::SetIdGiven))] {
+            runs(&mut p, &fake, 200, pid, "/usr/bin/chmod", args);
+            assert_eq!(p.take_commands().into_iter().map(|t| t.class).collect::<Vec<_>>(), Vec::from_iter(want), "{args:?}");
+        }
     }
 
     /// T1036.011: a kernel thread's name, taken as a program starts or written

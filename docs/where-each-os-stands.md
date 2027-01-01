@@ -57,13 +57,13 @@ These come from `scripts/attack-count.py`. [ATT&CK coverage](attack-coverage.md)
 |---|---|---|---|
 | Applicable techniques | 357 | 356 | 479 |
 | Host-reachable (applicable, not pre-compromise or out of reach) | 315 | 313 | 431 |
-| Tier A: a default-on setting enforces or tells, of the applicable | 247 | 283 | 0 |
-| Tier B: built and host-tested, off by default or in shadow, of the applicable | 53 | 34 | 0 |
+| Tier A: a default-on setting enforces or tells, of the applicable | 247 | 284 | 0 |
+| Tier B: built and host-tested, off by default or in shadow, of the applicable | 53 | 33 | 0 |
 | Tier C: nothing built that a person can turn on, of the applicable | 57 | 39 | 479 |
-| Tier A, of the host-reachable | 238 | 273 | 0 |
-| Tier B, of the host-reachable | 48 | 24 | 0 |
+| Tier A, of the host-reachable | 238 | 274 | 0 |
+| Tier B, of the host-reachable | 48 | 23 | 0 |
 | Tier C, of the host-reachable | 29 | 16 | 431 |
-| Tier A as a share of the host-reachable | 75.6% | 87.2% | 0.0% |
+| Tier A as a share of the host-reachable | 75.6% | 87.5% | 0.0% |
 | Tiers A and B as a share of the host-reachable | 90.8% | 94.9% | 0.0% |
 | Tiers A and B as a share of the applicable | 84.0% | 89.0% | 0.0% |
 
@@ -71,12 +71,12 @@ These come from `scripts/attack-count.py`. [ATT&CK coverage](attack-coverage.md)
 
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
-| Every row, once | 37 | 35 | 228 | 57 | 0 | 172 |
+| Every row, once | 37 | 40 | 223 | 57 | 0 | 172 |
 
 **Linux**
 
 | Tactic | refused | told | partial | none | not built | n/a |
 |---|---|---|---|---|---|---|
-| Every row, once | 22 | 38 | 257 | 39 | 0 | 173 |
+| Every row, once | 22 | 43 | 252 | 39 | 0 | 173 |
 
-Only 72 of the 300 techniques with something built on macOS, and 60 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.
+Only 77 of the 300 techniques with something built on macOS, and 65 of the 317 on Linux, are refused or told in their usual forms. The rest are partial. Three of those on macOS (T1037.004, T1037.005 and T1546.014) are start-up mechanisms macOS 26 no longer runs.

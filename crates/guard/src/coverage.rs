@@ -509,7 +509,7 @@ fn session_tools_gaps(i: &Inputs<'_>) -> Vec<String> {
     vec![
         "What a session runs (R-103): a program is known by its file's name, or on macOS by the name it was signed under too, so a copy signed again, or on Linux renamed, is not told, and what a command does by its arguments and the pipe between \
          two programs, so the same act by another tool, inside a shell or a program, or with a third program between the two is not told. Ordinary work can be told, an \
-         installer run as curl piped into sh, a load test, or a tool installed from /tmp into /usr/local/bin among it. Nothing is refused."
+         installer run as curl piped into sh, a load test, a chmod 777, a touch -d in a build that sets its files' times, or a tool installed from /tmp into /usr/local/bin among it. Nothing is refused."
             .to_owned(),
     ]
 }
