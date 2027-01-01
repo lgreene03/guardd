@@ -19,6 +19,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - Writing to startup items, shell profiles, shell history and login records, a browser’s installed extensions, the extensions of Visual Studio Code, VSCodium, Cursor, Windsurf and JetBrains’ editors, another agent’s list of MCP servers in your home, a VPN’s settings, and on Linux the boot files in `/boot`.
 - For install and build scripts, writing the files agents read as their instructions, such as `CLAUDE.md`, and reading a private key left in your home.
 - On macOS, changing the Mac’s own settings, such as its firewall, and writing to, moving or deleting its logs.
+- On Linux, writing to the settings of well-known security products, mail servers and their filters, snapshot tools and the login screen’s list of accounts, and to more files that a desktop session starts from.
 - Opening a disk’s device for writing. On macOS, `hdiutil` and `diskutil image` can still make a disk image.
 - On macOS, an install or build script’s changes to an application in `/Applications` or `~/Applications`.
 - `sudo` and the other usual ways to root.
@@ -33,6 +34,8 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - On Linux, a session that opens a raw or packet socket, as a tool that watches the network does, once in a session.
 - Changes to editor settings, MCP server lists and git hooks in the project.
 - On macOS, an agent’s changes to an installed application, once for each application in a session.
+- On Linux, a session’s changes to the system’s programs and libraries, to installed applications, and, by a program other than the browser, to a browser profile’s settings, once for each kind in a session.
+- On Linux, a session’s removal of a security tool’s settings or of a backup, once for each in a session.
 - Files and programs with misleading names.
 - On macOS, a session’s removal of the mark that has macOS check a downloaded file before it opens, outside its project, once for each folder or application in a session.
 - On macOS, a session’s signal that ends or pauses a program outside it, such as a server in another terminal, once for each program in a session.
