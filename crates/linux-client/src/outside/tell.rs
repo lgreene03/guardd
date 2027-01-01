@@ -2471,7 +2471,7 @@ mod tests {
         for want in [
             "if let Some(line) = tell::hierarchies_started(&cgroup).filter(|_| lockless_on) {\n        log.warning(line);",
             "[(progs::CALLER_UNFOUND, tell::CALLER_UNFOUND), (progs::TARGET_UNFOUND, tell::TARGET_UNFOUND)]",
-            "if now > *said_of && minute(*when) {\n                            log.warning(format!(\"{line}: {now} since the start\"));\n                            (*said_of, *when) = (now, Some(std::time::Instant::now()));",
+            "if now > *said_of && minute(*when) {\n                            log.warning(format!(\"{line}: {now} since Guard's programs were first loaded\"));\n                            (*said_of, *when) = (now, Some(std::time::Instant::now()));",
         ] {
             assert_eq!(run.matches(want).count(), 1, "{want}");
         }

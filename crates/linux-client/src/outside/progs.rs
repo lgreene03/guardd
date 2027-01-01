@@ -1271,9 +1271,9 @@ pub const TRIES: usize = 4;
 /// The locks those programs still take are a hash map's, of its bucket and its
 /// free list (`kernel/bpf/hashtab.c`, `kernel/bpf/bpf_lru_list.c`,
 /// `kernel/bpf/percpu_freelist.c`), and the ring buffer's
-/// (`kernel/bpf/ringbuf.c`). Each is a raw spinlock or, on 7.0 for the bucket
-/// and the ring buffer, a resilient one, inside which the kernel takes neither
-/// of those two. `bpf_task_release` may free a task, which it leaves to
+/// (`kernel/bpf/ringbuf.c`). Each is a raw spinlock or, on 7.0 for all but the
+/// lists of `bpf_lru_list.c`, a resilient one, inside which the kernel takes
+/// neither of those two. `bpf_task_release` may free a task, which it leaves to
 /// `call_rcu`, as `free_pid` does inside `tasklist_lock`.
 ///
 /// Uses R0 to R5, [`K4`], [`K8`] and [`LINK`] on; `l` begins its labels.
@@ -1289,7 +1289,8 @@ pub const TRIES: usize = 4;
 /// hierarchy is removed, with the task still pointing at the css_set. Each
 /// link is therefore copied by `bpf_probe_read_kernel`, which no address makes
 /// fault or wait, and is used only if it names this css_set: one freed and
-/// used again for another does not. One used again for this same css_set does,
+/// used again for another does not, unless the processor reorders reads and the
+/// hierarchy is removed in that instant, which needs root. One used again for this same css_set does,
 /// at another place in the list, so that the walk may pass over Guard's link,
 /// and a processor that reorders reads may see a link just added by
 /// `link_css_set`, when a hierarchy is mounted, with members still 0. Every
@@ -10220,8 +10221,8 @@ pub mod tests {
     /// other order is never taken: `css_set_lock` is held in `kernel/cgroup`
     /// alone, with interrupts off, so that the network's code never runs there
     /// by an interrupt, and what is called inside it moves tasks between
-    /// css_sets, counts them, wakes waiters and marks a cgroup's files changed
-    /// (`kernfs_notify`), none of which takes a socket's lock.
+    /// css_sets, counts them, wakes waiters, takes a task's signal lock and its
+    /// run queue's, and marks a cgroup's files changed (`kernfs_notify`), none of which takes a socket's lock.
     ///
     /// The rest are called with none of the kernel's spinlocks held, but with
     /// at most a lock that sleeps, a folder's or a socket's own.

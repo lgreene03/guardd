@@ -1694,7 +1694,7 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
                 .into(),
         );
     }
-    if [signals, attach_program].iter().any(|p| matches!(p, Program::Told | Program::Refused)) {
+    if [signals, attach_program, guard_signals_program(o)].iter().any(|p| matches!(p, Program::Told | Program::Refused)) {
         items.push("a session's process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads or moved at each of its four reads, is let through unless the daemon's own record names its session; guardd-linux's log counts both".into());
     }
     items.push("a script's root not yet moved into its session, as one linked statically or any under --marks inodes, is judged by its parent's session until it is moved".into());
@@ -2724,8 +2724,8 @@ const LINUX_GAPS: [&str; 24] = [
      refused, and a session can be refused its own process in three cases: a session's root not yet moved into it, whose \
      session's cgroup exists already, signalling or attaching to a child it made before the move; a process whose first \
      thread ended before the move, judged by that thread's cgroup; and a process whose cgroup the program does not find, past \
-     the 32 cgroup hierarchies it reads or moved at each of its four reads. A caller whose cgroup it does not find, the program \
-     of --guard-signals included, is let through unless the daemon's own record names its session; the log counts both.",
+     the 32 cgroup hierarchies it reads or moved at each of its four reads. A caller whose cgroup it does not find \
+     is let through unless the daemon's own record names its session, and so it is by the program of --guard-signals; the log counts both.",
     "Sockets as good as root (R-027): a session's connection to one is told, not refused, unless guardd-linux's --root-sockets says \
      otherwise, which guard status and guard coverage say.",
     "fanotify does not say whether an open is for reading or writing: Guard reads it from the opening thread for the places that \

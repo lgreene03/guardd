@@ -3502,6 +3502,8 @@ out=$(S "rm -f $T/acct/uninstalled.sock")
 [ $? = 0 ] && [ ! -e "$T/acct/uninstalled.sock" ]
 judge $? "and removes a socket the account bound"
 stop_holders
+! grep -q "CGROUP WAS NOT FOUND" "$W/guardd.log"
+judge $? "the attach and signal programs found the cgroup of every process they judged"
 
 echo "outside-check: $fails failed"
 [ "$fails" = 0 ]

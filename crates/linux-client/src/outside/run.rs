@@ -747,7 +747,7 @@ pub fn start(
                     for (index, line, said_of, when) in &mut unfound {
                         let now = counts.get(*index);
                         if now > *said_of && minute(*when) {
-                            log.warning(format!("{line}: {now} since the start"));
+                            log.warning(format!("{line}: {now} since Guard's programs were first loaded"));
                             (*said_of, *when) = (now, Some(std::time::Instant::now()));
                         }
                     }

@@ -431,9 +431,8 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   process outside every session, the developer's among them, is never
   judged by either, so Guard can still be upgraded and removed. Both are
   off by default, and on only when asked for; the files' programs ask for the
-  session's cgroup only for one of Guard's own files, but they are new and
-  have not yet run in a virtual machine. Not with --outside off, which loads
-  no program. Guard's files are surveyed at the start and
+  session's cgroup only for one of Guard's own files. Not with --outside off,
+  which loads no program. Guard's files are surveyed at the start and
   every five seconds; one made in between is judged from the next survey.
   --traces sets R-044, refused unless given: a session's open for writing
   of a record of what happened, a shell's or a tool's history, a system
