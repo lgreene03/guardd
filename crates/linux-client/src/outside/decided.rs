@@ -265,8 +265,10 @@ fn step(code: &[Insn], pc: usize, mut st: State, task_helper: i32) -> State {
         // A call leaves R0 to R5 unknown; a helper that gives the current task
         // gives a trusted pointer, and a kernel function's or a map's result
         // may be NULL.
-        // A helper given a place on the stack and a size fills it, as
-        // `bpf_probe_read_kernel` does, so what was stored there is gone.
+        // A helper given a place on the stack and a size is taken to fill it, as
+        // `bpf_probe_read_kernel` does, so what was stored there is gone; one
+        // that only reads there is taken to write too. A size not known is not
+        // followed, and what was stored there stays known.
         0x05 if i.code == 0x85 => {
             if let (0, Some(at), Some(bytes)) = (i.src, st.regs[1].fp, st.regs[2].konst) {
                 forget(&mut st.stack, at, bytes);

@@ -632,8 +632,8 @@ print(int.from_bytes(info(prog)[20:24], "little") // 8)
 EOF
 # proglen NAME: the instructions kept of the program the pin link-NAME holds.
 proglen() { python3 -I "$D/proglen.py" "$PINS/link-$1" 2>&1 | tail -n 1; }
-# The fewest instructions the kernel keeps of each of R-033's programs: about
-# four fifths of what is submitted, which the verifier only adds to.
+# The fewest instructions the kernel keeps of each of R-033's programs: within
+# a fifth of what is submitted, which the verifier only adds to.
 SIGDUMP_MIN=400
 ATTACH_MIN=400
 smv_made=no

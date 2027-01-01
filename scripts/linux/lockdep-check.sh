@@ -5,12 +5,14 @@
 # accepts. Each runs under a lock the kernel holds around its hook: the
 # target's task lock around the attach check, and for a signal to a group,
 # tasklist_lock. Each finds a task's cgroup without css_set_lock, and the
-# locks it still takes, of its maps and its ring buffer, are raw locks, which
-# the kernel takes neither of those two inside. This check loads both, refusing, and drives them from many
-# processes at once with attach-mode calls, signals to one process, to a
-# group and to every process, while other processes make and end sessions and
-# exit, and passes only if the kernel's log holds no report of lock checking
-# and lock checking is still on at the end.
+# locks it still takes, of its maps and its ring buffer, are raw or resilient
+# spinlocks, inside which the kernel takes neither of those two. That order is
+# read from the kernel's source, and no kernel with lock checking has run these
+# programs. This check loads both, refusing, and drives them from many
+# processes at once with attach-mode calls, signals to one process, to a group
+# and to every process, while other processes make and end sessions and exit,
+# and passes only if the kernel's log holds no report of lock checking and lock
+# checking is still on at the end.
 #
 # Not run by anything else: it needs a kernel built with
 # lock checking (CONFIG_PROVE_LOCKING), which the VM linux-spike does not run
