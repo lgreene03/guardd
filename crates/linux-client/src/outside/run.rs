@@ -1305,7 +1305,7 @@ impl Telling {
             && *class == policy::net::Class::OwnPending
             && i32::from(*kind) == libc::SOCK_STREAM
             && addr.is_some_and(|a| self.net.as_ref().is_some_and(|t| t.alone_at(e.cgid, a, *port)));
-        let reason = if own { policy::net::OWN_AGAIN } else { policy::net::reason(*class) };
+        let reason = tell::net_reason(e, &names, own);
         let d = tell::decision(e, reason);
         let target = if names.is_empty() { tell::target_text(e) } else { format!("{} ({})", tell::target_text(e), names.join(", ")) };
         // An unspecified destination judged by every holder of its port on
