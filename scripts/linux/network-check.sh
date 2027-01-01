@@ -46,7 +46,8 @@
 #     again at a restart;
 #   - kinds of service: an agent's connection to a port that makes a service
 #     plain told as that, to each session; to a name of a well-known service
-#     its lookup gave, told as that; an address of neither kind told as it
+#     its lookup gave, told as that, but not to an ordinary name looked up
+#     after it at the same address; an address of neither kind told as it
 #     was, and this machine's own ports untold;
 #   - names: a script resolving registry.guard.test and reaching it,
 #     by getaddrinfo and by dig, over UDP and TCP; exfil.guard.test refused,
@@ -564,7 +565,8 @@ else
 fi
 # An agent's command here and below ends in `exit`, so that its shell, which is
 # the agent, runs its program as a child and never in its own place.
-kind_told() { # PLACE WORDS: whether the told line of PLACE says it is at WORDS.
+# kind_told PLACE WORDS: whether the told line of PLACE says it is at WORDS.
+kind_told() {
 	wait_logged 'told of the connection' "tcp:$1" "none of the session's lists, at $2." || wait_logged 'told of the send' "udp:$1" "none of the session's lists, at $2."
 }
 # port_kinds_cases: a port that makes a service plain, where nothing answers, is
@@ -584,20 +586,32 @@ port_kinds_cases() {
 	settled
 	pk_n=$(lines_with "$W/guardd.log" 'told of the connection' 'tcp:203.0.113.66:25' "a mail server's port")
 	if [ "$pk_n" = 2 ]; then ok "and again in the next session"; else bad "two sessions' connections to an SMTP port: $pk_n told"; fi
-	S "$NET tcp 203.0.113.66 8456; $NET tcp 127.0.0.1 1883; exit \$?" > /dev/null
+	pk_out=$(S "$NET tcp 203.0.113.66 8456; $NET tcp 127.0.0.1 1883; exit \$?")
 	if wait_logged 'told of the connection' 'tcp:203.0.113.66:8456' "none of the session's lists. "; then ok "a port of no known service is told as it was"; else bad "the told line of port 8456: $(grep -F 'tcp:203.0.113.66:8456' "$W/guardd.log" | tail -n 1 | cut -c1-300)"; fi
 	settled
-	if [ "$(lines_with "$W/guardd.log" 'tcp:127.0.0.1:1883')" = 0 ]; then ok "and a broker's port of this machine is not told"; else bad "a port of this machine is told"; fi
+	if ! printf '%s\n' "$pk_out" | grep -q 'to 127.0.0.1 1883'; then
+		bad "the connection to this machine's own port 1883 was not tried: $(printf '%s' "$pk_out" | tail -n 1 | cut -c1-200)"
+	elif [ "$(lines_with "$W/guardd.log" 'tcp:127.0.0.1:1883')" = 0 ]; then
+		ok "and a broker's port of this machine is not told"
+	else bad "a port of this machine is told"; fi
 }
-# name_kinds_cases: an address an agent looked up by a well-known service's name.
+# name_kinds_cases: an address an agent looked up by a well-known service's
+# name; the first's again, in a new session, by an ordinary name looked up since;
+# and one of an ordinary name alone, which the case before these reached.
 name_kinds_cases() {
 	nk_at=68
-	for nk in "pastebin.com|a pasted-text site's address" "hooks.slack.com|a webhook receiver's address" "guard-check.s3.eu-west-1.amazonaws.com|a file-storage service's address"; do
+	for nk in "pastebin.com|a pasted-text site's address" "hooks.slack.com|a chat or webhook service's address" "guard-check.s3.eu-west-1.amazonaws.com|a file-storage service's address"; do
 		S "$NET lookup ${nk%%|*} 443; exit \$?" > /dev/null
 		if wait_logged 'told of the connection' "tcp:203.0.113.$nk_at:443 (${nk%%|*}" "none of the session's lists, at ${nk#*|}."; then ok "an agent's connection to ${nk%%|*} is told as ${nk#*|}"; else bad "no told line names ${nk#*|}"; fi
 		nk_at=$((nk_at + 1))
 	done
-	if [ "$(lines_with "$W/guardd.log" 'exfil.guard.test' "lists, at ")" = 0 ]; then ok "and a name of no known service is told as it was"; else bad "exfil.guard.test is told as a kind of service"; fi
+	S "$NET lookup shared.guard.test 443; exit \$?" > /dev/null
+	if wait_logged 'told of the connection' 'tcp:203.0.113.68:443 (shared.guard.test' "none of the session's lists. "; then ok "an ordinary name looked up since at pastebin.com's address is told as it was"; else bad "the told line of shared.guard.test: $(grep -F '(shared.guard.test' "$W/guardd.log" | tail -n 1 | cut -c1-300)"; fi
+	if ! wait_logged 'told of the connection' 'tcp:203.0.113.66:443 (exfil.guard.test)' "none of the session's lists"; then
+		bad "no told line names exfil.guard.test"
+	elif [ "$(lines_with "$W/guardd.log" 'tcp:203.0.113.66:443 (exfil.guard.test)' "lists, at ")" = 0 ]; then
+		ok "and a name of no known service is told as it was"
+	else bad "exfil.guard.test is told as a kind of service"; fi
 }
 # How much a session sends (R-023): each case its own port, so each line is
 # one case's.

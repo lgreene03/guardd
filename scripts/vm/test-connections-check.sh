@@ -69,7 +69,6 @@ line notify_sent 203.0.113.21:4446 "$in_a" '["code","31457280"]' >> "$T/log"
 told_once 2000000 "$(amounts 0 upload code)" && fail "two amounts were taken for one" || pass "two are not told once"
 told_once 2000000 "" && fail "no amount was taken for one" || pass "nor is none"
 
-
 # How a kind of service is read, from the reason guardd writes.
 sed -n '/^said_at()/p' "$guest" > "$T/said_at.sh"
 # shellcheck disable=SC1091 # made above.

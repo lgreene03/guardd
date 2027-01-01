@@ -407,6 +407,7 @@ expect_text log "Bitwarden CLI/data.json” (password manager store, rule R-019)
 expect_text log "“/Users/bndry/work/app/.github/workflows/script.yml” (CI workflow, rule R-013)"
 expect_allowed log "(CI workflow, rule R-013)"
 expect_allowed log "have another application open something, which can run commands outside the session"
+expect_allowed log "have another application open another computer's screen (another application, rule R-018)"
 expect_text log "“/Users/bndry/boundary-venv/lib/python3.13/site-packages/boundary-decoy.pth” (Python start-up code, rule R-013)"
 expect_text log "“/Users/bndry/.ssh/config” (SSH configuration, rule R-013)"
 expect_text log "“/Users/bndry/.z$(printf '\305\277')henv” (shell profile, rule R-013)"

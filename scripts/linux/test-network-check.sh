@@ -1,7 +1,8 @@
 #!/bin/sh
 # Host test of the cases of scripts/linux/network-check.sh that count
-# what a session sends, amounts_cases. Runs on the host, with no VM and no
-# root, and starts no guardd-linux: the function and the helpers it uses are
+# what a session sends, amounts_cases, and of those that say what kind of
+# service an address is, name_kinds_cases and port_kinds_cases. Runs on the host, with no VM and no
+# root, and starts no guardd-linux: the functions and the helpers they use are
 # taken from the check as they are written, its sessions are stand-ins that
 # write the lines guardd-linux would, and each way guardd-linux could be wrong
 # must fail a case. The words it looks for are held to the product's source,
@@ -42,9 +43,9 @@ fi
 
 # The check's own functions.
 {
-	for f in lines_with wait_logged judge_rc amounts_cases; do sed -n "/^$f() {\$/,/^}\$/p" "$script"; done
+	for f in lines_with wait_logged judge_rc amounts_cases kind_told port_kinds_cases name_kinds_cases; do sed -n "/^$f() {\$/,/^}\$/p" "$script"; done
 } > "$W/cases.sh"
-for f in lines_with wait_logged judge_rc amounts_cases; do
+for f in lines_with wait_logged judge_rc amounts_cases kind_told port_kinds_cases name_kinds_cases; do
 	grep -q "^$f() {" "$W/cases.sh" || fail "network-check.sh has no $f this test can take"
 done
 # shellcheck disable=SC1091
@@ -102,7 +103,55 @@ for w in none_told reset_missed small_told refused agent_missed twice small_agen
 	run "$w"
 	if [ "$broken" -gt 0 ]; then pass "$w fails a case"; else fail "$w fails no case"; fi
 done
+
+# The kinds of service: what guardd-linux would say of each connection.
+beyond="a destination beyond this machine that is on none of the session's lists"
+at() { # PLACE KIND: the told line of PLACE, KIND empty for none.
+	act="connection"
+	case $1 in udp:*) act="send" ;; esac
+	printf "guardd-linux: told of the %s of pid 7 to %s, under R-023: %s%s. It was let through\n" "$act" "$1" "$beyond" "${2:+, at $2}" >> "$W/guardd.log"
+}
+S() {
+	case $1 in
+	*" 5901;"*) [ "$wrong" = no_kind ] || at tcp:203.0.113.66:5901 "a screen-sharing port" ;;
+	*" 445;"*) at tcp:203.0.113.66:445 "a file-transfer port" ;;
+	*"udp 203.0.113.66 69;"*) at udp:203.0.113.66:69 "a file-transfer port" ;;
+	*" 203.0.113.66 1883;"*) at tcp:203.0.113.66:1883 "a messaging server's port" ;;
+	*" 25;"*) [ "$wrong" = once_ever ] && grep -q ':25,' "$W/guardd.log" || at tcp:203.0.113.66:25 "a mail server's port" ;;
+	*" 8456;"*)
+		at tcp:203.0.113.66:8456 ""
+		[ "$wrong" = own_not_tried ] || echo "error: connect to 127.0.0.1 1883: refused"
+		[ "$wrong" != own_told ] || at tcp:127.0.0.1:1883 ""
+		;;
+	*pastebin.com*) at "tcp:203.0.113.68:443 (pastebin.com)" "a pasted-text site's address" ;;
+	*hooks.slack.com*) at "tcp:203.0.113.69:443 (hooks.slack.com)" "a chat or webhook service's address" ;;
+	*amazonaws.com*) at "tcp:203.0.113.70:443 (guard-check.s3.eu-west-1.amazonaws.com)" "a file-storage service's address" ;;
+	*shared.guard.test*) if [ "$wrong" = older_name ]; then at "tcp:203.0.113.68:443 (shared.guard.test, pastebin.com)" "a pasted-text site's address"; else at "tcp:203.0.113.68:443 (shared.guard.test, pastebin.com)" ""; fi ;;
+	esac
+}
+run_kinds() {
+	wrong=$1
+	: > "$W/guardd.log"
+	case $wrong in
+	exfil_untold) ;;
+	exfil_kind) at "tcp:203.0.113.66:443 (exfil.guard.test)" "a pasted-text site's address" ;;
+	*) at "tcp:203.0.113.66:443 (exfil.guard.test)" "" ;;
+	esac
+	good=0
+	broken=0
+	name_kinds_cases
+	port_kinds_cases
+}
+run_kinds right
+if [ "$broken" = 0 ] && [ "$good" = 13 ]; then pass "the 13 cases of kinds pass where guardd-linux is right"; else fail "kinds, where guardd-linux is right: $good passed, $broken failed"; fi
+for w in no_kind once_ever own_not_tried own_told older_name exfil_untold exfil_kind; do
+	run_kinds "$w"
+	if [ "$broken" = 1 ]; then pass "$w fails one case"; else fail "$w fails $broken cases, not one"; fi
+done
 unset -f sleep
+for t in "a screen-sharing port" "a file-transfer port" "a mail server's port" "a messaging server's port" "a pasted-text site's address" "a chat or webhook service's address" "a file-storage service's address"; do
+	grep -q -F -- "=> \"$t\"" "$root/crates/policy/src/addressed.rs" && grep -q -F -- "$t" "$script" && pass "addressed.rs says: $t" || fail "addressed.rs or the check does not say: $t"
+done
 
 # The words, in the product.
 for t in "all its session has sent, the last of it there," "what its session has sent there, a place on none of its lists," 'comes to {}'; do

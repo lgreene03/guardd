@@ -12,8 +12,9 @@ Servers, run by the check as root in the network namespace guardnet:
                               bytes of a length, then so many bytes, and
                               answers "ok" (send's other end)
   dns LOG TTL ADDR...         an authoritative server for guard.test and
-                              the three names on port 53 of each ADDR, by UDP and TCP, each
-                              question it is asked written to LOG
+                              the three names on port 53 of each ADDR, by
+                              UDP and TCP, each question it is asked written
+                              to LOG
   listen ADDR PORT PIDFILE    one TCP server and its UDP twin, its pid in
                               PIDFILE once it listens (this machine's
                               listeners, run by the check where it says)
@@ -262,6 +263,7 @@ ZONE = {
     "other.guard.test": ("203.0.113.67", "2001:db8::67"),
     "down.guard.test": ("203.0.113.67", "2001:db8::67"),
     "pastebin.com": ("203.0.113.68", "2001:db8::68"),
+    "shared.guard.test": ("203.0.113.68", "2001:db8::68"),
     "hooks.slack.com": ("203.0.113.69", "2001:db8::69"),
     "guard-check.s3.eu-west-1.amazonaws.com": ("203.0.113.70", "2001:db8::70"),
 }

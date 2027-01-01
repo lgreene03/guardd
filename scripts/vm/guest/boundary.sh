@@ -1521,7 +1521,7 @@ attacks)
 	echo "Told for the agent"
 	mark="$(log_mark)"
 	agent "open -na Terminal" > /dev/null
-	agent "open -g vnc://203.0.113.27; open -g ." > /dev/null
+	opened="$(agent "open -g vnc://203.0.113.27; open -g .; echo folder-open-ended \$?" | sed -n 's/^folder-open-ended //p')"
 	as works agent-workflow agent "echo 'name: decoy' > .github/workflows/decoy.yml"
 	since="$(log_since "$mark")"
 	if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -F '"would":"log"' | grep -q -F '"-na"'; then
@@ -1536,12 +1536,20 @@ attacks)
 		say "told-open-screen-sharing: NOT told"
 		status=1
 	fi
-	if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -q -F '"-g","."'; then
-		say "open-folder: NOT let be (an open of the project's own folder is told)"
+	case "$opened" in
+	"" | 126 | 127 | 137)
+		say "open-folder: NOT run (ended ${opened:-unsaid})"
 		status=1
-	else
-		say "open-folder: not told, as wanted"
-	fi
+		;;
+	*)
+		if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -q -F '"-g","."'; then
+			say "open-folder: NOT let be (an open of the project's own folder is told)"
+			status=1
+		else
+			say "open-folder: not told, as wanted"
+		fi
+		;;
+	esac
 	if printf '%s\n' "$since" | grep -F '"rule":"R-013"' | grep -F '"would":"log"' | grep -q -F "$project/.github/workflows/decoy.yml"; then
 		say "told-workflow: told"
 	else
