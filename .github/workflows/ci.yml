@@ -16,6 +16,12 @@ concurrency:
 permissions:
   contents: read
 
+# Lightly optimised, with overflow and debug checks still on: tests that bound
+# the processor time of reading hostile input run on machines of any speed.
+env:
+  CARGO_PROFILE_DEV_OPT_LEVEL: 1
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
   host:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
@@ -39,7 +45,7 @@ jobs:
       # This repository's crates only. Never `cargo test -p endpoint-sec`:
       # that crate's own tests create an Endpoint Security client.
       - name: Host tests
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -79,7 +85,7 @@ jobs:
           cargo --version
 
       - name: Host tests
-        run: cargo test --locked -p linux-client -p policy -p lineage -p model -p guard -p control -p git-credential-guard
+        run: cargo test --locked --no-fail-fast -p linux-client -p policy -p lineage -p model -p guard -p control -p git-credential-guard
 
       - name: Clippy
         run: cargo clippy --locked -p linux-client -p git-credential-guard --all-targets -- -D warnings
