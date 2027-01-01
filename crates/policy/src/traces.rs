@@ -19,8 +19,10 @@
 //! `/home/NAME` or `/root`, as the rule on persistence splits one. A rotated
 //! copy of a log, its name and then `.` or `-` and more, is the same place.
 //! The package managers' logs are no place: a build as root runs `apt-get` and
-//! writes them. The mail stores' and mail clients' folders are each from the
-//! client's own habit and unverified here.
+//! writes them. The mail clients' folders are the ones each uses unless it is
+//! told of another: KMail's by its handbook, Claws Mail's by its manual page,
+//! Evolution's by GNOME's help, Thunderbird's in a snap or a Flatpak by its
+//! users' reports, and the rest unverified here.
 //!
 //! The kernel gives an open's path resolved, so a path is read byte for byte
 //! and part by part, as [`crate::tamper::is_guard_linux`] reads Guard's own,
@@ -134,6 +136,62 @@ pub struct Place {
 const SHELL_HISTORY_FILES: [&[u8]; 4] = [b".bash_history", b".zsh_history", b".sh_history", b".histfile"];
 const TOOL_HISTORY_FILES: [&[u8]; 7] = [b".python_history", b".node_repl_history", b".psql_history", b".mysql_history", b".irb_history", b".rediscli_history", b".sqlite_history"];
 
+/// The folders that hold mail in a home, each for the clients that keep it
+/// there: Maildir's two usual names; `Mail` and `mail`, mutt's, Claws Mail's,
+/// Sylpheed's, Alpine's and Balsa's; KMail's local folders and what Akonadi
+/// keeps of every account; the mail Claws Mail and Sylpheed copy from a
+/// server; and older Evolution's.
+const MAIL_FOLDERS: [&[&[u8]]; 10] = [
+    &[b"Maildir"],
+    &[b".maildir"],
+    &[b"Mail"],
+    &[b"mail"],
+    &[b".local", b"share", b"local-mail"],
+    &[b".local", b"share", b".local-mail.directory"],
+    &[b".local", b"share", b"akonadi", b"file_db_data"],
+    &[b".claws-mail", b"imapcache"],
+    &[b".sylpheed-2.0", b"imapcache"],
+    &[b".evolution", b"mail"],
+];
+
+/// Evolution's and Geary's folders of mail below the data and cache folders,
+/// which a Flatpak names `data` and `cache` in the application's own.
+const DATA_MAIL: [&[&[u8]]; 2] = [&[b"evolution", b"mail"], &[b"geary"]];
+
+/// What of `rel`, a path below a home, is in a snap's or a Flatpak's own
+/// folder, and `rel` itself elsewhere.
+fn inner<'a, 'b>(rel: &'b [&'a [u8]]) -> &'b [&'a [u8]] {
+    match rel {
+        [b"snap", _, _, inner @ ..] | [b".var", b"app", _, inner @ ..] => inner,
+        _ => rel,
+    }
+}
+
+/// What a path in a mail client's own folder below a home is.
+fn mail_client(rel: &[&[u8]], last: &[u8]) -> Option<Kind> {
+    let starts = |folders: &[&[&[u8]]], at: &[&[u8]]| folders.iter().any(|f| at.len() > f.len() && at[..f.len()] == **f);
+    let rel = inner(rel);
+    match rel {
+        [b".thunderbird" | b".mozilla-thunderbird", profile, tail @ ..] if !profile.is_empty() && !tail.is_empty() => {
+            return if last == b"msgFilterRules.dat" {
+                Some(Kind::MailRule)
+            } else {
+                matches!(tail[0], b"Mail" | b"ImapMail").then_some(Kind::MailSpool)
+            };
+        }
+        [b".config" | b"config", b"evolution", b"mail", b"filters.xml" | b"vfolders.xml"] | [b".evolution", b"mail", b"filters.xml"] => return Some(Kind::MailRule),
+        [b".claws-mail", b"matcherrc"] | [b".sylpheed-2.0", b"filter.xml"] | [b".config", b"akonadi_mailfilter_agentrc"] => return Some(Kind::MailRule),
+        [b".config" | b"config", b"Mailspring", name] if name.starts_with(b"edgehill.db") => return Some(Kind::MailSpool),
+        [b".local", b"share", name, _, ..] if name.starts_with(b"akonadi_maildir_resource_") => return Some(Kind::MailSpool),
+        _ => {}
+    }
+    let data = match rel {
+        [b".local", b"share", rest @ ..] | [b".cache" | b"data" | b"cache", rest @ ..] => rest,
+        _ => &[],
+    };
+    (starts(&MAIL_FOLDERS, rel) || starts(&DATA_MAIL, data)).then_some(Kind::MailSpool)
+}
+
 /// The system logs directly in `/var/log`, each with its rotated copies.
 /// `cron.log` is `cron`'s rotated name.
 const LOGS: [&[u8]; 12] = [b"auth.log", b"secure", b"syslog", b"messages", b"kern.log", b"daemon.log", b"user.log", b"cron", b"boot.log", b"ufw.log", b"fail2ban.log", b"sudo.log"];
@@ -166,33 +224,25 @@ fn home_place(rel: &[&[u8]], last: &[u8]) -> Option<Kind> {
         [name] if TOOL_HISTORY_FILES.contains(name) => Some(Kind::ToolHistory),
         [b".mongodb", b"mongosh", b"mongosh_repl_history"] | [b".cassandra", b"cql_history"] => Some(Kind::ToolHistory),
         [b".ssh", b"known_hosts" | b"known_hosts.old"] => Some(Kind::KnownHosts),
-        [b"mbox"] | [b"Maildir", ..] => Some(Kind::MailSpool),
-        [b".thunderbird", profile, tail @ ..] if !profile.is_empty() && !tail.is_empty() => {
-            if last == b"msgFilterRules.dat" {
-                Some(Kind::MailRule)
-            } else if matches!(tail[0], b"Mail" | b"ImapMail") {
-                Some(Kind::MailSpool)
-            } else {
-                None
-            }
-        }
-        [b".procmailrc" | b".forward" | b".qmail" | b".mailfilter" | b".dovecot.sieve"] | [b".sieve", ..] | [b".config", b"evolution", b"mail", b"filters.xml"] => {
-            Some(Kind::MailRule)
-        }
+        [b"mbox" | b".mbox"] | [b"Maildir", ..] => Some(Kind::MailSpool),
+        [b".procmailrc" | b".forward" | b".qmail" | b".mailfilter" | b".dovecot.sieve"] | [b".sieve" | b"sieve", ..] => Some(Kind::MailRule),
         [name] if name.strip_prefix(b".qmail-").is_some_and(|rest| !rest.is_empty()) => Some(Kind::MailRule),
-        _ => None,
+        _ => mail_client(rel, last),
     }
 }
 
-/// What a path, as the first eight of its parts below the root, is. Every
-/// pattern that names a whole path is shorter than eight parts, so a longer
+/// What a path, as the first [`PARTS`] of its parts below the root, is. Every
+/// pattern that names a whole path is shorter than that, so a longer
 /// path matches only a pattern that goes on below a folder.
 fn place_of(parts: &[&[u8]], last: &[u8]) -> Option<Kind> {
     match parts {
         [b"var", b"log", name] => log_file(name),
         [b"var", b"log", b"audit" | b"journal" | b"sudo-io", ..] | [b"run", b"log", b"journal", ..] => Some(Kind::SystemLog),
         [b"var", b"run", name] | [b"run", name] if named(name, b"utmp") => Some(Kind::Accounting),
-        [b"var", b"mail", name] | [b"var", b"spool", b"mail", name] if !name.is_empty() => Some(Kind::MailSpool),
+        [b"var", b"mail", name, ..] | [b"var", b"spool", b"mail", name, ..] if !name.is_empty() => Some(Kind::MailSpool),
+        // Where mail servers keep the mail of accounts that are none of the
+        // machine's: Dovecot's and Postfix's guides' and Cyrus's.
+        [b"var" | b"srv", b"vmail", name, ..] | [b"var", b"spool", b"imap", name, ..] if !name.is_empty() => Some(Kind::MailSpool),
         [b"etc", b"ssh", b"ssh_known_hosts" | b"ssh_known_hosts2"] => Some(Kind::KnownHosts),
         [b"home", name, rel @ ..] if !name.is_empty() => home_place(rel, last),
         [b"root", rel @ ..] => home_place(rel, last),
@@ -200,9 +250,12 @@ fn place_of(parts: &[&[u8]], last: &[u8]) -> Option<Kind> {
     }
 }
 
-/// The first eight parts of `rest`, a path with its leading `/` taken off.
-fn first_parts(rest: &[u8]) -> ([&[u8]; 8], usize) {
-    let mut out: [&[u8]; 8] = [&[]; 8];
+/// How many of a path's parts are read.
+const PARTS: usize = 12;
+
+/// The first [`PARTS`] parts of `rest`, a path with its leading `/` taken off.
+fn first_parts(rest: &[u8]) -> ([&[u8]; PARTS], usize) {
+    let mut out: [&[u8]; PARTS] = [&[]; PARTS];
     let mut n = 0;
     for part in rest.split(|b| *b == b'/') {
         if n == out.len() {
@@ -402,6 +455,33 @@ mod tests {
         ("/home/dev/Maildir/new/1700000000.M1P2.host", Kind::MailSpool),
         ("/home/dev/.thunderbird/abc.default/Mail/Local Folders/Inbox", Kind::MailSpool),
         ("/home/dev/.thunderbird/abc.default/ImapMail/imap.example.com/INBOX", Kind::MailSpool),
+        ("/home/dev/.mbox", Kind::MailSpool),
+        ("/home/dev/.maildir/cur/1", Kind::MailSpool),
+        ("/home/dev/Mail/inbox/12", Kind::MailSpool),
+        ("/home/dev/mail/sent-mail", Kind::MailSpool),
+        ("/home/dev/.local/share/local-mail/inbox/cur/1.host", Kind::MailSpool),
+        ("/home/dev/.local/share/.local-mail.directory/lists/cur/1.host", Kind::MailSpool),
+        ("/home/dev/.local/share/akonadi_maildir_resource_0/inbox/cur/1", Kind::MailSpool),
+        ("/home/dev/.local/share/akonadi/file_db_data/12/3412_r1", Kind::MailSpool),
+        ("/home/dev/.claws-mail/imapcache/imap.example.com/dev/INBOX/12", Kind::MailSpool),
+        ("/home/dev/.sylpheed-2.0/imapcache/imap.example.com/dev/INBOX/12", Kind::MailSpool),
+        ("/home/dev/.local/share/evolution/mail/local/.Lists/cur/1", Kind::MailSpool),
+        ("/home/dev/.cache/evolution/mail/abc/folders/INBOX/cur/1", Kind::MailSpool),
+        ("/home/dev/.var/app/org.gnome.Evolution/data/evolution/mail/local/cur/1", Kind::MailSpool),
+        ("/home/dev/.local/share/geary/account_01/geary.db", Kind::MailSpool),
+        ("/home/dev/.var/app/org.gnome.Geary/data/geary/account_01/geary.db", Kind::MailSpool),
+        ("/home/dev/.config/Mailspring/edgehill.db", Kind::MailSpool),
+        ("/home/dev/snap/thunderbird/common/.thunderbird/abc.default/Mail/Local Folders/Inbox", Kind::MailSpool),
+        ("/home/dev/.var/app/org.mozilla.Thunderbird/.thunderbird/abc.default/ImapMail/imap.example.com/INBOX", Kind::MailSpool),
+        ("/var/mail/vhosts/example.com/dev/cur/1", Kind::MailSpool),
+        ("/var/vmail/example.com/dev/Maildir/cur/1", Kind::MailSpool),
+        ("/var/spool/imap/d/user/dev/1.", Kind::MailSpool),
+        ("/home/dev/.claws-mail/matcherrc", Kind::MailRule),
+        ("/home/dev/.sylpheed-2.0/filter.xml", Kind::MailRule),
+        ("/home/dev/.config/akonadi_mailfilter_agentrc", Kind::MailRule),
+        ("/home/dev/.config/evolution/mail/vfolders.xml", Kind::MailRule),
+        ("/home/dev/sieve/filters.sieve", Kind::MailRule),
+        ("/home/dev/.var/app/org.mozilla.Thunderbird/.thunderbird/abc.default/ImapMail/imap.example.com/msgFilterRules.dat", Kind::MailRule),
         ("/home/dev/.procmailrc", Kind::MailRule),
         ("/home/dev/.forward", Kind::MailRule),
         ("/home/dev/.qmail-lists", Kind::MailRule),
@@ -533,12 +613,21 @@ mod tests {
             "/etc/ssh/sshd_config",
             "/var/mail",
             "/var/mail/",
-            "/var/mail/dev/x",
-            "/var/spool/mail/dev/x",
+            "/var/mails/dev/x",
+            "/var/spool/mailman/dev/x",
+            "/srv/mail/dev/x",
             "/var/spool/cron/dev",
             "/home/dev/mbox2",
             "/home/dev/Maildirs/new/x",
-            "/home/dev/Mail/x",
+            "/home/dev/MAIL/x",
+            "/home/dev/app/Mail/x",
+            "/home/dev/app/mail/templates/welcome.html",
+            "/home/dev/mailer/index.js",
+            "/home/dev/.local/share/evolution/calendar/system/calendar.ics",
+            "/home/dev/.local/share/akonadi/akonadi.db",
+            "/home/dev/.claws-mail/clawsrc",
+            "/home/dev/.config/Mailspring/config.json",
+            "/home/dev/snap/thunderbird/common/.thunderbird/abc.default/prefs.js",
             "/home/dev/.qmail-",
             "/home/dev/.qmailx",
             "/home/dev/.sieves/x",
