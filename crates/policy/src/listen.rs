@@ -542,7 +542,6 @@ fn is_flask(l: &Listener<'_>) -> bool {
     flask && has(l.args, "run")
 }
 
-/// The risky pattern a listener matches, if any.
 /// What a program's name and arguments say of the TCP ports it listens on,
 /// read once for all of them: the program chooses how many it has of each.
 #[derive(Clone, Copy, Debug)]

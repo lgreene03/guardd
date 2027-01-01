@@ -229,6 +229,9 @@ impl Grouper {
             } else if b.rule == policy::outside::OTHER_APP_RULE && b.event == "helper" {
                 // And one helper after another.
                 &format!("helper {}", b.detail.as_deref().unwrap_or_default())
+            } else if b.rule == policy::tools::RULE {
+                // One program may do several of the acts named.
+                &format!("{} {} {}", b.rule, b.detail.as_deref().unwrap_or_default(), b.protected_path())
             } else {
                 b.protected_path()
             };
@@ -1330,6 +1333,13 @@ mod tests {
             b.detail = Some(helper.into());
             assert!(matches!(g.decide(&b, now), Action::Post(..)), "{helper}");
             assert_eq!(g.decide(&b, now), Action::Counted, "{helper}");
+        }
+        let mut g = Grouper::new(None);
+        (b.rule, b.event, b.file) = (policy::tools::RULE.into(), "exec".into(), "/bin/chmod".into());
+        for act in ["open-to-all", "set-id-given"] {
+            b.detail = Some(act.into());
+            assert!(matches!(g.decide(&b, now), Action::Post(..)), "{act}");
+            assert_eq!(g.decide(&b, now), Action::Counted, "{act}");
         }
     }
 
