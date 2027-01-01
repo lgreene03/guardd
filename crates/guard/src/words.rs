@@ -3081,7 +3081,7 @@ fn program_act(b: &Block) -> Act {
         _ => policy::tools::class_of(&b.file).map_or("a program Guard watches for", |(_, name)| name),
     };
     let worry = match class {
-        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger | Class::Guesser | Class::SecurityStopped | Class::RemoteControl) => Worry::Unusual,
+        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger | Class::Guesser | Class::SecurityStopped) => Worry::Unusual,
         _ => Worry::Unsaid,
     };
     Act::new(format!("running {name}"), format!("ran {name}"), "It was not run.").worry(worry)

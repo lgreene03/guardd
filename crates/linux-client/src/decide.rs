@@ -2556,6 +2556,10 @@ mod tests {
         // One program by two names is one program: the second is not told.
         assert_eq!(run(&a, "/usr/bin/mail").rule, None, "mail is mail.mailutils's");
         assert_eq!(run(&a, "/usr/bin/pinentry-gtk-2").rule, None, "one pinentry");
+        // One act starts both, and is told once.
+        assert_eq!(run(&a, "/usr/bin/vncserver").rule, Some("R-103"));
+        assert_eq!(run(&a, "/usr/bin/Xvnc").rule, None, "the server that vncserver starts");
+        assert_eq!(run(&a, "/opt/anydesk").rule, Some("R-103"), "another product");
         // Another program in the same session is told.
         assert_eq!(run(&a, "/usr/bin/hashcat").rule, Some("R-103"));
         // An ordinary run is the plain decision a session's exec is.

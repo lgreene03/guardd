@@ -414,7 +414,7 @@ impl Class {
 /// `import`, which ordinary work uses; `hydra` and `medusa`, each of which is
 /// another project's command too and is told by its arguments; and any name of a
 /// general tool.
-const NAMES: [(&str, Class); 151] = [
+const NAMES: [(&str, Class); 152] = [
     ("zenity", Class::Prompt),
     ("kdialog", Class::Prompt),
     ("yad", Class::Prompt),
@@ -563,6 +563,7 @@ const NAMES: [(&str, Class); 151] = [
     ("tigervncserver", Class::RemoteControl),
     ("wayvnc", Class::RemoteControl),
     ("krfb", Class::RemoteControl),
+    ("krdpserver", Class::RemoteControl),
     ("vino-server", Class::RemoteControl),
     ("gnome-remote-desktop-daemon", Class::RemoteControl),
     ("xrdp", Class::RemoteControl),
@@ -582,6 +583,10 @@ const FAMILIES: [(&str, &str, Class); 7] = [
     ("meshagent_", "meshagent", Class::RemoteControl),
     ("splashtop stream", "splashtop-streamer", Class::RemoteControl),
 ];
+
+/// `vncserver` is a script that starts one of the others, so one act runs two
+/// of these: they go by its name, and are told once.
+const VNC: [&str; 5] = ["vncserver", "tigervncserver", "xvnc", "xtigervnc", "xtightvnc"];
 
 impl Class {
     /// Whether programs of this class are scripts an interpreter is given, and
@@ -607,7 +612,7 @@ pub fn class_of(path: &str) -> Option<(Class, &'static str)> {
     // A load tool's name is short and common, so it is told whole: `ab.py` is
     // anyone's.
     if let Some(&(name, class)) = NAMES.iter().find(|(n, c)| *n == stem && (*c != Class::Loader || stem == folded)) {
-        return Some((class, name));
+        return Some((class, if VNC.contains(&name) { VNC[0] } else { name }));
     }
     FAMILIES.iter().find(|(start, _, _)| stem.len() > start.len() && stem.starts_with(start)).map(|&(_, name, class)| (class, name))
 }
@@ -690,7 +695,7 @@ mod tests {
             &[
                 "teamviewer", "teamviewerd", "teamviewer_service", "teamviewer_desktop", "anydesk", "rustdesk", "screenconnect", "srstreamer", "splashtop-streamer", "remoting_me2me_host",
                 "chrome-remote-desktop", "chrome-remote-desktop-host", "nxserver", "nxnode", "nxd", "meshagent", "dwagent", "x11vnc", "xvnc", "xtigervnc", "xtightvnc", "x0vncserver", "x0tigervncserver", "vncserver",
-                "tigervncserver", "wayvnc", "krfb", "vino-server", "gnome-remote-desktop-daemon", "xrdp",
+                "tigervncserver", "wayvnc", "krfb", "krdpserver", "vino-server", "gnome-remote-desktop-daemon", "xrdp",
             ],
         ),
     ];
@@ -698,6 +703,11 @@ mod tests {
     /// The classes a name gives, the others being a command's (`commands`).
     fn by_name(c: Class) -> bool {
         WANT.iter().any(|(k, _)| *k == c)
+    }
+
+    /// The name a program is told by.
+    fn told_as(name: &'static str) -> &'static str {
+        if matches!(name, "tigervncserver" | "xvnc" | "xtigervnc" | "xtightvnc") { "vncserver" } else { name }
     }
 
     fn every_name() -> Vec<(Class, &'static str)> {
@@ -714,9 +724,9 @@ mod tests {
     fn every_listed_name_is_its_class() {
         for (class, name) in every_name() {
             for dir in ["/usr/bin", "/usr/sbin", "/opt/x/bin", "/tmp/a b", "/home/dev/.cache"] {
-                assert_eq!(class_of(&format!("{dir}/{name}")), Some((class, name)), "{dir}/{name}");
+                assert_eq!(class_of(&format!("{dir}/{name}")), Some((class, told_as(name))), "{dir}/{name}");
             }
-            assert_eq!(class_of(name), Some((class, name)), "a bare name");
+            assert_eq!(class_of(name), Some((class, told_as(name))), "a bare name");
         }
     }
 
@@ -745,7 +755,7 @@ mod tests {
             let t = tag(kind);
             for (class, name) in every_name() {
                 let got = judge(&format!("/usr/bin/{name}"), Some(&t)).unwrap_or_else(|| panic!("{kind:?} {name}"));
-                assert_eq!((got.class, got.name), (class, name));
+                assert_eq!((got.class, got.name), (class, told_as(name)));
                 assert_eq!((got.decision.would, got.decision.rule), (Verdict::Log, Some(RULE)), "{kind:?} {name}");
                 assert_eq!(got.decision, decide(class, Some(&t)));
                 assert_eq!(got.decision.reason, class.reason());

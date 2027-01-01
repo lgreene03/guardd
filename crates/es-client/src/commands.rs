@@ -287,6 +287,8 @@ mod tests {
             assert_eq!(s.tells(&exec("b", 9, path), look()).len(), 1, "{path}: another session");
         }
         assert_eq!(seen("/bin/ls", &["ls", "-l"], "/bin/zsh", [Some(1), Some(2)]), None);
+        let mut told = |path: &str| s.tells(&exec("a", 7, path), seen(path, &["x"], "/bin/zsh", [None, None]).expect(path)).len();
+        assert_eq!((told("/opt/homebrew/bin/vncserver"), told("/opt/homebrew/bin/Xvnc"), told("/opt/homebrew/bin/anydesk")), (1, 0, 1), "one act that starts two is told once");
     }
 
     /// A script is run by its interpreter's file, and is told by its own name.

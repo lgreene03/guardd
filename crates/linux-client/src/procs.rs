@@ -3863,6 +3863,8 @@ mod tests {
         assert_eq!(python(&mut p, 302, "/home/dev/netexec.py"), []);
         assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/netexec", Setting::Told, &mut p.tools_told).is_none());
         assert_eq!(python(&mut p, 303, "/usr/bin/pip"), []);
+        assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/Xtigervnc", Setting::Told, &mut p.tools_told).is_some());
+        assert_eq!(python(&mut p, 304, "/usr/bin/vncserver"), [], "the script that starts it");
     }
 
     /// T1548.001: a folder's set-group-ID bit, and a mode copied from a file
