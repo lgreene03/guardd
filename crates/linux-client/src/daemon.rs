@@ -369,6 +369,8 @@ struct Notes {
     /// Which sessions have been told of a file that installing a package
     /// changes too (`policy::packaged`), shared with the worker's opens.
     packaged: Arc<Mutex<policy::persist::Told>>,
+    /// The files each session gave one new ending (R-014).
+    renames: crate::renames::Renames,
     shared: Arc<report::Shared>,
 }
 
@@ -1746,6 +1748,7 @@ pub fn run(config: Config) -> i32 {
                         trace_setting: config.traces,
                         traces: Arc::clone(&trace_state),
                         packaged: Arc::clone(&packaged_told),
+                        renames: Default::default(),
                         shared: Arc::clone(&shared),
                     })
                 }
@@ -5643,6 +5646,9 @@ fn on_note(n: &mut Notes, j: &mut Judging<'_>, note: notes::Note, kept: Option<(
     if kept.as_ref().is_none_or(|(_, unplaced)| *unplaced) {
         packaged_noted(n, j, &note);
     }
+    if kept.is_none() {
+        renamed_noted(n, j, &note);
+    }
     let (deleted, folder) = (note.mask & notes::FAN_DELETE != 0, note.mask & notes::FAN_ONDIR != 0);
     let idle = n.folders.is_idle() && !n.deferred.holds_folders();
     if deleted && (!folder || (idle && j.procs.writer(note.pid as u32) == Writer::NoSession)) {
@@ -5973,6 +5979,57 @@ fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     if let Some((decision, tag)) = told {
         told_removal(n, j, note, tag, path, decision);
     }
+}
+
+/// R-014 on the notes of a rename that gives a file one more ending: a session
+/// that gives many the same one is told of once (`renames.rs`), by its line, its
+/// record and its block. Where the process that made the rename has ended, as
+/// `mv` has, the block is under the session's first process.
+fn renamed_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
+    let Some(old) = n.renames.old_name(note) else { return };
+    let (Some(dir), Some(name)) = (&note.dir, note.name.as_deref().and_then(|name| std::str::from_utf8(name).ok())) else { return };
+    let pid = note.pid as u32;
+    let Writer::Session(tag) = j.procs.writer(pid) else { return };
+    let at = {
+        let Notes { dirs, group, .. } = &mut *n;
+        dirs.get(dir, &mut |f| group.path(f).map(|p| p.to_string_lossy().into_owned()))
+    };
+    let Some(at) = at else { return };
+    let at = at.trim_end_matches('/');
+    let (from, to) = (format!("{at}/{old}"), format!("{at}/{name}"));
+    let Some(given) = n.renames.renamed(j.projects, &tag, &from, &to) else { return };
+    let decision = policy::bulk::ONE_ENDING;
+    let read = |pid: u32| opener::Facts::read(&opener::ProcFs, pid, pid, true);
+    let (mut pid, mut token, mut facts) = (pid, j.procs.tag(pid).0, read(pid));
+    if facts.uid.is_none() {
+        (pid, token) = (tag.root_token.key.pid, tag.root_token);
+        facts = read(pid);
+    }
+    *j.seq += 1;
+    let (session, said) = (crate::telling::visible(tag.session.as_bytes()), crate::telling::visible(given.detail().as_bytes()));
+    j.log.session_line(
+        format!("told under {}: {}, {said}, by pid {pid} in a session started by {} ({session})", policy::bulk::RULE, decision.reason, tag.kind.describe()),
+        format!("told under {}: {}", policy::bulk::RULE, decision.reason),
+    );
+    let asked = Asked {
+        event: EventKind::AuthRename,
+        pid,
+        token,
+        parent: j.procs.parent_token(pid),
+        exe: facts.exe.clone(),
+        target: Target::Move { source: from, destination: to, folder: false, source_alias_of: None, destination_alias_of: None, counted_destination: false },
+        tag: Some(tag),
+        decision,
+        latency_us: 0,
+    };
+    let mut r = decide::record(j.run, *j.seq, j.mode, asked);
+    r.args = vec![given.detail()];
+    if let Some(users) = facts.users
+        && let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false)
+    {
+        lock(&n.shared.feed).offer(b);
+    }
+    j.log.record(r);
 }
 
 /// A removal, or another change known once it is made, told: its line in the

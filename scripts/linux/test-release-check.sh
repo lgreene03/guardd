@@ -155,7 +155,7 @@ devinstall_stub
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in outside-check: no SRC given"; exit 2; }
-lines pass: "${FAKE_OUTSIDE_PASS:-430}"
+lines pass: "${FAKE_OUTSIDE_PASS:-432}"
 lines FAIL: "${FAKE_OUTSIDE_FAIL:-0}"
 EOF
 } > "$G/scripts/linux/outside-check.sh"
@@ -724,14 +724,14 @@ for spec in attackcred:85:ATTACKCRED attackpersist:44:ATTACKPERSIST rootsession:
 	has_line "$step" FAIL && [ "$rc" = 1 ] && pass "$((least - 1)) of $step's $least cases: $step fails, exit 1" || fail "$step fewer: exit $rc: $(grep "^$step " "$out/summary.txt")"
 done
 # outside: outside-check.sh, Guard's own BPF programs with the real daemon
-# and sessions, counted against its 430, every case it judges on 7.0; where
+# and sessions, counted against its 432, every case it judges on 7.0; where
 # the bpf LSM does not run, as on 6.8 by default, one of them is not judged.
 # Its count has grown with each layer since its first passing run's 152; Neovim's and Flatpak's bus proxy's cases, and a
 # user namespace's where the account can make none, are notes, not counted.
 run outside -- outside
-grep -E -q "^outside +pass +[0-9]+s  430 passed, 0 failed, at least 430 expected$" "$out/summary.txt" && pass "outside runs outside-check.sh, at least 430 expected" || fail "outside: $(cat "$out/summary.txt" 2> /dev/null)"
-run outside-fewer FAKE_OUTSIDE_PASS=429 -- outside
-has_line outside FAIL && [ "$rc" = 1 ] && pass "429 of outside-check.sh's 430 cases: outside fails, exit 1" || fail "outside fewer: exit $rc: $(grep '^outside' "$out/summary.txt")"
+grep -E -q "^outside +pass +[0-9]+s  432 passed, 0 failed, at least 432 expected$" "$out/summary.txt" && pass "outside runs outside-check.sh, at least 432 expected" || fail "outside: $(cat "$out/summary.txt" 2> /dev/null)"
+run outside-fewer FAKE_OUTSIDE_PASS=431 -- outside
+has_line outside FAIL && [ "$rc" = 1 ] && pass "431 of outside-check.sh's 432 cases: outside fails, exit 1" || fail "outside fewer: exit $rc: $(grep '^outside' "$out/summary.txt")"
 run outside-failing FAKE_OUTSIDE_FAIL=1 -- outside
 has_line outside FAIL && [ "$rc" = 1 ] && pass "a failing case of outside-check.sh's: outside fails, exit 1" || fail "outside failing: exit $rc: $(grep '^outside' "$out/summary.txt")"
 run sshinstall -- sshagent-install

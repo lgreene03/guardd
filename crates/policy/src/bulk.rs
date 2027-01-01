@@ -51,6 +51,11 @@
 //! ([`Slow`]): once it has changed [`SLOW_LIMIT`] different files within
 //! [`SLOW_WINDOW`]. Files are counted there, not changes, so a file saved
 //! again and again is one.
+//!
+//! A session that gives many files one more ending, all the same one, as
+//! ransomware does to what it has encrypted, is told of once and never refused
+//! ([`Renames`]). Its own project counts there, which is left out of every
+//! count above, and no count above changes by it.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
@@ -657,6 +662,129 @@ impl Wide {
     }
 }
 
+/// How many files a session gives one new ending before the developer is told,
+/// as many as the analyser's own count of them (`RANSOM_RENAMES`).
+pub const RENAMES: usize = 20;
+/// How many endings are counted at once for a session; past that the one with
+/// the fewest files makes room, so that no others hide one given to many.
+pub const ENDINGS: usize = 8;
+
+/// The endings ordinary work adds to a name, in lower case: a copy set aside or
+/// a file not written whole yet, one switched off, a packed one and a template.
+const ADDED_BY_WORK: [&str; 18] =
+    ["bak", "bk", "backup", "old", "orig", "tmp", "swp", "disabled", "skip", "gz", "bz2", "xz", "zst", "br", "tmpl", "template", "j2", "erb"];
+
+pub const RENAMED: Protected = Protected { what: "files given one new ending", ..BULK };
+
+/// The decision for the rename [`Renames`] tells of: let through.
+pub const ONE_ENDING: Decision = Decision { would: Verdict::Log, rule: Some(RULE), reason: "many files given the same new ending" };
+
+/// A file name's ending in lower case, if it has one: letters and digits after
+/// its last dot, not digits alone, which number a log or a version.
+fn ending(name: &str) -> Option<String> {
+    let (stem, e) = name.rsplit_once('.')?;
+    let plain = !e.is_empty() && e.len() <= 16 && e.bytes().all(|b| b.is_ascii_alphanumeric()) && !e.bytes().all(|b| b.is_ascii_digit());
+    (plain && !stem.is_empty()).then(|| e.to_ascii_lowercase())
+}
+
+/// The ending a rename of the file `from` to `to` adds, if it is one to count:
+/// the old name, which had an ending already, with more after it, in the same
+/// folder, in `project` or the counted area, and not where tools keep what they
+/// make. An ending that replaces another is not counted, since moving a project
+/// from one language to another does the same.
+pub fn added_ending(platform: Platform, from: &str, to: &str, project: Option<&str>) -> Option<String> {
+    let more = to.strip_prefix(from)?.strip_prefix('.')?;
+    ending(from.rsplit('/').next()?)?;
+    let added = ending(to.rsplit('/').next()?).filter(|e| !more.contains('/') && !ADDED_BY_WORK.contains(&e.as_str()))?;
+    let parts = spelt(from)?;
+    let inside = project.filter(|p| crate::is_within(p, from)).and_then(spelt).map(|p| p.len());
+    let made = |(i, f): (usize, &&str)| {
+        let folded = model::name::fold(f);
+        GENERATED.contains(&folded.as_str()) || REPOSITORIES.contains(&folded.as_str()) || (i >= inside.unwrap_or(0) && BUILD_OUTPUTS.contains(f))
+    };
+    let kept = (inside.is_some() || in_area_on(platform, from)) && !parts.iter().enumerate().take(parts.len().saturating_sub(1)).any(made);
+    kept.then_some(added)
+}
+
+/// Files a session gave one new ending, and the folder they are all below.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renamed {
+    pub files: usize,
+    pub ending: String,
+    pub folder: String,
+}
+
+impl Renamed {
+    /// What the record and the block of [`ONE_ENDING`] say of it.
+    pub fn detail(&self) -> String {
+        format!("{} files to .{} in {}", self.files, self.ending, self.folder)
+    }
+
+    /// [`Renamed::detail`] read back.
+    pub fn read(detail: &str) -> Option<Renamed> {
+        let (files, rest) = detail.split_once(" files to .")?;
+        let (ending, folder) = rest.split_once(" in ")?;
+        let plain = ending.bytes().all(|b| b.is_ascii_alphanumeric()) && folder.starts_with('/');
+        plain.then_some(Renamed { files: files.parse().ok()?, ending: ending.to_owned(), folder: folder.to_owned() })
+    }
+}
+
+/// The deepest folder both of two folders are in or are.
+fn shared_folder(a: &str, b: &str) -> String {
+    let same = a.split('/').zip(b.split('/')).take_while(|(x, y)| x == y).map(|(x, _)| x).collect::<Vec<_>>().join("/");
+    if same.is_empty() { "/".to_owned() } else { same }
+}
+
+/// What one session gave new endings to, until it is told of.
+#[derive(Debug, Default)]
+struct Given {
+    endings: Vec<Renamed>,
+    told: bool,
+}
+
+/// The files each session gave a new ending, by its outermost session.
+#[derive(Debug)]
+pub struct Renames(Bounded<String, Given>);
+
+impl Default for Renames {
+    fn default() -> Self {
+        Renames(Bounded::new(SESSIONS))
+    }
+}
+
+impl Renames {
+    /// `session` gave the file `from` one more ending, `ending`
+    /// ([`added_ending`]): what to tell, once in the session, at [`RENAMES`]
+    /// files, or at the first past them that no other rule tells of (`untold`).
+    pub fn renamed(&mut self, session: &str, from: &str, ending: String, untold: bool) -> Option<Renamed> {
+        if self.0.get(session).is_none() {
+            self.0.insert(session.to_owned(), Given::default());
+        }
+        let given = self.0.get_mut(session).filter(|g| !g.told)?;
+        let folder = from.rsplit_once('/').map_or("", |(f, _)| f);
+        let at = match given.endings.iter().position(|e| e.ending == ending) {
+            Some(at) => at,
+            None => {
+                if given.endings.len() >= ENDINGS
+                    && let Some(fewest) = (0..given.endings.len()).min_by_key(|i| given.endings[*i].files)
+                {
+                    given.endings.swap_remove(fewest);
+                }
+                given.endings.push(Renamed { files: 0, ending, folder: folder.to_owned() });
+                given.endings.len() - 1
+            }
+        };
+        let e = &mut given.endings[at];
+        e.files += 1;
+        e.folder = shared_folder(&e.folder, folder);
+        if e.files < RENAMES || !untold {
+            return None;
+        }
+        given.told = true;
+        std::mem::take(&mut given.endings).into_iter().nth(at)
+    }
+}
+
 /// The decision for a counted change.
 pub fn decide(count: Count) -> Decision {
     let reason = match count {
@@ -1190,6 +1318,135 @@ mod tests {
         assert!(!counts_on(Platform::Linux, "/home/dev/work/app/src/main.rs", &project, &no_marker));
         assert!(!counts_on(Platform::Linux, "/home/dev/other/node_modules/x/index.js", &project, &no_marker));
         assert!(!counts_on(Platform::Linux, "/home/dev/other/target/debug/x", &project, &|_| true));
+    }
+
+    const APP: &str = "/Users/e2/work/app";
+
+    /// What one session is told of `n` renames in the project, each of `from`
+    /// to `to` with its number in place of `#`.
+    fn told_of(n: usize, from: &str, to: &str) -> Vec<Renamed> {
+        let mut r = Renames::default();
+        (0..n)
+            .filter_map(|i| {
+                let at = |name: &str| format!("{APP}/{}", name.replace('#', &i.to_string()));
+                let ending = added_ending(Platform::MacOs, &at(from), &at(to), Some(APP))?;
+                r.renamed("1.1", &at(from), ending, true)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn many_files_given_one_new_ending_are_told_of_once_the_project_included() {
+        let locked = |folder: &str, ending: &str| [Renamed { files: RENAMES, ending: ending.to_owned(), folder: folder.to_owned() }];
+        assert_eq!(told_of(RENAMES - 1, "src/f#.rs", "src/f#.rs.locked"), []);
+        assert_eq!(told_of(500, "src/f#.rs", "src/f#.rs.locked"), locked("/Users/e2/work/app/src", "locked"));
+        assert_eq!(told_of(30, "d#/f.docx", "d#/f.docx.LOCKED"), locked(APP, "locked"), "the folder all are below");
+        assert_eq!(told_of(30, "f#.docx", "f#.docx.id-#.crypt"), locked(APP, "crypt"), "by the last ending of several");
+        assert_eq!((ONE_ENDING.would, ONE_ENDING.rule), (Verdict::Log, Some(RULE)), "never refused");
+        assert_eq!(said_of(&ONE_ENDING), None);
+    }
+
+    /// Everyday work that renames as many files and is not told of.
+    #[test]
+    fn everyday_renames_of_many_files_are_not_told_of() {
+        for (from, to) in [
+            // One language or format to another: an ending replaced.
+            ("src/f#.js", "src/f#.ts"),
+            ("src/f#.jsx", "src/f#.tsx"),
+            ("docs/f#.md", "docs/f#.mdx"),
+            ("docs/f#.txt", "docs/f#.md"),
+            ("img/f#.jpeg", "img/f#.jpg"),
+            // A file with no ending given one.
+            ("docs/note#", "docs/note#.md"),
+            ("docs/v1.#", "docs/v1.#.md"),
+            // Copies set aside, by an editor or by hand.
+            ("src/f#.rs", "src/f#.rs.bak"),
+            ("src/f#.rs", "src/f#.rs.bk"),
+            ("src/f#.rs", "src/f#.rs.orig"),
+            ("src/f#.rs", "src/f#.rs.old"),
+            ("src/f#.rs", "src/f#.rs.tmp"),
+            ("src/f#.rs", "src/f#.rs.swp"),
+            ("src/f#.rs", "src/f#.rs~"),
+            ("src/f#.rs", "src/f#.rs.~1~"),
+            ("src/f#.rs", "src/f#.rs.20270101.bak"),
+            // Logs packed and turned over.
+            ("log/f#.log", "log/f#.log.gz"),
+            ("log/f#.log", "log/f#.log.zst"),
+            ("log/f#.log", "log/f#.log.xz"),
+            ("log/f#.log", "log/f#.log.br"),
+            ("log/f#.log", "log/f#.log.1"),
+            // Tests switched off, and files made templates.
+            ("test/f#.test.ts", "test/f#.test.ts.skip"),
+            ("conf/f#.yaml", "conf/f#.yaml.j2"),
+            // Written whole, then put in place by a package manager or a build.
+            ("f#.json.tmp", "f#.json"),
+            ("package-lock.json.#", "package-lock.json"),
+            ("Cargo.lock.tmp#", "Cargo.lock"),
+            (".git/objects/tmp_obj_#", ".git/objects/ab#"),
+            // In folders tools fill, whatever the ending.
+            (".git/f#.idx", ".git/f#.idx.keep"),
+            ("node_modules/p/f#.js", "node_modules/p/f#.js.map"),
+            ("web/Node_Modules/p/f#.js", "web/Node_Modules/p/f#.js.map"),
+            ("target/debug/f#.rlib", "target/debug/f#.rlib.part"),
+            ("build/f#.js", "build/f#.js.map"),
+            (".cache/f#.bin", ".cache/f#.bin.part"),
+            (".venv/lib/f#.py", ".venv/lib/f#.py.part"),
+            // Into another folder, which is a move.
+            ("f#.rs", "f#.rs.d/f.rs"),
+            ("src/f#.rs", "done/f#.rs.locked"),
+        ] {
+            assert_eq!(told_of(100, from, to), [], "{from} to {to}");
+        }
+    }
+
+    #[test]
+    fn a_new_ending_counts_in_the_project_and_the_counted_area_alone() {
+        let at = |platform, from: &str, project| added_ending(platform, from, &format!("{from}.locked"), project);
+        for (platform, from, project, counted) in [
+            (Platform::MacOs, "/Users/e2/Documents/a.docx", Some(APP), true),
+            (Platform::MacOs, "/Users/e2/Documents/a.docx", None, true),
+            (Platform::MacOs, "/Volumes/Work/a.docx", None, true),
+            (Platform::MacOs, "/private/tmp/app/a.docx", Some("/private/tmp/app"), true),
+            (Platform::MacOs, "/private/tmp/a.docx", Some(APP), false),
+            (Platform::MacOs, "/Users/e2/.cargo/registry/a.rs", Some(APP), false),
+            (Platform::MacOs, "/Users/e2/build/app/a.docx", Some("/Users/e2/build/app"), true),
+            (Platform::MacOs, "/Users/e2/work/app/node_modules/p/a.js", Some("/Users/e2/work/app/node_modules/p"), false),
+            (Platform::Linux, "/home/dev/work/app/a.docx", Some("/home/dev/work/app"), true),
+            (Platform::Linux, "/srv/app/a.docx", Some("/srv/app"), true),
+            (Platform::Linux, "/srv/app/a.docx", None, false),
+        ] {
+            assert_eq!(at(platform, from, project).is_some(), counted, "{from} {project:?}");
+        }
+    }
+
+    #[test]
+    fn a_rename_another_rule_tells_of_leaves_the_telling_to_the_next_and_each_session_has_its_own() {
+        let mut r = Renames::default();
+        let go = |r: &mut Renames, s: &str, e: &str, n: usize, untold: bool| (0..n).filter_map(|_| r.renamed(s, "/Users/e2/a/f.rs", e.to_owned(), untold)).map(|t| (t.files, t.ending)).collect::<Vec<_>>();
+        assert_eq!(go(&mut r, "1.1", "locked", RENAMES, false), []);
+        assert_eq!(go(&mut r, "2.2", "locked", RENAMES - 1, true), []);
+        assert_eq!(go(&mut r, "1.1", "locked", 1, true), [(RENAMES + 1, "locked".to_owned())]);
+        assert_eq!(go(&mut r, "1.1", "other", 5 * RENAMES, true), [], "once in a session");
+        // Bounded, and no crowd of other endings hides one given to many.
+        let told: Vec<_> = (0..RENAMES).flat_map(|i| [go(&mut r, "3.3", "locked", 2, true), go(&mut r, "3.3", &format!("e{i}"), 1, true)].concat()).collect();
+        assert_eq!(told, [(RENAMES, "locked".to_owned())]);
+        for i in 0..100 {
+            go(&mut r, "4.4", &format!("e{i}"), 1, true);
+        }
+        assert_eq!(r.0.get("4.4").map(|g| g.endings.len()), Some(ENDINGS));
+        assert_eq!(r.0.get("3.3").map(|g| (g.endings.len(), g.told)), Some((0, true)));
+    }
+
+    #[test]
+    fn what_is_told_of_a_new_ending_is_read_back() {
+        let r = Renamed { files: 20, ending: "locked".into(), folder: "/Users/e2/a in b/c".into() };
+        assert_eq!(r.detail(), "20 files to .locked in /Users/e2/a in b/c");
+        assert_eq!(Renamed::read(&r.detail()), Some(r));
+        for other in ["rename to /Users/e2/20 files to .locked in /x", COOLING, UNCOUNTED, WIDE_FAST.reason, "20 files to .a b in /x", "20 files to .a in x"] {
+            assert_eq!(Renamed::read(other), None, "{other}");
+        }
+        assert_eq!(shared_folder("/Users/e2/a", "/Users/e2/ab"), "/Users/e2");
+        assert_eq!(shared_folder("/a", "/b"), "/");
     }
 
     #[test]

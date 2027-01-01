@@ -271,7 +271,9 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         }
         (EventKind::AuthRename | EventKind::AuthLink, Target::Move { source, destination, counted_destination, .. }) if rule == policy::bulk::RULE => {
             let event = if rec.event == EventKind::AuthRename { "rename" } else { "link" };
-            (event, if *counted_destination { destination } else { source }.clone(), None, Some(policy::bulk::BULK))
+            // Many files given one new ending, told after the rename.
+            let given = rec.args.first().is_some_and(|a| policy::bulk::Renamed::read(a).is_some());
+            (event, if *counted_destination { destination } else { source }.clone(), None, Some(if given { policy::bulk::RENAMED } else { policy::bulk::BULK }))
         }
         (EventKind::AuthExec, Target::Process(p)) if rule == policy::START_AGENT.rule => {
             ("exec", p.path.clone(), None, Some(policy::START_AGENT))
@@ -1101,6 +1103,20 @@ mod tests {
         assert_eq!(block_of(&bulk, ME, None, 1).expect("a block").detail, None);
         let b = block_of(&bulk, ME, None, 1).expect("a block");
         assert_eq!((b.rule.as_str(), b.what.as_str(), b.credential.as_str(), b.tier), ("R-014", policy::bulk::BULK.what, policy::bulk::BULK.credential.name(), 0));
+    }
+
+    /// Many files given one new ending (R-014) are a block told of a rename,
+    /// that says how many, the ending and the folder, as the Mac's.
+    #[test]
+    fn many_files_given_one_new_ending_are_a_block_that_says_so() {
+        let given = policy::bulk::Renamed { files: 20, ending: "locked".into(), folder: "/home/dev/app".into() };
+        let mut r = open(Some("800.1"), "/x", None, Answer::Allow, Verdict::Log, Some("R-014"));
+        r.event = EventKind::AuthRename;
+        r.target = Target::Move { source: "/home/dev/app/a.rs".into(), destination: "/home/dev/app/a.rs.locked".into(), folder: false, source_alias_of: None, destination_alias_of: None, counted_destination: false };
+        r.args = vec![given.detail()];
+        let b = block_of(&r, ME, None, 1).expect("a block");
+        assert_eq!((b.outcome, b.event.as_str(), b.file.as_str(), b.what.as_str()), (Outcome::Told, "rename", "/home/dev/app/a.rs", policy::bulk::RENAMED.what));
+        assert_eq!(b.detail.as_deref().and_then(policy::bulk::Renamed::read), Some(given));
     }
 
     /// A session's refused move of a folder that holds credentials, or of a

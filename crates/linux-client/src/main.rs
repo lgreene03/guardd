@@ -82,6 +82,7 @@ mod pidfd;
 mod polkit;
 mod procfs;
 mod procs;
+mod renames;
 mod report;
 mod script_reads;
 mod secret_items;

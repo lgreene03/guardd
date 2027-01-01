@@ -371,11 +371,13 @@ pub fn reason(b: &Block, platform: Platform) -> Option<String> {
 
 /// Whether what a told block says was done is one the system reports only once
 /// it is done, so that Guard could not have refused it: a trace or a thread
-/// told on the Mac, and a record of what happened removed on Linux.
+/// told on the Mac, and on Linux a record of what happened removed and the
+/// renames of R-014's one new ending.
 pub(crate) fn reported_after(b: &Block, platform: Platform) -> bool {
     match layer(b) {
         Some(Layer::Reach) => matches!(b.event.as_str(), "trace" | "thread"),
         Some(Layer::Traces) => platform == Platform::Linux && matches!(b.event.as_str(), "delete" | "rename"),
+        Some(Layer::Bulk) => platform == Platform::Linux && renamed_many(b).is_some(),
         _ => false,
     }
 }
@@ -405,6 +407,7 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
         Some(Layer::Planting) if in_its_project(b) => "an agent may change these inside its own project, so Guard tells you and does not stop it",
         None if b.rule == policy::reads::RULE => "an agent may be asked what was run before, so Guard tells you the first time in a session and does not stop it",
         Some(Layer::Settings) if b.event == "unmark" => "installers and package managers do this as ordinary work, so Guard tells you and does not stop it",
+        Some(Layer::Bulk) if renamed_many(b).is_some() => "renaming many files is ordinary work too, so Guard tells you and does not stop it",
         Some(Layer::Bulk) if changed_widely(b).is_some() => "it was started in a home folder, so Guard has no project to tell its work from your files by",
         Some(Layer::Bulk) if !bulk_told_at_any_pace(b) => "it was slower than what Guard stops",
         Some(Layer::Volume) if b.kind.class() == model::OriginClass::Package => {
@@ -1492,12 +1495,27 @@ fn changed_widely(b: &Block) -> Option<(String, bool)> {
     (b.outcome == Outcome::Told).then_some((count, many))
 }
 
+/// The files a session gave one new ending (R-014), where the block tells of
+/// that.
+pub(crate) fn renamed_many(b: &Block) -> Option<policy::bulk::Renamed> {
+    policy::bulk::Renamed::read(b.detail.as_deref()?).filter(|_| b.rule == policy::bulk::RULE && b.outcome == Outcome::Told)
+}
+
+/// What that session did, as a phrase that follows "to", the folder as `named`
+/// gives it.
+fn renamed_to(r: &policy::bulk::Renamed, named: impl Fn(&str) -> String) -> String {
+    format!("add “.{}” to the names of {} files in {}", r.ending, r.files, named(&r.folder))
+}
+
 /// What a bulk-change block (R-014) was about, as a phrase that follows
 /// "tried to": a move, with where it went; a creation date set; a project
 /// marker made beside a build folder; or a deletion or rewrite.
 fn bulk_tried(b: &Block, home: Option<&str>) -> String {
     const PAST: &str = "past its limit on changes to files outside its project";
     let path = shown(&b.file, home);
+    if let Some(r) = renamed_many(b) {
+        return renamed_to(&r, |folder| shown(folder, home));
+    }
     if b.outcome == Outcome::Told {
         let among = if b.event == policy::bulk::MANY { String::new() } else { format!(", {path} among them") };
         if bulk_told_at_any_pace(b) {
@@ -2672,6 +2690,7 @@ fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
         Layer::Connect => format!("connect to {path}"),
         Layer::Volume if b.event == "open" => format!("read {path}"),
         Layer::Volume => format!("write to {path}"),
+        Layer::Bulk if let Some(r) = renamed_many(b) => renamed_to(&r, |folder| place(folder, home)),
         Layer::Bulk if b.outcome == Outcome::Told => bulk_tried(b, home),
         Layer::Bulk if bulk_refusal(b) == BulkRefusal::PastLimit => format!("change {path}"),
         Layer::Bulk if bulk_refusal(b) == BulkRefusal::Cooling => format!("change {path}"),
@@ -2891,6 +2910,10 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
 /// passed, so the changes under it were made (`bulk_note`).
 fn bulk_act(b: &Block, home: Option<&str>) -> Act {
     let act = |kept: String| Act::new("changing many files", "changed many files", kept);
+    if renamed_many(b).is_some() {
+        return Act::new("renaming many files", "renamed many files", String::new())
+            .if_allowed("If you did not ask for this, stop the agent and check your files against a backup.");
+    }
     if let Some((_, opened)) = changed_widely(b) {
         return Act::new("changing many files", if opened { "asked to change many files" } else { "changed many files" }, String::new())
             .if_allowed("Start the agent in its project's folder, so that Guard can stop this.");
@@ -3201,6 +3224,7 @@ fn agent_tried(b: &Block, home: Option<&str>) -> String {
             (Layer::Network, _) if !raw_socket(b) => format!("connect to {}", reached_at(b)),
             // Not how many it takes, nor how fast, which would say how far a
             // session may go unnoticed.
+            (Layer::Bulk, _) if renamed_many(b).is_some() => "give many files one new ending".to_owned(),
             (Layer::Bulk, _) if b.outcome == Outcome::Told => "change many files outside its project".to_owned(),
             _ => layer_tried(b, l, home),
         };
@@ -6760,6 +6784,33 @@ pub(crate) mod tests {
         assert!(!log_line(&many, None).contains("among them"));
         let told = agent_message(&b, Some("/Users/e2"));
         assert!(told.ends_with("(rule R-014). Nothing was refused."), "{told}");
+    }
+
+    #[test]
+    fn many_files_given_one_new_ending_are_told_with_the_count_the_ending_and_the_folder() {
+        let given = policy::bulk::Renamed { files: 20, ending: "locked".into(), folder: "/Users/e2/work/app".into() };
+        let mut b = planted("rename", "/Users/e2/work/app/a.rs", policy::bulk::RENAMED.what);
+        b.rule = "R-014".into();
+        b.credential = "files".into();
+        b.outcome = Outcome::Told;
+        b.detail = Some(given.detail());
+        let home = Some("/Users/e2");
+        for (platform, came, why) in [
+            (Platform::MacOs, "Guard allowed it.", "renaming many files is ordinary work too, so Guard tells you and does not stop it"),
+            (Platform::Linux, "Guard could not stop this one.", "the system reports this only once it is done, so Guard could tell you and not stop it"),
+        ] {
+            let (title, body) = notification_on(&b, home, platform);
+            assert_eq!(title, "Claude Code renamed many files");
+            assert!(body.contains(came) && body.contains("It used “zsh” to add “.locked” to the names of 20 files in “~/work/app”."), "{body}");
+            assert!(body.contains("If you did not ask for this, stop the agent and check your files against a backup."), "{body}");
+            assert_eq!(told_why(&b, platform), Some(why));
+        }
+        let line = log_line(&b, home);
+        assert!(line.contains("Allowed “zsh” to add “.locked” to the names of 20 files in “~/work/app” (files given one new ending, rule R-014)"), "{line}");
+        let inside = agent_message(&b, home);
+        assert!(inside.contains("trying to give many files one new ending (rule R-014). Nothing was refused."), "{inside}");
+        // A refusal is never told so, whatever it carries.
+        assert_eq!(notification(&Block { outcome: Outcome::Denied, ..b }, None).0, "Claude Code was stopped changing many files");
     }
 
     #[test]
