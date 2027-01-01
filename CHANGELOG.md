@@ -20,7 +20,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - For install and build scripts, writing the files agents read as their instructions, such as `CLAUDE.md`, and reading a private key left in your home.
 - On macOS, changing the Mac’s own settings, such as its firewall, and writing to, moving or deleting its logs.
 - Opening a disk’s device for writing. On macOS, `hdiutil` and `diskutil image` can still make a disk image.
-- On macOS, an install or build script’s changes to an application in `/Applications` or `~/Applications`.
+- On macOS, an install or build script’s changes to an installed application, wherever it is kept outside the project, to the folders programs share libraries from, and to what the Dock holds.
 - `sudo` and the other usual ways to root.
 - Changing or stopping Guard.
 - Changing many files outside the project at once.
@@ -32,8 +32,10 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - A session’s first read from and first write to each removable disk or network share outside its project.
 - On Linux, a session that opens a raw or packet socket, as a tool that watches the network does, once in a session.
 - Changes to editor settings, MCP server lists and git hooks in the project.
-- On macOS, an agent’s changes to an installed application, once for each application in a session.
-- Files and programs with misleading names.
+- On macOS, an agent’s changes to an installed application, wherever it is kept outside the project, once for each application in a session.
+- On macOS, a library an agent puts in `/Library/Frameworks`, `~/Library/Frameworks`, `/usr/local/lib` or Homebrew’s folders, once for each place in a session, and its change to what the Dock holds, once in a session.
+- On macOS, a package a session has the system install, and a program it starts with a library set to be loaded into it.
+- Files and programs with misleading names, and on macOS a copy of a system program signed again under another name, and a program whose signature is not valid or claims to be Apple’s.
 - On macOS, a session’s removal of the mark that has macOS check a downloaded file before it opens, outside its project, once for each folder or application in a session.
 - On macOS, a session’s signal that ends or pauses a program outside it, such as a server in another terminal, once for each program in a session.
 - On Linux, a command that changes the firewall, the audit’s rules or SELinux’s mode, and on both systems one that changes a kernel setting.
