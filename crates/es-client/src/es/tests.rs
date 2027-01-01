@@ -2697,7 +2697,7 @@ fn signed_fields_keep_their_bits() {
 
 /// R-033 only adds: with the rule off the list is what it was, in its
 /// order, and with it on the same list holds the events more, the task
-/// control port, suspension and the task read port, then the two
+/// control port, suspension and the task read port, then the three
 /// notices, and only with the boundary, which every other decision here
 /// needs too.
 #[test]
@@ -2718,6 +2718,7 @@ fn the_other_process_events_are_added_to_what_was_subscribed_and_take_none_away(
                 es_event_type_t::ES_EVENT_TYPE_AUTH_GET_TASK_READ,
                 es_event_type_t::ES_EVENT_TYPE_NOTIFY_TRACE,
                 es_event_type_t::ES_EVENT_TYPE_NOTIFY_REMOTE_THREAD_CREATE,
+                es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL,
             ],
             "{settings:?}"
         );
@@ -2730,6 +2731,7 @@ fn the_other_process_events_are_added_to_what_was_subscribed_and_take_none_away(
             es_event_type_t::ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME,
             es_event_type_t::ES_EVENT_TYPE_NOTIFY_TRACE,
             es_event_type_t::ES_EVENT_TYPE_NOTIFY_REMOTE_THREAD_CREATE,
+            es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL,
         ]
     );
     for exec in [ExecEvents::Auth, ExecEvents::Notify] {
@@ -4496,7 +4498,8 @@ fn each_decision_is_called_where_it_is_made() {
         // What a session's program reaches of the screen, the clipboard
         // and the input devices, and nothing else that connects.
         (es, "fn handle(", &["Service::Reached(what)) => on_reached(ctx, msg, EventKind::NotifyXpcConnect, (Some(what), said, domain), entry),", "policy::input::device(class.as_encoded_bytes())"]),
-        (es, "fn take(ctx: &Ctx,", &["if lane == MAIN && passed_over(&msg, &ctx.root_helpers) {\n        return;\n    }\n    let seq = "]),
+        (es, "fn take(ctx: &Ctx,", &["if lane == MAIN && passed_over(&msg, &ctx.root_helpers) {\n        return;\n    }\n", "ES_EVENT_TYPE_NOTIFY_SIGNAL {\n        let Some(place) = ctx.signals.take() else { return };", "\n    };\n    let seq = "]),
+        (es, "fn work_message(", &["place: _place } = job;"]),
         (es, "fn handle(", &["match policy::outside::service(name.as_encoded_bytes(), |n| ctx.root_helpers.holds(n)) {", "Service::Helper) => on_helper(ctx, msg, (said, domain), entry),"]),
         (es, "fn on_helper(", &["if let Some((agent, d)) = helper_told(&ctx.layers.told, agent, &name) {\n        tell_service(ctx, msg, EventKind::NotifyXpcConnect, agent, "]),
         // A container engine is noted as told only once this has
@@ -4506,6 +4509,9 @@ fn each_decision_is_called_where_it_is_made() {
         // The removal of the download mark, and of no other attribute.
         (es, "fn passed_over(", &["es_event_type_t::ES_EVENT_TYPE_NOTIFY_DELETEEXTATTR", "Some(Event::NotifyDeleteExtAttr(d)) => d.extattr() != policy::settings::DOWNLOAD_MARK,"]),
         (es, "fn handle(", &["if d.extattr() == policy::settings::DOWNLOAD_MARK {\n                on_unmarked(ctx, msg, &d.target(), entry);"]),
+        // A signal that stops a program, and no other, nor one inside the
+        // sender's process group.
+        (es, "fn passed_over(", &["es_event_type_t::ES_EVENT_TYPE_NOTIFY_SIGNAL", "Some(Event::NotifySignal(s)) => !policy::reach::stops(s.sig()) || msg.process().group_id() == s.target().group_id(),"]),
         (
             es,
             "fn on_unmarked(",
@@ -7325,7 +7331,7 @@ fn the_status_is_given_the_configured_network_switches() {
     assert!(run.contains("network: crate::net_tell::switches_reported(&config.network),"));
 }
 
-/// R-033's three events are decided by its own module, the late path
+/// R-033's events are decided by its own module, the late path
 /// hands them to it with lineage's currency, and start-up and shutdown
 /// say what the rule is and let through. Each is in code that needs
 /// Endpoint Security, so this reads it.
@@ -7339,6 +7345,7 @@ fn the_main_client_hands_the_other_process_events_to_the_rule() {
         "Event::AuthProcSuspendResume(_)",
         "Event::NotifyTrace(_)",
         "Event::NotifyRemoteThreadCreate(_)",
+        "Event::NotifySignal(_)",
         "=> reach::handle(ctx, client, msg, entry)",
     ] {
         assert!(handle.contains(arm), "handle no longer has {arm}");
@@ -7397,7 +7404,7 @@ fn the_handler_publishes_each_queued_fork_and_exec_in_atomics_alone_after_the_qu
     assert_eq!(take.matches("ctx.edges.publish(seq, ctx.order.floor(), edge)").count(), 1);
     let (read, moved, offered, published) = (
         take.find("edge_of(&msg)").expect("read"),
-        take.find("Job { msg, client, entry, watch, seq, misses: ctx.copies.misses() }").expect("moved"),
+        take.find("Job { msg, client, entry, watch, seq, misses: ctx.copies.misses(), place }").expect("moved"),
         take.find(".offer(").expect("offered"),
         take.find("ctx.edges.publish(").expect("published"),
     );

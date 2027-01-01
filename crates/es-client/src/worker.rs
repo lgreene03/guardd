@@ -7,7 +7,8 @@
 //! (`watchdog`).
 
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
@@ -114,11 +115,46 @@ impl<J> Intake<J> {
     }
 }
 
+/// How much of a queue one kind of message may fill, so that a program that
+/// makes that kind cheaply does not fill it for the rest.
+pub struct Share {
+    waiting: Arc<AtomicUsize>,
+    most: usize,
+    /// Those turned away.
+    pub over: AtomicU64,
+}
+
+/// A message's place in a [`Share`], given up when its job is dropped.
+pub struct Place(Arc<AtomicUsize>);
+
+impl Share {
+    pub fn new(most: usize) -> Share {
+        Share { waiting: Arc::default(), most, over: AtomicU64::new(0) }
+    }
+
+    /// A place for one more message, or none while the share is full. Never
+    /// waits.
+    pub fn take(&self) -> Option<Place> {
+        let place = Place(Arc::clone(&self.waiting));
+        if self.waiting.fetch_add(1, Ordering::Relaxed) >= self.most {
+            self.over.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        Some(place)
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::watchdog::{self, Responder, Ticket, Watch, Watchdog};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
     fn wait_for(what: &str, done: impl Fn() -> bool) {
@@ -164,6 +200,30 @@ mod tests {
         assert_eq!(*seen.lock().unwrap(), [0, 1, 2, 3, 5]);
         // Closed twice does no harm.
         q.close();
+    }
+
+    /// One kind of message fills its share of the queue and no more: past it one
+    /// is turned away and counted, while the queue takes the rest, and a place
+    /// is free again once its job is done with, a panic in it or not.
+    #[test]
+    fn one_kind_of_message_fills_no_more_than_its_share_of_the_queue() {
+        let (q, rx) = Intake::<Option<Place>>::new(5);
+        let share = Share::new(2);
+        for _ in 0..2 {
+            assert!(q.offer(Some(share.take().expect("room in its share"))).is_ok());
+        }
+        for _ in 0..1000 {
+            assert!(share.take().is_none(), "its share is full");
+        }
+        assert_eq!((q.queued(), share.over.load(Ordering::Relaxed)), (2, 1000));
+        for _ in 0..3 {
+            assert!(q.offer(None).is_ok(), "the rest of the queue is the others'");
+        }
+        q.close();
+        q.work(rx, |place| assert!(place.is_none(), "a panic with a place held"));
+        let held: Vec<Place> = (0..2).filter_map(|_| share.take()).collect();
+        assert_eq!(held.len(), 2, "every place is given back");
+        assert!(share.take().is_none());
     }
 
     /// A panic on one message does not end the worker.

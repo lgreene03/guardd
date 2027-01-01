@@ -400,6 +400,10 @@ R-033 reading another program's memory | read another program's memory | The oth
     task, suspend, exec
 R-033 running code in another program | ran code in another program | The other program was not touched. | Unsaid | - | -
     thread (after, macOS) (after, Linux)
+R-033 signalling another program to end | signalled another program to end | The other program was not touched. | Unsaid | - | If you did not ask for this, stop the agent and check that program still works.
+    stop
+R-033 signalling another program to pause | signalled another program to pause | The other program was not touched. | Unsaid | - | If you did not ask for this, stop the agent and check that program still works.
+    stop
 R-033 suspending another program | suspended another program | The other program was not touched. | Unsaid | - | -
     task, suspend, exec
 R-033 taking control of another program | took control of another program | The other program was not touched. | Unsaid | - | -

@@ -475,6 +475,14 @@ fn server_signal(sig: i32, agent: Option<&model::AgentTag>, unrecorded: bool, ta
     }
 }
 
+/// Whether a signal to `target` from a session is this client's to refuse: to
+/// Guard's own program, or to an SSH agent or a server R-016 keeps at a path
+/// this client is sent the signals of.
+pub(super) fn keeps(target: &model::ProcessInfo) -> bool {
+    let sent = |(literals, prefixes): (Vec<String>, Vec<String>)| literals.contains(&target.path) || prefixes.iter().any(|p| target.path.starts_with(p.as_str()));
+    tamper::is_guard(&target.path) || (runs_ssh_agent(target) && sent(policy::ssh_agent_targets())) || (runs_server(target).is_some() && sent(policy::outside::server_targets()))
+}
+
 /// On the late path: whether a signal `sig` from the process `pid` to the
 /// process `target` is refused because `target` runs a server R-016 keeps:
 /// whoever asks but launchd, pid 1, as for an SSH agent, so that the
@@ -1645,6 +1653,13 @@ mod tests {
         assert!(!late_server_signal_refused(0, &ssh, 812));
         let d = server_signal(libc::SIGTERM, None, true, None);
         assert_eq!(d.reason, "a signal to a server R-016 keeps from a process whose session is not yet known");
+        for p in [&ssh, &tmux, &nvim, &emacs, &agent, &target("/Library/Application Support/Guard/bin/guardd", None, false)] {
+            assert!(keeps(p), "{}", p.path);
+        }
+        // A server at a path this client is sent no signal of is not refused.
+        for p in [&sleep, &target("/Users/dev/nvim-macos/bin/nvim", Some("nvim"), false), &target("/opt/homebrew/Cellar/tmux/3.5a/bin/other", None, false)] {
+            assert!(!keeps(p), "{}", p.path);
+        }
         let (literals, prefixes) = policy::outside::server_targets();
         for p in &literals {
             assert!(runs_server(&target(p, None, true)).is_some(), "{p}");

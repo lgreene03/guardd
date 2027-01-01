@@ -38,6 +38,10 @@
 #     gets a record of its own for each, the victim's named, and Apple's ps
 #     asked about the same gets one aggregate counting them; Apple's ps asking
 #     about a process built to be debugged gets a record of its own;
+#   - a session's SIGTERM to two sleeps of the developer's goes on and is told
+#     once, for the program; the developer's own to another leaves no record; of
+#     a session's to a program it started, which it is shown to be the owner of,
+#     and to a sleep of the developer's, only the second is told;
 #   - four refused requests for different processes do not trip the probing
 #     tripwire, five do, told;
 #   - Apple's vmmap, heap, leaks, stringdups, footprint and sample, as the
@@ -127,9 +131,10 @@ set -eu
 # nine: 42. The late sudo step adds, for each of its
 # four launchers, that its sudo was answered inside the hold and that it ended as
 # wanted, two, and for the developer's two that no refusal was recorded, one
-# more, ten. macOS 26 and 27 both passed 179 with every step, the stop line's
-# case among them, so the floor is one less.
-FLOOR=178
+# more, ten. The stops step has eight: two for each of its first two rounds
+# and four for the third. A whole run has 187, the stop line's case among them, so
+# the floor is one less.
+FLOOR=186
 
 usage="usage: reach-check.sh VM OUT"
 vm="${1:?$usage}"
@@ -233,6 +238,8 @@ echo "6. The debugger: a child, an outside process, suspension, the read port, t
 step debugger
 echo "7. A script inside the agent, the agent's own process, another session's"
 step nested
+echo "   Programs sent a signal that ends them: the developer's, and a session's own"
+step stops
 echo "8. The probing tripwire: four refusals, then five"
 step tripwire
 echo "9. A session's own program asking about Apple's decoys and a victim, and Apple's ps asking about the same"

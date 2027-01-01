@@ -13,7 +13,7 @@
 //!
 //! The removal of a downloaded file's mark is told, by the event Endpoint
 //! Security gives once it is done, once for each session and folder
-//! ([`Unmarked`]).
+//! ([`unmarked`]).
 
 use std::sync::{Mutex, PoisonError};
 
@@ -22,6 +22,7 @@ use policy::outside::Run;
 pub use policy::settings::Tool;
 
 use crate::record::Args;
+use crate::told_once::ToldOnce;
 
 /// Whether the arguments of an exec of `tool`, or of `run`, are read to the
 /// wide bound (`record::read_args_wide`): the settings programs' options and
@@ -30,19 +31,11 @@ pub fn wide(tool: Option<Tool>, run: Option<Run>) -> bool {
     tool.is_some() || run == Some(Run::Ask(policy::outside::Asker::Osascript))
 }
 
-/// Where each session was told of a downloaded file's mark removed: each place
-/// once, and so many in all.
-#[derive(Default)]
-pub struct Unmarked {
-    once: policy::persist::Told,
-    count: policy::disguise::Told,
-}
-
 /// What the removal of the mark of the file at `path`, a `folder` or not, is
 /// told as, or none for one in the session's project, at a place it was told of
 /// or past the most a session is told. A session within another is judged by
 /// the outer one's project and counted as the outer one.
-pub fn unmarked(state: &Mutex<Unmarked>, projects: &Mutex<policy::persist::Projects>, agent: &AgentTag, path: &str, folder: bool) -> Option<policy::Decision> {
+pub fn unmarked(state: &Mutex<ToldOnce>, projects: &Mutex<policy::persist::Projects>, agent: &AgentTag, path: &str, folder: bool) -> Option<policy::Decision> {
     let session = policy::bulk::excluded_session(agent);
     let d = match projects.lock().unwrap_or_else(PoisonError::into_inner).whole(session) {
         policy::persist::Project::Known { project, .. } => policy::settings::decide_unmark(path, Some(project), Some(agent)),
@@ -51,21 +44,7 @@ pub fn unmarked(state: &Mutex<Unmarked>, projects: &Mutex<policy::persist::Proje
     d.rule?;
     let place = policy::settings::unmarked_place(path, folder)?;
     let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-    if state.once.seen(session, &place) {
-        return None;
-    }
-    if !state.count.room(session) {
-        state.count.over += 1;
-        return None;
-    }
-    if state.count.spend(session) {
-        model::stderr_line!(
-            "guardd: {} places where session {session} removed a downloaded file's mark are told ({}), the most for one session; it is told no more of them",
-            policy::disguise::MAX_TOLD,
-            policy::settings::RULE
-        );
-    }
-    state.once.first(session, &place).then_some(d)
+    state.first(session, &place, policy::settings::RULE, "places where it removed a downloaded file's mark").then_some(d)
 }
 
 /// Where and as whom an exec runs: its working folder, if it is known, and
@@ -509,7 +488,7 @@ mod tests {
     /// agent's project.
     #[test]
     fn a_removed_download_mark_is_told_once_for_each_session_and_folder() {
-        let (state, projects) = (Mutex::new(Unmarked::default()), project("800.2", "/Users/dev/app"));
+        let (state, projects) = (Mutex::new(ToldOnce::default()), project("800.2", "/Users/dev/app"));
         let agent = tag(AgentKind::ClaudeCode);
         let tell = |t: &AgentTag, path: &str| unmarked(&state, &projects, t, path, false).map(|d| (d.would, d.rule));
         let told = Some((Verdict::Log, Some("R-037")));
@@ -538,7 +517,7 @@ mod tests {
     /// holds, and no session is told of more than so many places.
     #[test]
     fn a_recursive_removal_is_one_line_and_a_session_is_told_of_so_many() {
-        let (state, projects) = (Mutex::new(Unmarked::default()), Mutex::default());
+        let (state, projects) = (Mutex::new(ToldOnce::default()), Mutex::default());
         let agent = tag(AgentKind::ClaudeCode);
         let count = |paths: &mut dyn Iterator<Item = String>| paths.filter(|p| unmarked(&state, &projects, &agent, p, false).is_some()).count();
         assert_eq!(count(&mut (0..400).map(|n| format!("/Applications/Stand.app/Contents/Resources/{n}/x"))), 1);
