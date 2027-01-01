@@ -1,8 +1,9 @@
 #!/bin/sh
 # Host test of the cases of scripts/linux/network-check.sh that count
 # what a session sends, amounts_cases, and of those that say what kind of
-# service an address is, name_kinds_cases and port_kinds_cases. Runs on the host, with no VM and no
-# root, and starts no guardd-linux: the functions and the helpers they use are
+# service an address is, name_kinds_cases and port_kinds_cases. Runs on the
+# host, with no VM and no root, and starts no guardd-linux: the functions and
+# the helpers they use are
 # taken from the check as they are written, its sessions are stand-ins that
 # write the lines guardd-linux would, and each way guardd-linux could be wrong
 # must fail a case. The words it looks for are held to the product's source,

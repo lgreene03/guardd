@@ -1195,9 +1195,8 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
             let asked = decide_ask(asker, args, whole, agent);
             // Code from outside asking another application to act is
             // refused, under R-018 itself, before R-021 is asked, since
-            // R-018 is a rule no foothold setting tells. An open that only
-            // connects to another machine runs nothing outside the session, so
-            // it is told of here too.
+            // R-018 is a rule no foothold setting tells. An open of what only
+            // connects to another machine is told of here too.
             let only_reaches = asker == Asker::Open && whole && matches!(opens(args), Some(Opens::Screen | Opens::Files));
             if asked.would != Verdict::Allow && !only_reaches && agent.is_some_and(|t| t.profile().asking_refused) {
                 return Decision {
@@ -1276,7 +1275,7 @@ pub fn asker_on(system: Platform, path: &str, signing_id: Option<&str>, platform
 /// URL, and a script the Python Launcher, Jar Launcher or Terminal runs.
 /// Known by name alone: Guard does not look at the file, so an executable
 /// with no extension, which Terminal also runs, is not told.
-const RUNS_COMMANDS: [&str; 14] = [
+const RUNS_COMMANDS: [&str; 16] = [
     ".app",
     ".terminal",
     ".command",
@@ -1287,6 +1286,8 @@ const RUNS_COMMANDS: [&str; 14] = [
     ".applescript",
     ".fileloc",
     ".inetloc",
+    ".afploc",
+    ".ftploc",
     ".py",
     ".jar",
     ".sh",
@@ -1312,8 +1313,8 @@ const REACHES_URLS: [(&str, Opens); 7] = [
     ("ftps:", Opens::Files),
 ];
 
-/// The location files that hold such a URL, which the same applications open.
-const REACHES_FILES: [(&str, Opens); 3] = [(".vncloc", Opens::Screen), (".afploc", Opens::Files), (".ftploc", Opens::Files)];
+/// The location file that Screen Sharing itself opens.
+const SCREEN_FILE: &str = ".vncloc";
 
 /// What an `open` that is told of asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1321,9 +1322,10 @@ pub enum Opens {
     /// An application, or something that runs commands, and so what can run
     /// them outside the session, whatever else it opens.
     Runs,
-    /// Another computer's screen alone.
+    /// Another computer's screen alone, as far as the names of what it opens
+    /// say.
     Screen,
-    /// A file server alone.
+    /// A file server alone, as far as those names say.
     Files,
 }
 
@@ -1331,10 +1333,10 @@ pub enum Opens {
 /// an application, by `-a` or `-b` alone or in a cluster of options such as
 /// `-na`; something that runs commands ([`RUNS_COMMANDS`], [`RUNS_URLS`]), an
 /// application bundle among them; or what connects elsewhere
-/// ([`REACHES_URLS`], [`REACHES_FILES`]). Every argument is judged, an
+/// ([`REACHES_URLS`], [`SCREEN_FILE`]). Every argument is judged, an
 /// option's value and those after `--args` included, and a URL is known alone,
-/// joined to an option's letters, as in `-uvnc://host`, and after an option's
-/// `=`; the cost is the odd needless notice.
+/// joined to the letter of the option that takes one, as in `-uvnc://host`, and
+/// after an option's `=`; the cost is the odd needless notice.
 pub fn opens<S: AsRef<str>>(args: &[S]) -> Option<Opens> {
     let found = args.iter().skip(1).filter_map(|a| opens_by(a.as_ref()));
     found.reduce(|first, next| if next == Opens::Runs { next } else { first })
@@ -1348,7 +1350,7 @@ fn opens_by(arg: &str) -> Option<Opens> {
     // The letters of the options before the URL of `scheme`, none for one alone.
     let before = |scheme: &str| {
         let Some(option) = lower.strip_prefix('-') else { return lower.trim_start().starts_with(scheme).then_some("") };
-        let joined = option.split_once(scheme).map(|(letters, _)| letters).filter(|l| l.bytes().all(|c| c.is_ascii_alphabetic()));
+        let joined = option.split_once(scheme).map(|(letters, _)| letters).filter(|l| l.ends_with('u') && l.bytes().all(|c| c.is_ascii_alphabetic()));
         let named = |name: &str| name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
         joined.or_else(|| option.split_once('=').is_some_and(|(name, value)| named(name) && value.starts_with(scheme)).then_some(""))
     };
@@ -1361,7 +1363,7 @@ fn opens_by(arg: &str) -> Option<Opens> {
     if cluster.is_some_and(names_an_app) {
         return Some(Opens::Runs);
     }
-    REACHES_FILES.iter().find(|(ext, _)| lower.ends_with(ext)).map(|(_, kind)| *kind)
+    lower.ends_with(SCREEN_FILE).then_some(Opens::Screen)
 }
 
 /// The decision for a session's run of an asker: told for every osascript,
@@ -2262,8 +2264,6 @@ mod tests {
                     &["open", "-uftp://host/file"],
                     &["open", "ftps://host/file"],
                     &["open", "-uftps://host/file"],
-                    &["open", "/tmp/Share.afploc"],
-                    &["open", "/tmp/Site.ftploc"],
                 ],
             ),
             // Whatever else it opens, it can run commands.
@@ -2276,6 +2276,11 @@ mod tests {
                     &["open", "vnc://host", "/tmp/x.command"],
                     &["open", "-a", "Terminal", "vnc://host"],
                     &["open", "-navnc://host"],
+                    // `-a` with a name joined to it.
+                    &["open", "-afp:Name"],
+                    // Either may hold any URL.
+                    &["open", "/tmp/Share.afploc"],
+                    &["open", "/tmp/Site.ftploc"],
                     &["open", "smb://host/share/x.app"],
                 ],
             ),
@@ -2297,6 +2302,7 @@ mod tests {
             &["open", "vnc"],
             &["open", "./smb"],
             &["open", "x.vncloc.txt"],
+            &["open", "-usftp://host"],
             &["open", "."],
         ] {
             assert_eq!(decide_ask(Asker::Open, &args(a), true, Some(&s)), NOT_OURS, "{a:?}");

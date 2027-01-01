@@ -1321,13 +1321,18 @@ fn opened_app(detail: &str) -> Option<String> {
 /// something.
 const WHOLE_DETAIL: usize = 512;
 
-/// What a block of R-018's `open` connects to, where that is all it asked for:
+/// What a told `open` of R-018's connects to, where that is all it asked for:
 /// another computer's screen or a file server. One that also names an
-/// application is not, but for the two of macOS's own that connect.
+/// application is not, but for the two of macOS's own that connect, where what
+/// follows the name is an option or a URL and so no more of the name.
 pub fn opened_elsewhere(b: &Block) -> Option<Opens> {
-    let detail = b.detail.as_deref().filter(|d| b.rule == policy::outside::OTHER_APP_RULE && b.event == "open" && d.len() <= WHOLE_DETAIL && !d.contains(" cut]"))?;
+    let told = b.rule == policy::outside::OTHER_APP_RULE && b.event == "open" && b.outcome == Outcome::Told;
+    let detail = b.detail.as_deref().filter(|d| told && d.len() <= WHOLE_DETAIL && !d.contains(" cut]"))?;
     let own = [" -a Screen Sharing ", " -b com.apple.ScreenSharing ", " -a Finder ", " -b com.apple.finder "];
-    let plain = own.iter().fold(detail.to_owned(), |d, named| d.replace(named, " "));
+    let plain = own.iter().fold(detail.to_owned(), |d, named| match d.split_once(named) {
+        Some((before, after)) if after.starts_with('-') || after.split(' ').next().is_some_and(|w| w.contains(':')) => format!("{before} {after}"),
+        _ => d,
+    });
     policy::outside::opens(&plain.split_whitespace().collect::<Vec<_>>()).filter(|o| *o != Opens::Runs)
 }
 
@@ -1750,7 +1755,7 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::OtherApp if b.event == "connect" => {
             "a container can use every folder the engine shares with it, often your whole home and the credentials in it, and Guard does not see what it does there, so it tells you"
         }
-        Layer::OtherApp if b.outcome == Outcome::Told && opened_elsewhere(b).is_some() => {
+        Layer::OtherApp if opened_elsewhere(b).is_some() => {
             "that application makes the connection, so Guard cannot see what is done there, and it lets this through and tells you instead"
         }
         Layer::OtherApp if b.profile().asking_refused => {
@@ -7128,6 +7133,11 @@ pub(crate) mod tests {
             ("open -a Finder ftp://nas/share", "a file server"),
         ] {
             for kind in [AgentKind::ClaudeCode, AgentKind::Remote] {
+                // A remote login's that names an application is refused.
+                if kind == AgentKind::Remote && detail.contains(" -a ") {
+                    assert_eq!(opened_elsewhere(&Block { kind, outcome: Outcome::Denied, ..open(detail) }), None, "{detail}");
+                    continue;
+                }
                 let b = Block { kind, ..open(detail) };
                 let (title, body) = notification(&b, None);
                 assert_eq!(title, format!("{} had an app open {what}", who(&b)), "{detail}");
@@ -7139,7 +7149,7 @@ pub(crate) mod tests {
             }
         }
         let long = format!("open vnc://lab {}", "x".repeat(WHOLE_DETAIL));
-        for detail in ["open vnc://lab /tmp/x.command", "open -a Terminal vnc://lab", "open vnc://lab x [more arguments cut]", "open ssh://lab", &long] {
+        for detail in ["open vnc://lab /tmp/x.command", "open -a Terminal vnc://lab", "open -a Finder X smb://nas/share", "open vnc://lab x [more arguments cut]", "open ssh://lab", &long] {
             let b = open(detail);
             assert_eq!(opened_elsewhere(&b), None, "{detail}");
             assert_eq!(notification(&b, None).0, "Claude Code had another app open something", "{detail}");
