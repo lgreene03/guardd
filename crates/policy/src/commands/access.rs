@@ -2,7 +2,7 @@
 //! its owner, its access list, its times and whether it is shown; and to the
 //! clock those times come from.
 
-use super::acts::{given_to, operands};
+use super::acts::{given_to, operands, short_value};
 use super::{Ran, from_root, inline_code, is_python, last, own, program, short};
 use crate::tools::Class;
 
@@ -168,22 +168,26 @@ fn a_capability(name: &str, args: &[String]) -> bool {
     }
 }
 
+/// What a file is, among the bits of its mode, and a folder and a link there.
+const KIND: u32 = 0o170_000;
+const FOLDER: u32 = 0o040_000;
+const LINK: u32 = 0o120_000;
+
 /// The most files whose modes are asked for one command.
 const ASKED: usize = 16;
 
 /// What `chmod --reference` copies to a file, `mode` giving the mode of the file
-/// at a path from `/`, and `cwd` the folder the program was started in.
+/// at a path from `/`, and `cwd` the folder the program was started in. A link's
+/// own mode says nothing of the file it leads to, which `chmod` copies from.
 pub fn copies_a_mode(r: &Ran<'_>, cwd: Option<&str>, mode: impl Fn(&str) -> Option<u32>) -> Vec<Class> {
     let (name, args) = program(r);
     let from = if plain(name) == "chmod" { copied_from(args) } else { None };
-    from.and_then(|f| mode(&from_root(f, cwd)?)).map(|m| Gives::of(m).classes().collect()).unwrap_or_default()
+    from.and_then(|f| mode(&from_root(f, cwd)?)).filter(|m| m & KIND != LINK).map(|m| Gives::of(m).classes().collect()).unwrap_or_default()
 }
 
 /// Whether a set-group-ID bit is given to folders alone, and not to what is in
 /// them: it then says only what group new files there have.
 pub fn groups_only_folders(r: &Ran<'_>, cwd: Option<&str>, mode: impl Fn(&str) -> Option<u32>) -> bool {
-    const KIND: u32 = 0o170_000;
-    const FOLDER: u32 = 0o040_000;
     let (name, args) = program(r);
     let all = |a: &String| short(a, 'R') || a.starts_with("--rec");
     if plain(name) != "chmod" || args.iter().any(all) {
@@ -248,7 +252,7 @@ fn an_old_time(given: &[&str]) -> bool {
 fn sets_a_time(name: &str, args: &[String]) -> bool {
     match name {
         "touch" => {
-            let now = |v: &str| v.trim().eq_ignore_ascii_case("now");
+            let now = |v: &str| ["now", "today"].iter().any(|n| v.trim().eq_ignore_ascii_case(n));
             let long = |a: &String| (a.starts_with("--d") && !a.split_once('=').is_some_and(|(_, v)| now(v))) || a.starts_with("--r");
             options(args, "dtrA").iter().any(|(l, v)| "trA".contains(*l) || (*l == 'd' && !now(v))) || args.iter().take_while(|a| *a != "--").any(long) || an_old_time(&operands(args, "dtrA", &["--time"]))
         }
@@ -277,15 +281,24 @@ fn sets_a_time(name: &str, args: &[String]) -> bool {
 fn sets_the_clock(name: &str, args: &[String]) -> bool {
     match name {
         "date" => {
+            // A value may look like options: `-d "-5 minutes"`.
+            let takes_next = |a: &str| short_value(a, "dfrvzD").is_some_and(|(_, v)| v.is_empty()) || (["--da", "--f", "--ref"].iter().any(|l| a.starts_with(l)) && !a.contains('='));
+            let mut next = false;
+            let of_its_own = |a: &&String| {
+                let value = next;
+                next = !value && takes_next(a);
+                !value
+            };
+            let own: Vec<&String> = args.iter().take_while(|a| *a != "--").filter(of_its_own).collect();
             // What follows one of these letters in an argument is its value.
-            let flag = |letter: char| args.iter().take_while(|a| *a != "--").any(|a| a.split(['d', 'f', 'r', 'v', 'z', 'D', 'I']).next().is_some_and(|a| short(a, letter)));
+            let flag = |letter: char| own.iter().any(|a| a.split(['d', 'f', 'r', 'v', 'z', 'D', 'I']).next().is_some_and(|a| short(a, letter)));
             let digits = |t: &str| {
                 let (time, second) = t.split_once('.').unwrap_or((t, "00"));
                 matches!(time.len(), 2 | 4 | 6 | 8 | 10 | 12) && second.len() == 2 && [time, second].iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()))
             };
             let form = options(args, "dfrvzD").iter().any(|(l, _)| *l == 'f');
             let given = operands(args, "dfrvzD", &["--date", "--file", "--reference"]);
-            !flag('j') && (flag('s') || args.iter().any(|a| a.starts_with("--s")) || given.iter().any(|t| digits(t) || (form && !t.starts_with('+'))))
+            !flag('j') && (flag('s') || own.iter().any(|a| a.starts_with("--s")) || given.iter().any(|t| digits(t) || (form && !t.starts_with('+'))))
         }
         "timedatectl" => operands(args, "HM", &["--host", "--machine"]).first() == Some(&"set-time"),
         "systemsetup" => args.iter().any(|a| ["-setdate", "-settime"].iter().any(|s| a.eq_ignore_ascii_case(s))),
@@ -314,7 +327,8 @@ pub fn gives_away(r: &Ran<'_>, root: bool) -> bool {
     };
     let roots = |n: &str| matches!(n.trim_start_matches('+'), "" | "root" | "0" | "wheel");
     if root && name == "install" {
-        return options(args, "BfghlMmot").iter().any(|(l, v)| matches!(l, 'o' | 'g') && !roots(v));
+        let long = args.iter().filter_map(|a| a.strip_prefix("--owner=").or_else(|| a.strip_prefix("--group=")));
+        return options(args, "BfghlMmot").iter().filter(|(l, _)| matches!(l, 'o' | 'g')).map(|(_, v)| *v).chain(long).any(|v| !roots(v));
     }
     if !root || !matches!(name, "chown" | "chgrp") {
         return false;
@@ -430,6 +444,7 @@ mod tests {
             "/w/shared" => Some(0o102_755),
             "/w/open" => Some(0o100_666),
             "/w/plain" => Some(0o100_644),
+            "/w/link" => Some(0o120_777),
             _ => None,
         };
         let args = |line: &[&str]| -> Vec<String> { line.iter().map(|a| (*a).to_owned()).collect() };
@@ -452,6 +467,7 @@ mod tests {
             (&["chmod", "--reference=open", "x"], Some(Class::OpenToAll)),
             (&["chmod", "--reference=plain", "x"], None),
             (&["chmod", "--reference=gone", "x"], None),
+            (&["chmod", "--reference=link", "x"], None),
             (&["chmod", "755", "root"], None),
         ] {
             assert_eq!(copies_a_mode(&Ran { path: "/usr/bin/chmod", args: &args(line), script: None, history_off: false }, Some("/w"), mode), Vec::from_iter(want), "{line:?}");
@@ -595,6 +611,7 @@ mod tests {
             ("/usr/bin/chgrp", &["chown", "nobody:wheel", "x"]),
             ("/opt/homebrew/bin/gchown", &["gchown", "nobody", "x"]),
             ("/usr/bin/install", &["install", "-o", "nobody", "-m", "644", "a", "b"]),
+            ("/usr/bin/install", &["install", "--owner=nobody", "a", "b"]),
         ] {
             assert!(given(path, line, true) && !given(path, line, false), "{line:?}");
         }
@@ -603,6 +620,7 @@ mod tests {
             ("/usr/sbin/chown", &["chown", "-R", "0:wheel", "x"]),
             ("/usr/bin/chown", &["chown", "+0:+0", "x"]),
             ("/usr/bin/install", &["install", "-o", "root", "-g", "wheel", "a", "b"]),
+            ("/usr/bin/install", &["install", "--owner=root", "--group=0", "a", "b"]),
             ("/usr/bin/chown", &["chown", "root", "nobody"]),
             ("/usr/bin/chgrp", &["chgrp", "root", "x"]),
             ("/usr/bin/chown", &["chown", "--help"]),
@@ -653,6 +671,7 @@ mod tests {
                 &["touch", "--help"],
                 &["touch", "-d", "now", "x"],
                 &["touch", "--date=now", "x"],
+                &["touch", "-d", "today", "x"],
                 &["SetFile", "-a", "C", "x"],
                 &["SetFile", "-t", "APPL", "-c", "dm", "x"],
                 &["debugfs", "-R", "stat /x", "/dev/x"],
@@ -675,6 +694,7 @@ mod tests {
                 &["date", "010100001971"],
                 &["date", "-u", "0101000071.00"],
                 &["date", "-s", "1971-01-01"],
+                &["date", "-d", "-1 jiffy", "-s", "@0"],
                 &["date", "-us@0"],
                 &["date", "--set=1971-01-01"],
                 &["date", "--set", "@0"],
@@ -692,6 +712,11 @@ mod tests {
                 &["date", "-Iseconds"],
                 &["date", "-uIseconds"],
                 &["date", "-d", "20240101", "+%s"],
+                &["date", "-d", "-5 minutes", "+%s"],
+                &["date", "-d", "-10 seconds"],
+                &["date", "-ud", "-2 weeks"],
+                &["date", "--date", "-5 minutes"],
+                &["date", "--da", "-5 minutes", "+%s"],
                 &["date", "--date", "20240101"],
                 &["date", "--date=yesterday", "+%s"],
                 &["date", "-r", "1700000000", "+%F"],

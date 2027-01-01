@@ -52,8 +52,8 @@ fn changes_a_directory(name: &str, args: &[String]) -> bool {
             is(&given, &["user", "group", "computer"], &VERBS) || is(&given, &["domain"], &["join"])
         }
         // The accounts a server of Samba's own keeps.
-        "smbpasswd" => options(args, "cDrRsUw").iter().any(|(l, _)| "axde".contains(*l)),
-        "pdbedit" => options(args, "bcCDfhIimMNpPSuUeg").iter().any(|(l, _)| "axr".contains(*l)),
+        "smbpasswd" => options(args, "cDrRUw").iter().any(|(l, _)| "axde".contains(*l)),
+        "pdbedit" => options(args, "bcCDfhIiMNpPSuUeg").iter().any(|(l, _)| "axr".contains(*l)),
         "adcli" => args.iter().find(|a| !a.starts_with('-')).is_some_and(|a| {
             a == "join" || ["create-", "delete-", "add-", "remove-", "reset-", "preset-", "passwd-"].iter().any(|v| a.starts_with(v))
         }),
@@ -163,10 +163,10 @@ fn keeps_awake(name: &str, args: &[String]) -> bool {
 /// processes' names, in lower case and with `-` for what is no letter or digit.
 /// One that ends in `*` is the start of a longer word too; the others are words
 /// with another use.
-const SECURITY: [&str; 49] = [
+const SECURITY: [&str; 50] = [
     "aliyundun*", "apparmor", "auditbeat", "auditd", "blockblock*", "carbonblack*", "cbagentd", "cbdaemon", "cbosxsensorservice*", "clamav*", "clamd", "clamonacc", "crowdsec*", "crowdstrike*", "elastic-agent", "elastic-endpoint",
     "eset", "fail2ban*", "falco-bpf", "falco-kmod", "falco-modern-bpf", "falcon-sensor*", "falcond", "freshclam", "google-santa*", "jamf-protect*", "jamfprotect*", "little-snitch", "littlesnitch*", "malwarebytes*", "mdatp*",
-    "microsoft-defender", "objective-see*", "osquery*", "ossec*", "ransomwhere", "reikey", "rkhunter", "santad", "sentinelagent*", "sentineld*", "sentinelone*", "snort", "sophos*", "suricata*", "tetragon", "wazuh*", "wdavdaemon*", "xprotect*",
+    "microsoft-defender", "northpolesec-santa*", "objective-see*", "osquery*", "ossec*", "ransomwhere", "reikey", "rkhunter", "santad", "sentinelagent*", "sentineld*", "sentinelone*", "snort", "sophos*", "suricata*", "tetragon", "wazuh*", "wdavdaemon*", "xprotect*",
 ];
 
 /// And those whose name is an everyday word, which a project may have: each
@@ -305,6 +305,9 @@ mod tests {
                 &["rpcclient", "-U", "admin", "dc"],
                 &["samba-tool", "domain", "join", "x.test", "MEMBER"],
                 &["smbpasswd", "-a", "x"],
+                &["smbpasswd", "-s", "-a", "x"],
+                &["smbpasswd", "-sa", "x"],
+                &["pdbedit", "-m", "-a", "-u", "x"],
                 &["pdbedit", "-a", "-u", "x"],
                 &["rpcclient", "-U", "admin", "-c", "createdomuser x; setuserinfo2 x 24 y", "dc"],
                 &["samba-tool", "user", "create", "x"],
@@ -485,6 +488,8 @@ mod tests {
                 &["killall", "-q", "BlockBlock Helper"],
                 &["launchctl", "bootout", "system/com.jamf.protect.daemon"],
                 &["launchctl", "bootout", "system/com.google.santa.daemon"],
+                &["launchctl", "bootout", "system/com.northpolesec.santa.syncservice"],
+                &["launchctl", "bootout", "system/com.northpolesec.santa.daemon"],
                 &["systemctl", "kill", "falco-modern-bpf.service"],
                 &["systemctl", "stop", "falco.service"],
                 &["pkill", "-s", "0", "falco"],
