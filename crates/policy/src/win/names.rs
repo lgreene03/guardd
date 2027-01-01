@@ -332,6 +332,7 @@ pub const KNOWN: &[&str] = &[
     ".so.",
     ".sparrow",
     ".ssh",
+    ".tbd",
     ".terraform.d",
     ".thunderbird",
     ".tmp",

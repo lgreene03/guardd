@@ -771,9 +771,11 @@ enum Libraries {
     Links,
 }
 
-/// Whether a file's name is one a library is loaded by.
+/// Whether a name is a library's: one that ends as libraries do, with or
+/// without a version after it.
 fn library_name(name: &str) -> bool {
-    name.ends_with(".dylib") || name.ends_with(".so") || name.contains(".so.") || (name.starts_with("lib") && !name.contains('.'))
+    let versioned = name.rsplit_once(".so.").is_some_and(|(_, v)| v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    versioned || [".dylib", ".so", ".tbd"].iter().any(|end| name.ends_with(end))
 }
 
 /// Whether the components `all` name a library where a program's usual search
@@ -3595,7 +3597,8 @@ mod tests {
             ("/Users/e2/Library/Frameworks/SDL2.framework/Versions/A/SDL2", "/users/e2/library/frameworks"),
             ("/private/var/root/Library/Frameworks/libusb.dylib", "/private/var/root/library/frameworks"),
             ("/usr/local/lib/libssl.3.dylib", "/usr/local/lib"),
-            ("/usr/local/lib/libssl", "/usr/local/lib"),
+            ("/usr/local/lib/libssl.so.3.0", "/usr/local/lib"),
+            ("/usr/local/lib/libssl.tbd", "/usr/local/lib"),
             ("/USR/LOCAL/LIB/libssl.DYLIB", "/usr/local/lib"),
             ("/opt/homebrew/lib/libssl.3.dylib", brewed),
             ("/opt/homebrew/lib/gio/modules/libx.so", brewed),
@@ -3620,6 +3623,13 @@ mod tests {
         for path in [
             "/usr/local/lib/pkgconfig/x.pc",
             "/usr/local/lib/libssl.a",
+            "/usr/local/lib/libssl.so.conf",
+            // Folders of Ruby's and R's packages, and a file with no ending.
+            "/usr/local/lib/libssl",
+            "/opt/homebrew/lib/ruby/gems/3.4.0/gems/rake-13.0/lib",
+            "/opt/homebrew/lib/R/4.5/site-library/cli/libs",
+            "/opt/homebrew/lib/R/library",
+            "/usr/local/lib/node/libexec",
             "/usr/local/lib/notes.txt",
             "/opt/homebrew/lib/cmake/x/x.cmake",
             "/opt/homebrew/lib/python3.13/site-packages/numpy/core.so",
