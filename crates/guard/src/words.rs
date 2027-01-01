@@ -3631,7 +3631,7 @@ pub fn identity_keys_line(k: &control::protocol::IdentityKeysStatus) -> String {
 pub fn messages_lost_line(since_unix: u64) -> Option<String> {
     (since_unix != 0).then(|| {
         format!(
-            "Messages lost: since {} guardd's Endpoint Security client has lost a message, of any kind and from any cause, heavy load included. Until guardd starts again, the network filter, where it runs, drops the flows of a process Guard has no record of unless its parent is in a session, and an answer given late does not clear it. On the control socket such a process is placed outside every session only if its parent is recorded outside every session, is not launchd, is not one started below a process left running before guardd restarted, and started before the first loss; otherwise it is shown what a session is shown for as long as it runs, and running the command again, which starts a new process, places it. Restarting guardd clears this.",
+            "Messages lost: since {} guardd's Endpoint Security client has lost a message, of any kind and from any cause, heavy load included. Until guardd starts again, the network filter, where it runs, drops the flows of a process Guard has no record of unless its parent is in a session, and an answer given late does not clear it. A session's signal that stops a program in no session is not told. On the control socket such a process is placed outside every session only if its parent is recorded outside every session, is not launchd, is not one started below a process left running before guardd restarted, and started before the first loss; otherwise it is shown what a session is shown for as long as it runs, and running the command again, which starts a new process, places it. Restarting guardd clears this.",
             crate::time::stamp(since_unix)
         )
     })
@@ -4590,7 +4590,7 @@ pub(crate) mod tests {
         let line = messages_lost_line(1_794_259_925).expect("said once one is lost");
         assert!(line.contains(&format!("since {} ", crate::time::stamp(1_794_259_925))), "{line}");
         assert!(line.contains("heavy load included") && line.contains("Restarting guardd clears this."), "{line}");
-        assert!(line.contains("drops the flows") && line.contains("an answer given late"), "{line}");
+        assert!(line.contains("drops the flows") && line.contains("an answer given late") && line.contains("in no session is not told"), "{line}");
         assert!(
             line.contains("On the control socket") && line.contains("started before the first loss") && line.contains("left running before guardd restarted") && line.contains("running the command again"),
             "{line}"
