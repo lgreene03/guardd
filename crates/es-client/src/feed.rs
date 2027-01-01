@@ -1708,6 +1708,20 @@ pub(crate) mod tests {
             let b = block_of(&r, None, 5).unwrap();
             assert_eq!((b.file.as_str(), b.what.as_str(), b.detail), ("/Users/e2/Tools", "installed application", Some(format!("rename to {destination}"))));
         }
+        // One put into an application has no such mark, and is named there.
+        r.args = Vec::new();
+        for destination in ["/Applications/Chat.app/Contents/Frameworks/x.framework", "/Users/e2/Downloads/Chat.app/Contents"] {
+            r.target = Target::Move {
+                source: "/Users/e2/Tools".into(),
+                destination: destination.into(),
+                folder: true,
+                source_alias_of: None,
+                destination_alias_of: None,
+                counted_destination: false,
+            };
+            let b = block_of(&r, None, 5).unwrap();
+            assert_eq!((b.file.as_str(), b.what.as_str()), (destination, "installed application"));
+        }
     }
 
     /// R-038: a file named like Guard's command put on the PATH is a block

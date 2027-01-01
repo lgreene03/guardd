@@ -5266,9 +5266,9 @@ impl FsCalls<'_> {
     /// Whether the folder `dir`, on the volume `dev`, holds an application
     /// ([`bundles::has_application`]); None with no answer.
     fn holds_application(&self, dev: u64, dir: &str) -> Option<bool> {
-        self.local(dev, dir)?;
+        let remote = self.local(dev, dir)?;
         let (dir, elsewhere) = (PathBuf::from(dir), !policy::bundles::holds(dir));
-        self.helper.call(call_until(), move || bundles::has_application(&dir, elsewhere)).flatten()
+        self.helper.call(call_until(), move || bundles::has_application(&dir, elsewhere, &remote)).flatten()
     }
 
     /// R-014's count of the files a folder on the volume `dev` holds from
@@ -7950,6 +7950,7 @@ fn on_move(
         (decision, tell) = (d, true);
     }
     (decision, tell) = bundles::layer(&ctx.layers, (decision, tell), agent.as_ref(), bundles::ends(&ends, far.there == policy::persist::There::Something), &|f| ctx.fs().holds_application(dev, f));
+    let by_source = bundles::by_source(&ends, far.there == policy::persist::There::Something);
     // What the move puts at, or takes from, the path a dotfile link
     // leads to, as a write to what the link protects.
     let reached = {
@@ -8179,8 +8180,8 @@ fn on_move(
         parent_token,
         responsible_token: actor.responsible_audit_token().map(|t| model_token(&t)),
     };
-    // Its path does not say that a folder holds an application.
-    let of_application = is_dir && decision.rule.is_some() && decision == policy::bundles::decide(agent.as_ref());
+    // Its path does not say that a folder moved holds an application.
+    let of_application = by_source && decision.rule.is_some() && decision == policy::bundles::decide(agent.as_ref());
     let outcome = Outcome {
         agent,
         would: decision.would,

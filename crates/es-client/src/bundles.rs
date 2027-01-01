@@ -22,7 +22,7 @@ use model::{AgentTag, EventKind, Verdict};
 use policy::persist::{Own, Told, Trees};
 use policy::{Decision, bundles};
 
-use super::{Ctx, Ends, Layers, copy_destination, create_target, file_id, join, lock, lock_until, makes_folder, record, rename_destination};
+use super::{Ctx, Ends, Layers, copy_destination, create_target, file_id, join, lock, lock_until, makes_folder, record, rename_destination, volumes};
 use crate::elevate::Asker;
 
 /// What a change does at a path.
@@ -75,6 +75,14 @@ pub(super) fn ends<'a>(e: &Ends<'a>, there: bool) -> [Option<Change<'a>>; 2] {
     let to = Change { path: e.destination, how };
     let from = e.source_written().map(|folder| Change { path: e.source, how: if folder { How::MovesFolder } else { How::Changes } });
     [Some(to), from]
+}
+
+/// Whether a folder's move that is judged as a change to an installed
+/// application is so for what the folder holds, and not for where it goes: it
+/// is put in no application, and over none.
+pub(super) fn by_source(e: &Ends<'_>, there: bool) -> bool {
+    let into = bundles::of(e.destination).or_else(|| bundles::elsewhere(e.destination));
+    e.folder && into.is_none_or(|b| !there && is_whole(b, e.destination))
 }
 
 /// Whether a create was reported as of a file already there.
@@ -208,12 +216,14 @@ const LOOK: usize = 4096;
 /// Whether the folder `dir` has an application in it, or in a folder in it, or
 /// is one by its contents; None where one of them cannot be read. One kept
 /// `elsewhere` than the folders of installed ones is known by its contents, and
-/// is none in a folder of builds or a cache.
-pub(super) fn has_application(dir: &Path, elsewhere: bool) -> Option<bool> {
+/// is none in a folder of builds or a cache. What is mounted at one of `remote`
+/// is not looked in, since a server can hold a call there, and so is as one
+/// that cannot be read.
+pub(super) fn has_application(dir: &Path, elsewhere: bool, remote: &[String]) -> Option<bool> {
     if dir.file_name().and_then(|n| n.to_str()).is_some_and(bundles::is_bundle) {
         return Some(dir.join("Contents").is_dir());
     }
-    fn look(dir: &Path, elsewhere: bool, down: usize, left: &mut usize) -> Option<bool> {
+    fn look(dir: &Path, elsewhere: bool, remote: &[String], down: usize, left: &mut usize) -> Option<bool> {
         let entries = match std::fs::read_dir(dir) {
             Ok(entries) => entries,
             Err(e) => return (e.kind() == std::io::ErrorKind::NotFound).then_some(false),
@@ -228,12 +238,16 @@ pub(super) fn has_application(dir: &Path, elsewhere: bool) -> Option<bool> {
                 continue;
             }
             let (path, name) = (e.path(), e.file_name());
+            if !remote.is_empty() && volumes::under(remote, &path.to_string_lossy()) {
+                found = None;
+                continue;
+            }
             let named = |is: fn(&str) -> bool| name.to_str().is_some_and(is);
             if named(bundles::is_bundle) && (!elsewhere || path.join("Contents").is_dir()) {
                 return Some(true);
             }
             if down > 0 && !(elsewhere && named(bundles::is_made)) {
-                match look(&path, elsewhere, down - 1, left) {
+                match look(&path, elsewhere, remote, down - 1, left) {
                     Some(false) => {}
                     Some(true) => return Some(true),
                     None => found = None,
@@ -242,7 +256,7 @@ pub(super) fn has_application(dir: &Path, elsewhere: bool) -> Option<bool> {
         }
         found
     }
-    look(dir, elsewhere, 1, &mut { LOOK })
+    look(dir, elsewhere, remote, 1, &mut { LOOK })
 }
 
 /// Whether the late path must refuse the message for what it changes in an
@@ -670,6 +684,22 @@ mod tests {
         }
     }
 
+    /// A block names the folder that holds an application as it is moved, and
+    /// the place in one that a folder is put in.
+    #[test]
+    fn a_folder_put_into_an_application_is_not_named_as_one() {
+        for (from, to, folder, there, source) in [
+            ("/Users/e2/Tools", "/Users/e2/build", true, false, true),
+            ("/Users/e2/Tools", "/Users/e2/Downloads/Other.app", true, false, true),
+            ("/private/tmp/x.framework", "/Applications/Chat.app/Contents/Frameworks/x.framework", true, false, false),
+            ("/Users/e2/work/app/Contents", "/Users/e2/Downloads/Chat.app/Contents", true, true, false),
+            ("/private/tmp/Chat.app", APP, true, true, false),
+            ("/private/tmp/x", ASAR, false, true, false),
+        ] {
+            assert_eq!(by_source(&moved(EventKind::AuthRename, from, to, folder), there), source, "{from} {to}");
+        }
+    }
+
     /// A project kept in a folder there is no application.
     #[test]
     fn a_folder_there_with_no_application_in_it_is_moved_by_a_script() {
@@ -697,7 +727,7 @@ mod tests {
             make(p);
         }
         std::fs::write(dir.join("none/notes.app"), "x").unwrap();
-        let found = |p: &str| has_application(&dir.join(p), false);
+        let found = |p: &str| has_application(&dir.join(p), false, &[]);
         let got = [found("direct"), found("below"), found("deep"), found("none"), found("gone")];
         let whole = [found("whole/Chat.app"), found("site/example.app")];
         std::fs::remove_dir_all(&dir).unwrap();
@@ -713,11 +743,25 @@ mod tests {
         for p in ["direct/Chat.app/Contents", "below/2024/Suite.APP/Contents", "sites/example.app/src", "project/Build/My.app/Contents", "env/site-packages/X.app/Contents", "deep/a/b/Far.app/Contents"] {
             make(p);
         }
-        let got = ["direct", "below", "sites", "project", "env", "deep", "gone"].map(|p| has_application(&dir.join(p), true));
+        let got = ["direct", "below", "sites", "project", "env", "deep", "gone"].map(|p| has_application(&dir.join(p), true, &[]));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(got, [true, true, false, false, false, false, false].map(Some));
         // One that is no folder, and so cannot be read as one.
-        assert_eq!(has_application(Path::new("/dev/null"), true), None);
+        assert_eq!(has_application(Path::new("/dev/null"), true, &[]), None);
+    }
+
+    /// A network disk mounted in the folder, or in one in it, is not looked in.
+    #[test]
+    fn what_is_mounted_from_elsewhere_in_a_folder_is_not_looked_in() {
+        let dir = std::env::temp_dir().join(format!("bundles-mounts-{}", std::process::id()));
+        let make = |p: &str| std::fs::create_dir_all(dir.join(p)).unwrap();
+        for p in ["direct/Share.app/Contents", "below/2024/share/x", "below/2024/Share.app/Contents", "both/share", "both/Chat.app/Contents", "beside/a"] {
+            make(p);
+        }
+        let remote = ["direct/Share.app", "below/2024/Share.app", "both/share", "share"].map(|p| dir.join(p).to_string_lossy().into_owned());
+        let got = ["direct", "below", "both", "beside"].map(|p| has_application(&dir.join(p), true, &remote));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(got, [None, None, Some(true), Some(false)]);
     }
 
     #[test]
@@ -799,6 +843,7 @@ mod tests {
             ("fn on_change(", "bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| Some(false))"),
             ("fn defaults_decision(", "bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| Some(false))"),
             ("fn on_move(", "bundles::layer(&ctx.layers, (decision, tell), agent.as_ref(), bundles::ends(&ends, far.there == policy::persist::There::Something), &|f| ctx.fs().holds_application(dev, f))"),
+            ("fn on_move(", "let of_application = by_source && decision.rule.is_some() && decision == policy::bundles::decide(agent.as_ref());"),
             ("fn on_move(", "if of_application {\n        rec.args = vec![policy::bundles::APPLICATION.what.to_owned()];"),
             ("fn fail_closed(", "bundles::late(ctx, msg, Instant::now(), current)"),
             ("fn late_refused(", "bundles::late(ctx, msg, until, current)"),
