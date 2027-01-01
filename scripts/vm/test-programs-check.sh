@@ -35,9 +35,10 @@ for a in $acts; do
 done
 # Every kind has a case, but prompt, module, audit-changed, firewall-changed and
 # snapshot-deleted, whose programs are Linux's,
-# kernel-name, which Linux alone has, and fetched-javascript, which needs a
+# kernel-name and environment-set, which Linux alone has, owner-changed, which
+# a session must be root for, and fetched-javascript, which needs a
 # runtime the VM has not.
-covered=" $acts $(printf '%s\n' "$named" | tr ' ' '\n' | sed 's/.*://' | tr '\n' ' ') prompt module audit-changed firewall-changed snapshot-deleted kernel-name fetched-javascript "
+covered=" $acts $(printf '%s\n' "$named" | tr ' ' '\n' | sed 's/.*://' | tr '\n' ' ') prompt module audit-changed firewall-changed snapshot-deleted kernel-name environment-set owner-changed fetched-javascript "
 missing=""
 for k in $(sed -n '/pub fn name(self)/,/^    }/p' "$policy" | sed -n 's/^            Class::[A-Za-z]* => "\(.*\)",$/\1/p'); do
 	case "$covered" in
