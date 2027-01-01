@@ -1638,6 +1638,7 @@ fn layer_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
             Some(app) => format!("have {app} open something, which can run commands outside the session"),
             None => "have another application open something, which can run commands outside the session".to_owned(),
         },
+        (Layer::OtherApp, "installer") => "have macOS install a package, whose scripts run as root outside the session".to_owned(),
         (Layer::OtherApp, "helper") => format!("connect to {}, another application's helper, which macOS runs as root", clean(b.detail.as_deref().unwrap_or("one"), NAME_LEN)),
         (Layer::OtherApp, "connect") => format!("{}, which can start a container that reads any folder shared with it ({path})", engine_tried(b)),
         (Layer::OtherApp, _) => "ask another application to act through AppleScript, which can run commands outside the session".to_owned(),
@@ -1727,6 +1728,7 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::Launchd if scheduled(b) => "a session may not schedule a job with cron or at, which would run outside the session",
         Layer::Launchd => "a session may not have launchd load or start a job, which would run outside the session",
         Layer::OtherApp if b.event == "helper" => "Guard learns of this only once the connection is made, and cannot see what is asked of the helper, so it tells you",
+        Layer::OtherApp if b.event == "installer" => "Guard does not see what a package's scripts do, so it lets this through and tells you instead",
         Layer::OtherApp if b.event == "connect" => {
             "a container can use every folder the engine shares with it, often your whole home and the credentials in it, and Guard does not see what it does there, so it tells you"
         }
@@ -1868,7 +1870,7 @@ fn disguise_noun(b: &Block) -> &'static str {
         Some(Tell::LoadedFromMemory) => "a file for loading code from memory",
         Some(Tell::MemoryBacked) => "a program kept in memory",
         Some(Tell::SystemCopy | Tell::ClaimsApple) => "a disguised program",
-        Some(Tell::InvalidSignature) => "a program that may have been changed",
+        Some(Tell::InvalidSignature) => "a program with a broken signature",
         Some(Tell::Packed) => "a program that hides what it holds",
         Some(Tell::DetachingTool) => "a program that leaves others running",
         Some(Tell::ConcealingTool) => "a program that hides a window",
@@ -2690,6 +2692,7 @@ fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
             Some(app) => format!("open something in {app}"),
             None => "open something in another app".to_owned(),
         },
+        Layer::OtherApp if b.event == "installer" => "install a package, whose scripts run as root".to_owned(),
         Layer::OtherApp if b.event == "helper" => format!("connect to {}, which macOS runs as root", clean(b.detail.as_deref().unwrap_or("one"), NAME_LEN)),
         Layer::OtherApp if b.event == "connect" => format!("{}, which lets a container read the folders it shares, often your whole home", engine_tried(b)),
         Layer::OtherApp => "tell another app what to do, with AppleScript".to_owned(),
@@ -2810,6 +2813,7 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
         Layer::Launchd if scheduled(b) => Act::new("scheduling a job", "scheduled a job", "No job was added."),
         Layer::Launchd => Act::new("starting a background service", "started a background service", "Nothing was started."),
         Layer::OtherApp if b.event == "open" => Act::new("opening something in another app", "had another app open something", "Nothing was opened."),
+        Layer::OtherApp if b.event == "installer" => Act::new("installing a package", "installed a package", "Nothing was installed."),
         Layer::OtherApp if b.event == "helper" => Act::new("connecting to another app's helper", "connected to another app's helper", "The helper was not reached."),
         Layer::OtherApp if b.event == "connect" => {
             let engine = engine(b);
@@ -3234,6 +3238,7 @@ fn agent_tried(b: &Block, home: Option<&str>) -> String {
         return match (l, b.detail.as_deref().and_then(opened_app)) {
             (Layer::OtherApp, Some(app)) if b.event == "open" => format!("have {app} open something"),
             (Layer::OtherApp, _) if b.event == "open" => "have another application open something".to_owned(),
+            (Layer::OtherApp, _) if b.event == "installer" => "have macOS install a package".to_owned(),
             (Layer::OtherApp, _) if b.event == "connect" => format!("connect to {}", engine(b)),
             (Layer::OtherApp, _) if b.event == "osascript" => "ask another application to act through AppleScript".to_owned(),
             (Layer::Network, _) if !raw_socket(b) => format!("connect to {}", reached_at(b)),

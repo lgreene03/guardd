@@ -117,7 +117,7 @@ impl Tell {
             Tell::MemoryBacked => "it is kept in memory-backed storage",
             Tell::SystemCopy => "it is a copy of a system program under another name",
             Tell::ClaimsApple => "its signature names it as one of Apple's programs and is not Apple's",
-            Tell::InvalidSignature => "its signature is not valid, so it may have been changed since it was signed",
+            Tell::InvalidSignature => "its signature is not valid, so it may have been changed",
             Tell::Packed => "it is packed with UPX, which hides what it holds until it runs, so check where it came from",
             Tell::LoadedFromMemory => "it holds code that a program had in its memory alone and loads from there",
             Tell::DetachingTool => "it starts a program that outlives its parent",

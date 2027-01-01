@@ -304,6 +304,8 @@ R-018 asking another app to act | asked another app to act | The other app was n
     connect_out
 R-018 controlling another app | controlled another app | The other app was not asked. | Unsaid | - | -
     osascript [open -a Terminal x.command], osascript [osascript -e x]
+R-018 installing a package | installed a package | Nothing was installed. | Unsaid | - | -
+    installer [open -a Terminal x.command], installer [osascript -e x]
 R-018 mounting a drive | mounted a drive | Nothing was mounted. | Unusual | - | -
     mount, remount
 R-018 moving another program's socket | moved another program's socket | The socket was not moved. | Unsaid | - | -

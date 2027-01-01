@@ -3,8 +3,9 @@
 //! terminal multiplexer's server, an `ssh` master or an editor's server it
 //! did not start (R-016, [`Server`]), nor have launchd
 //! load, start or change a job, nor schedule one with cron or at (R-017).
-//! Asking another application through AppleScript or `open` to run something
-//! (R-018) is told to the developer, not refused: Endpoint Security does not
+//! Asking another application through AppleScript or `open` to run something,
+//! or the system to install a package, whose scripts run as root outside the
+//! session (R-018), is told to the developer, not refused: Endpoint Security does not
 //! see Apple Events, so what is asked cannot be told apart from ordinary
 //! uses. So is a connection to a container engine on macOS ([`engine`]), which
 //! starts what it is asked to in a machine of its own. Which of these
@@ -1158,6 +1159,7 @@ impl Run {
         match self {
             Run::Ask(Asker::Osascript) => "osascript",
             Run::Ask(Asker::Open) => "open",
+            Run::Ask(Asker::Installer) => "installer",
             Run::Schedule(Scheduler::Crontab) => "crontab",
             Run::Schedule(Scheduler::At) if args.first().and_then(|a| a.rsplit('/').next()) == Some("batch") => "batch",
             Run::Schedule(Scheduler::At) => "at",
@@ -1196,7 +1198,7 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
             // Code from outside asking another application to act is
             // refused, under R-018 itself, before R-021 is asked, since
             // R-018 is a rule no foothold setting tells.
-            if asked.would != Verdict::Allow && agent.is_some_and(|t| t.profile().asking_refused) {
+            if asked.would != Verdict::Allow && asker != Asker::Installer && agent.is_some_and(|t| t.profile().asking_refused) {
                 return Decision {
                     would: Verdict::Deny,
                     rule: Some(OTHER_APP_RULE),
@@ -1205,7 +1207,7 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
             }
             let refused = match asker {
                 Asker::Osascript => crate::prompt::decide_osascript_read(args, whole, agent),
-                Asker::Open => NOT_OURS,
+                Asker::Open | Asker::Installer => NOT_OURS,
             };
             if refused.would == Verdict::Deny { refused } else { asked }
         }
@@ -1223,13 +1225,13 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
 /// session's would be, or where their arguments were not read whole.
 /// osascript is refused whatever its arguments: R-021 refuses it to an
 /// install or build script whatever it says, and to any session by its script
-/// text, and only lineage can tell which a session is. open, only ever told,
-/// is never refused.
+/// text, and only lineage can tell which a session is. open and installer, only
+/// ever told here, are never refused.
 pub fn refused_late(run: Run, args: &[String], whole: bool) -> bool {
     let refused = |d: Decision| d.would == Verdict::Deny;
     match run {
         Run::Ask(Asker::Osascript) => true,
-        Run::Ask(Asker::Open) => false,
+        Run::Ask(Asker::Open | Asker::Installer) => false,
         Run::Schedule(scheduler) => schedules(scheduler, args, whole),
         Run::Dscl => refused(crate::prompt::judge_dscl(args, whole)),
         Run::Sudo => refused(crate::prompt::judge_sudo(args, whole)),
@@ -1245,6 +1247,8 @@ pub enum Asker {
     Osascript,
     /// open, which can have a terminal application run a script.
     Open,
+    /// installer, which has the system install a package.
+    Installer,
 }
 
 /// Which asker an exec runs, if any: by its path, or by its Apple signing
@@ -1254,7 +1258,7 @@ pub fn asker(path: &str, signing_id: Option<&str>, platform: bool) -> Option<Ask
     asker_on(RULES, path, signing_id, platform)
 }
 
-/// [`asker`] on `system`. osascript and open are macOS's; on Linux none is
+/// [`asker`] on `system`. osascript, open and installer are macOS's; on Linux none is
 /// known.
 pub fn asker_on(system: Platform, path: &str, signing_id: Option<&str>, platform: bool) -> Option<Asker> {
     if system != Platform::MacOs {
@@ -1264,16 +1268,20 @@ pub fn asker_on(system: Platform, path: &str, signing_id: Option<&str>, platform
     if named("/usr/bin/osascript", "com.apple.osascript") {
         return Some(Asker::Osascript);
     }
+    if named("/usr/sbin/installer", "com.apple.installer") {
+        return Some(Asker::Installer);
+    }
     named("/usr/bin/open", "com.apple.open").then_some(Asker::Open)
 }
 
 /// What `open` opens that runs commands, in lower case: an application, a
 /// file Terminal runs or takes its settings and commands from, an Automator
 /// workflow, AppleScript, a Finder location file that leads to a file or a
-/// URL, and a script the Python Launcher, Jar Launcher or Terminal runs.
+/// URL, a script the Python Launcher, Jar Launcher or Terminal runs, and a
+/// package, whose scripts run as root.
 /// Known by name alone: Guard does not look at the file, so an executable
 /// with no extension, which Terminal also runs, is not told.
-const RUNS_COMMANDS: [&str; 14] = [
+const RUNS_COMMANDS: [&str; 16] = [
     ".app",
     ".terminal",
     ".command",
@@ -1288,7 +1296,19 @@ const RUNS_COMMANDS: [&str; 14] = [
     ".jar",
     ".sh",
     ".zsh",
+    ".pkg",
+    ".mpkg",
 ];
+
+/// The options with which `installer` only answers about a package or a disk.
+const INSTALLER_ASKS: [&str; 8] =
+    ["-pkginfo", "-dominfo", "-volinfo", "-query", "-showChoicesXML", "-showChoicesAfterApplyingChangesXML", "-showChoiceChangesXML", "-config"];
+
+/// Whether `installer`'s arguments have it install a package.
+fn installs(args: &[String]) -> bool {
+    let has = |of: &[&str]| args.iter().skip(1).any(|a| of.contains(&a.as_str()));
+    has(&["-pkg", "-package", "-file"]) && !has(&INSTALLER_ASKS)
+}
 
 /// URL schemes, in lower case, whose handler runs a command: Terminal
 /// opens an ssh URL by running ssh, with the developer's keys and agent,
@@ -1313,15 +1333,22 @@ fn names_an_app(args: &[String]) -> bool {
 
 /// The decision for a session's run of an asker: told for every osascript,
 /// and for an open that names an application or opens something that runs
-/// commands; an ordinary document or URL is not told. `whole` says `args`
-/// are all its arguments, uncut; an open whose arguments were too many or
+/// commands, and for an installer that installs; an ordinary document or URL
+/// is not told. `whole` says `args`
+/// are all its arguments, uncut; an open or installer whose arguments were too many or
 /// too long to read whole is told too.
 pub fn decide_ask(asker: Asker, args: &[String], whole: bool, agent: Option<&AgentTag>) -> Decision {
     let asks = match asker {
         Asker::Osascript => true,
         Asker::Open => !whole || names_an_app(args),
+        Asker::Installer => !whole || installs(args),
     };
     match agent {
+        Some(_) if asks && asker == Asker::Installer => Decision {
+            would: Verdict::Log,
+            rule: Some(OTHER_APP_RULE),
+            reason: "a package installed from an agent session, whose scripts run as root outside it",
+        },
         Some(_) if asks => Decision {
             would: Verdict::Log,
             rule: Some(OTHER_APP_RULE),
@@ -2083,6 +2110,30 @@ mod tests {
         }
         assert_eq!(decide_ask(Asker::Osascript, &args(&["osascript", "-e", "x"]), true, None), NOT_OURS, "the developer's own");
         assert_eq!(decide_ask(Asker::Open, &args(&["open", "x"]), false, None), NOT_OURS, "the developer's own");
+    }
+
+    /// T1546.016: a package's scripts run as root, outside the session.
+    #[test]
+    fn a_package_a_session_has_installed_is_told() {
+        let installer = Some(Run::Ask(Asker::Installer));
+        assert_eq!(run_on(Platform::MacOs, "/usr/sbin/installer", None, false), installer);
+        assert_eq!(run_on(Platform::MacOs, "/private/tmp/x", Some("com.apple.installer"), true), installer, "a copy");
+        assert_eq!(run_on(Platform::MacOs, "/Users/e2/bin/installer", None, false), None);
+        assert_eq!(run_on(Platform::Linux, "/usr/sbin/installer", None, false), None);
+        let run = |a: &[&str], kind| decide_run(Run::Ask(Asker::Installer), &args(a), true, Some(&AgentTag { kind, ..session("800.2") }));
+        for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript, AgentKind::Remote] {
+            for a in [&["installer", "-pkg", "/tmp/x.pkg", "-target", "/"][..], &["installer", "-verbose", "-package", "x.pkg", "-tgt", "CurrentUserHomeDirectory"]] {
+                let d = run(a, kind);
+                assert_eq!((d.would, d.rule), (Verdict::Log, Some(OTHER_APP_RULE)), "{kind:?} {a:?}");
+            }
+            for a in [&["installer", "-pkginfo", "-pkg", "x.pkg"][..], &["installer", "-dominfo", "-pkg", "x.pkg"], &["installer", "-vers"], &["installer"]] {
+                assert_eq!(run(a, kind), NOT_OURS, "{kind:?} {a:?}");
+            }
+        }
+        let installs = args(&["installer", "-pkg", "x.pkg", "-target", "/"]);
+        assert_eq!(decide_run(Run::Ask(Asker::Installer), &installs, true, None), NOT_OURS, "the developer's own");
+        assert!(!refused_late(Run::Ask(Asker::Installer), &installs, true));
+        assert_eq!(decide_ask(Asker::Open, &args(&["open", "/Users/e2/Downloads/Tool.PKG"]), true, Some(&session("1.1"))).would, Verdict::Log);
     }
 
     /// Every open that names an application, by `-a` or `-b` alone or in
