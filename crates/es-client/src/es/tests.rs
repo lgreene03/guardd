@@ -4550,7 +4550,10 @@ fn each_decision_is_called_where_it_is_made() {
         (
             es,
             "fn late_refused(",
-            &["|| (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Security)\n                    && crate::saved::refused_late(&run_args, &msg.process().executable().path().to_string_lossy(), &asker))"],
+            &[
+                "|| (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Security)\n                    && crate::saved::refused_late(&run_args, &msg.process().executable().path().to_string_lossy(), &asker))",
+                "&& matches!(asker(), crate::elevate::Asker::Session(tag) if policy::outside::decide_ask(policy::outside::Asker::Installer, &run_args.kept, run_args.whole, Some(&tag)).would == Verdict::Deny))",
+            ],
         ),
         (es, "fn serve(", &["undo_default_mutes(&mut client, \"the main client\"", "mutes::status(", "ctx.main_client.set(", "layers::subscribe_each("]),
         (tamper, "pub(super) fn start(", &["undo_default_mutes(", "crate::deputy::DEPUTIES", "crate::deputy::selected("]),

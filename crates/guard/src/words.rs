@@ -1729,6 +1729,12 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::Launchd if scheduled(b) => "a session may not schedule a job with cron or at, which would run outside the session",
         Layer::Launchd => "a session may not have launchd load or start a job, which would run outside the session",
         Layer::OtherApp if b.event == "helper" => "Guard learns of this only once the connection is made, and cannot see what is asked of the helper, so it tells you",
+        Layer::OtherApp if b.event == "installer" && b.profile().asking_refused => {
+            "code from outside may not have macOS install a package, whose scripts would run as root outside the session"
+        }
+        Layer::OtherApp if b.event == "installer" && b.profile().osascript_refused => {
+            "code a package runs while it is installed or built may not have macOS install another, whose scripts would run as root outside the session"
+        }
         Layer::OtherApp if b.event == "installer" => "Guard does not see what a package's scripts do, so it lets this through and tells you instead",
         Layer::OtherApp if b.event == "connect" => {
             "a container can use every folder the engine shares with it, often your whole home and the credentials in it, and Guard does not see what it does there, so it tells you"
@@ -7014,6 +7020,19 @@ pub(crate) mod tests {
         let msg = agent_message(&ask, None);
         assert!(msg.ends_with("(rule R-018). Nothing was refused."), "{msg}");
         assert!(log_line(&ask, None).contains("(another application, rule R-018)"));
+        // T1546.016: refused to a script and to code from outside, each in words
+        // of its own, and told of an agent.
+        let package = Block { event: "installer".into(), file: "/usr/sbin/installer".into(), ..ask.clone() };
+        assert_eq!(notification(&package, None).0, "Claude Code installed a package");
+        for (kind, why) in [
+            (model::AgentKind::InstallScript, "code a package runs while it is installed or built may not have macOS install another, "),
+            (model::AgentKind::Remote, "code from outside may not have macOS install a package, "),
+        ] {
+            let b = Block { kind, outcome: Outcome::Denied, ..package.clone() };
+            let line = log_entry(&b, None, Platform::MacOs, false);
+            assert!(line.ends_with(&format!("Why: {why}whose scripts would run as root outside the session.")), "{line}");
+            assert!(notification(&b, None).0.ends_with(" was stopped installing a package"), "{}", notification(&b, None).0);
+        }
         ask.event = "open".into();
         ask.detail = Some("open -a Terminal /tmp/x.command".into());
         assert!(notification(&ask, None).1.contains("It used “zsh” to open something in Terminal."));

@@ -3,12 +3,13 @@
 //! terminal multiplexer's server, an `ssh` master or an editor's server it
 //! did not start (R-016, [`Server`]), nor have launchd
 //! load, start or change a job, nor schedule one with cron or at (R-017).
-//! Asking another application through AppleScript or `open` to run something,
-//! or the system to install a package, whose scripts run as root outside the
-//! session (R-018), is told to the developer, not refused: Endpoint Security does not
+//! Asking another application through AppleScript or `open` to run something
+//! (R-018) is told to the developer, not refused: Endpoint Security does not
 //! see Apple Events, so what is asked cannot be told apart from ordinary
-//! uses. So is a connection to a container engine on macOS ([`engine`]), which
-//! starts what it is asked to in a machine of its own. Which of these
+//! uses. Asking the system to install a package, whose scripts run as root
+//! outside the session, is told of an agent, and refused to an install or build
+//! script and to code from outside. A connection to a container engine on macOS ([`engine`]), which
+//! starts what it is asked to in a machine of its own, is told. Which of these
 //! programs, or dscl, an exec runs is known here once ([`run`]), and R-021's
 //! decisions on dscl and a script's osascript are `prompt`'s. Outside any
 //! session nothing here applies, so the developer's own tmux, launchctl,
@@ -1198,7 +1199,7 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
             // Code from outside asking another application to act is
             // refused, under R-018 itself, before R-021 is asked, since
             // R-018 is a rule no foothold setting tells.
-            if asked.would != Verdict::Allow && asker != Asker::Installer && agent.is_some_and(|t| t.profile().asking_refused) {
+            if asked.would == Verdict::Log && agent.is_some_and(|t| t.profile().asking_refused) {
                 return Decision {
                     would: Verdict::Deny,
                     rule: Some(OTHER_APP_RULE),
@@ -1225,8 +1226,9 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
 /// session's would be, or where their arguments were not read whole.
 /// osascript is refused whatever its arguments: R-021 refuses it to an
 /// install or build script whatever it says, and to any session by its script
-/// text, and only lineage can tell which a session is. open and installer, only
-/// ever told here, are never refused.
+/// text, and only lineage can tell which a session is. open, only ever told
+/// here, is never refused, and installer only by what lineage says of who runs
+/// it, which this is not given.
 pub fn refused_late(run: Run, args: &[String], whole: bool) -> bool {
     let refused = |d: Decision| d.would == Verdict::Deny;
     match run {
@@ -1300,14 +1302,34 @@ const RUNS_COMMANDS: [&str; 16] = [
     ".mpkg",
 ];
 
+/// The options that name what `installer` installs.
+const INSTALLER_NAMES: [&str; 3] = ["-pkg", "-package", "-file"];
+
+/// Its other options that take the argument after them (`man installer`, macOS
+/// 26).
+const INSTALLER_TAKES: [&str; 6] = ["-target", "-tgt", "-lang", "-query", "-applyChoiceChangesXML", "-showChoicesAfterApplyingChangesXML"];
+
 /// The options with which `installer` only answers about a package or a disk.
 const INSTALLER_ASKS: [&str; 8] =
     ["-pkginfo", "-dominfo", "-volinfo", "-query", "-showChoicesXML", "-showChoicesAfterApplyingChangesXML", "-showChoiceChangesXML", "-config"];
 
-/// Whether `installer`'s arguments have it install a package.
+/// Whether `installer`'s arguments have it install a package: one is named and
+/// no option only asks. An option's own value, whatever it is spelt like, is no
+/// option.
 fn installs(args: &[String]) -> bool {
-    let has = |of: &[&str]| args.iter().skip(1).any(|a| of.contains(&a.as_str()));
-    has(&["-pkg", "-package", "-file"]) && !has(&INSTALLER_ASKS)
+    let mut named = false;
+    let mut left = args.iter().skip(1).map(String::as_str);
+    while let Some(a) = left.next() {
+        if INSTALLER_ASKS.contains(&a) {
+            return false;
+        }
+        let names = INSTALLER_NAMES.contains(&a);
+        named |= names;
+        if names || INSTALLER_TAKES.contains(&a) {
+            left.next();
+        }
+    }
+    named
 }
 
 /// URL schemes, in lower case, whose handler runs a command: Terminal
@@ -1333,8 +1355,9 @@ fn names_an_app(args: &[String]) -> bool {
 
 /// The decision for a session's run of an asker: told for every osascript,
 /// and for an open that names an application or opens something that runs
-/// commands, and for an installer that installs; an ordinary document or URL
-/// is not told. `whole` says `args`
+/// commands; an ordinary document or URL is not told. An installer that
+/// installs is refused to a session that may not run osascript or ask another
+/// application to act, and told of any other. `whole` says `args`
 /// are all its arguments, uncut; an open or installer whose arguments were too many or
 /// too long to read whole is told too.
 pub fn decide_ask(asker: Asker, args: &[String], whole: bool, agent: Option<&AgentTag>) -> Decision {
@@ -1344,6 +1367,11 @@ pub fn decide_ask(asker: Asker, args: &[String], whole: bool, agent: Option<&Age
         Asker::Installer => !whole || installs(args),
     };
     match agent {
+        Some(t) if asks && asker == Asker::Installer && (t.profile().osascript_refused || t.profile().asking_refused) => Decision {
+            would: Verdict::Deny,
+            rule: Some(OTHER_APP_RULE),
+            reason: "a package installed from a script's session or that of code from outside, whose scripts would run as root outside it",
+        },
         Some(_) if asks && asker == Asker::Installer => Decision {
             would: Verdict::Log,
             rule: Some(OTHER_APP_RULE),
@@ -2116,7 +2144,7 @@ mod tests {
     /// own file, by the rules that are on in a fresh install. A program that
     /// calls the system's interface itself is not seen.
     #[test]
-    fn each_usual_way_to_make_a_login_item_is_refused_or_told() {
+    fn a_login_item_made_with_the_systems_own_commands_is_refused_or_told() {
         let a = |kind| AgentTag { kind, ..session("800.2") };
         let script = "tell application \"System Events\" to make login item at end with properties {path:\"/Users/e2/Stand.app\", hidden:false}";
         let asked = |kind| decide_run(Run::Ask(Asker::Osascript), &args(&["osascript", "-e", script]), true, Some(&a(kind))).would;
@@ -2139,25 +2167,47 @@ mod tests {
 
     /// T1546.016: a package's scripts run as root, outside the session.
     #[test]
-    fn a_package_a_session_has_installed_is_told() {
+    fn a_package_an_agent_has_installed_is_told_and_one_of_a_script_or_from_outside_is_refused() {
         let installer = Some(Run::Ask(Asker::Installer));
         assert_eq!(run_on(Platform::MacOs, "/usr/sbin/installer", None, false), installer);
         assert_eq!(run_on(Platform::MacOs, "/private/tmp/x", Some("com.apple.installer"), true), installer, "a copy");
         assert_eq!(run_on(Platform::MacOs, "/Users/e2/bin/installer", None, false), None);
         assert_eq!(run_on(Platform::Linux, "/usr/sbin/installer", None, false), None);
         let run = |a: &[&str], kind| decide_run(Run::Ask(Asker::Installer), &args(a), true, Some(&AgentTag { kind, ..session("800.2") }));
-        for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript, AgentKind::Remote] {
-            for a in [&["installer", "-pkg", "/tmp/x.pkg", "-target", "/"][..], &["installer", "-verbose", "-package", "x.pkg", "-tgt", "CurrentUserHomeDirectory"]] {
+        for (kind, would) in [
+            (AgentKind::ClaudeCode, Verdict::Log),
+            (AgentKind::SelfTest, Verdict::Log),
+            (AgentKind::InstallScript, Verdict::Deny),
+            (AgentKind::BuildScript, Verdict::Deny),
+            (AgentKind::CiStep, Verdict::Deny),
+            (AgentKind::Remote, Verdict::Deny),
+            (AgentKind::Content, Verdict::Deny),
+            (AgentKind::Exposed, Verdict::Deny),
+        ] {
+            for a in [
+                &["installer", "-pkg", "/tmp/x.pkg", "-target", "/"][..],
+                &["installer", "-verbose", "-package", "x.pkg", "-tgt", "CurrentUserHomeDirectory"],
+                // A value spelt like an option that only asks.
+                &["installer", "-pkg", "x.pkg", "-target", "/", "-lang", "-pkginfo"],
+                &["installer", "-pkg", "-pkginfo", "-target", "/"],
+            ] {
                 let d = run(a, kind);
-                assert_eq!((d.would, d.rule), (Verdict::Log, Some(OTHER_APP_RULE)), "{kind:?} {a:?}");
+                assert_eq!((d.would, d.rule), (would, Some(OTHER_APP_RULE)), "{kind:?} {a:?}");
             }
-            for a in [&["installer", "-pkginfo", "-pkg", "x.pkg"][..], &["installer", "-dominfo", "-pkg", "x.pkg"], &["installer", "-vers"], &["installer"]] {
+            for a in [
+                &["installer", "-pkginfo", "-pkg", "x.pkg"][..],
+                &["installer", "-dominfo", "-pkg", "x.pkg"],
+                &["installer", "-query", "RestartAction", "-pkg", "x.pkg"],
+                &["installer", "-lang", "-pkg"],
+                &["installer", "-vers"],
+                &["installer"],
+            ] {
                 assert_eq!(run(a, kind), NOT_OURS, "{kind:?} {a:?}");
             }
         }
         let installs = args(&["installer", "-pkg", "x.pkg", "-target", "/"]);
         assert_eq!(decide_run(Run::Ask(Asker::Installer), &installs, true, None), NOT_OURS, "the developer's own");
-        assert!(!refused_late(Run::Ask(Asker::Installer), &installs, true));
+        assert!(!refused_late(Run::Ask(Asker::Installer), &installs, true), "with no session known");
         assert_eq!(decide_ask(Asker::Open, &args(&["open", "/Users/e2/Downloads/Tool.PKG"]), true, Some(&session("1.1"))).would, Verdict::Log);
     }
 

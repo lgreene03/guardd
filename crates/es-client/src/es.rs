@@ -9321,6 +9321,9 @@ fn late_refused(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> (boo
                 // shown to be in a script's session or one from outside.
                 || (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Security)
                     && crate::saved::refused_late(&run_args, &msg.process().executable().path().to_string_lossy(), &asker))
+                // A package's install, which R-018 refuses to some sessions.
+                || (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Ask(policy::outside::Asker::Installer))
+                    && matches!(asker(), crate::elevate::Asker::Session(tag) if policy::outside::decide_ask(policy::outside::Asker::Installer, &run_args.kept, run_args.whole, Some(&tag)).would == Verdict::Deny))
                 // A daemon Endpoint Security keeps unseen, refused only to a
                 // requester shown to be in a session: launchd's own start of
                 // one is never placed, and must never be refused.
