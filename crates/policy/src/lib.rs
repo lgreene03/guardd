@@ -17,6 +17,7 @@
 use browsers::{MACOS_CHROMIUM, MACOS_GECKO};
 use model::{AgentKind, AgentTag, EventKind, StartsAgent, Verdict};
 
+pub mod addressed;
 pub mod agent;
 pub mod broker;
 mod browsers;
