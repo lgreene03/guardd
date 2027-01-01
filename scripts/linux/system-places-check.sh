@@ -66,14 +66,16 @@
 #     that session's own write of a program recorded apart; its write of a
 #     file in SpamAssassin's folder, and in an application of the developer's
 #     in /opt, let through and recorded as would-log; an environment it makes
-#     in /opt not recorded; and its move of an empty /timeshift recorded;
+#     in /opt not recorded; and its move of an empty /timeshift, and of the
+#     application's whole folder, recorded;
 #   - a browser's profile: the account's session's change of a made-up Chrome
 #     profile's Preferences, by a rename as well, let through and recorded
 #     once; the same in a profile of a test's own, in /tmp and below
 #     ~/.cache/ms-playwright, not recorded; its write into KMail's folder
 #     refused under R-044; and its write into ~/Mail let through and recorded
 #     as would-log, but for a session started there; the mail there refused to
-#     a session of another folder under R-100, and that session's own file read;
+#     a session of another folder under R-100, and to a package's script that
+#     such a session starts there, and that folder's own session's file read;
 #   - ordinary development (scripts/everyday-acts.sh), as the account: what
 #     the developer, an agent and a build script do in folders they made is
 #     let through, and the attacks beside each are refused or undone;
@@ -134,7 +136,7 @@ if pgrep -x guardd-linux > /dev/null; then
 	echo "FAIL: a guardd-linux runs already; stop it first (guard-setup.sh uninstall)"
 	exit 2
 fi
-for made in "$PLACE" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE" "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER" "$SPAM" "$PACKED" "$APP" "$ENVIRONMENT" "$SNAPSHOTS" "$SNAPSHOTS.moved"; do
+for made in "$PLACE" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE" "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER" "$SPAM" "$PACKED" "$APP" "$APP.moved" "$ENVIRONMENT" "$SNAPSHOTS" "$SNAPSHOTS.moved"; do
 	if [ -e "$made" ]; then
 		echo "FAIL: $made is here already, another's; this check removes only what it makes"
 		exit 2
@@ -206,8 +208,8 @@ cleanup() {
 	rm -f "$PLACE" "$PLACE.new" "$BOOT" "$MODULE" "$CERT" "$UNIT" "$RULE"
 	rm -f "$PROGRAM" "$PROGRAM.two" "$ADMIN" "$LIBRARY" "$SERVICE" "$DOC" "$CACHE" "$SCREEN" "$WATCH" "$FILTER"
 	dpkg-query -s "$PACKAGE" > /dev/null 2>&1 && dpkg -P "$PACKAGE" > /dev/null
-	rm -f "$SPAM" "$APP/main" "$ENVIRONMENT/bin/python"
-	rmdir "$APP" "$ENVIRONMENT/bin" "$ENVIRONMENT" "$SNAPSHOTS" "$SNAPSHOTS.moved" 2> /dev/null
+	rm -f "$SPAM" "$APP/main" "$APP.moved/main" "$ENVIRONMENT/bin/python"
+	rmdir "$APP" "$APP.moved" "$ENVIRONMENT/bin" "$ENVIRONMENT" "$SNAPSHOTS" "$SNAPSHOTS.moved" 2> /dev/null
 	for made in $FOLDERS; do rmdir "$made" 2> /dev/null; done
 	pkill -KILL -u "$U" 2> /dev/null
 	id "$U" > /dev/null 2>&1 && userdel -r "$U" 2> /dev/null
@@ -586,6 +588,9 @@ no_record "and it is not recorded" "$from" rule=R-013
 from=$(lines)
 S "mv $SNAPSHOTS $SNAPSHOTS.moved" > "$W/i5"
 yes_record "a session's move of $SNAPSHOTS is recorded as would-log under R-013" "$from" rule=R-013 would=log kind=claude_code target="$SNAPSHOTS"
+from=$(lines)
+S "mv $APP $APP.moved" > "$W/i6"
+yes_record "and its move of an application's whole folder" "$from" rule=R-013 would=log kind=claude_code target="$APP"
 
 echo "== a browser's profile"
 CHROME=/home/$U/.config/google-chrome/Default
@@ -629,6 +634,9 @@ from=$(lines)
 SA "cat ~/Mail/inbox" > "$W/w6"
 denied "a session of another folder is refused the mail in ~/Mail" "$W/w6"
 yes_record "and it is recorded as would-deny under R-100" "$from" rule=R-100 would=deny kind=claude_code target="/home/$U/Mail/inbox"
+# In a shell of its own, so that the session itself stays in its folder.
+(cd "$T" && SA "(cd ~/Mail && env npm_lifecycle_event=postinstall /bin/sh -c 'cat ./inbox; true'); true") > "$W/w7"
+denied "and so is a package's script it starts in ~/Mail" "$W/w7"
 
 echo "== ordinary development"
 install -m 0755 "$(dirname "$0")/../everyday-acts.sh" "$W/everyday-acts.sh"

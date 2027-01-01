@@ -237,13 +237,13 @@ if [ "$(count "$screen" 'for made in "\$SCREEN" "\$WATCH" "\$FILTER"')" = 1 ] &&
 else
 	fail "the login screen section's cases"
 fi
-if [ "$(count "$installs" 'rule=R-013 would=log kind=claude_code')" = 3 ] && [ "$(count "$installs" "args=\\['system packages'\\]")" = 1 ] && [ "$(count "$installs" 'told_times "\$from"')" = 1 ] && [ "$(count "$installs" 'for made in "\$SPAM" "\$APP/main"')" = 1 ] && [ "$(count "$installs" '^no_record ')" = 1 ] && [ "$(count "$installs" 'mv \$SNAPSHOTS ')" = 1 ]; then
-	pass "the packages section tells of an install once and of the session's own program apart, of a filter's settings, an application and a folder of snapshots moved, and not of an environment the session made"
+if [ "$(count "$installs" 'rule=R-013 would=log kind=claude_code')" = 4 ] && [ "$(count "$installs" 'mv \$APP ')" = 1 ] && [ "$(count "$installs" "args=\\['system packages'\\]")" = 1 ] && [ "$(count "$installs" 'told_times "\$from"')" = 1 ] && [ "$(count "$installs" 'for made in "\$SPAM" "\$APP/main"')" = 1 ] && [ "$(count "$installs" '^no_record ')" = 1 ] && [ "$(count "$installs" 'mv \$SNAPSHOTS ')" = 1 ]; then
+	pass "the packages section tells of an install once and of the session's own program apart, of a filter's settings, an application changed and moved whole and a folder of snapshots moved, and not of an environment the session made"
 else
 	fail "the packages section's cases"
 fi
-if [ "$(count "$profile" 'rule=R-100 would=deny kind=claude_code')" = 1 ] && [ "$(count "$profile" '^denied ')" = 2 ] && [ "$(count "$profile" 'cat ./main.c')" = 1 ]; then
-	pass "the browser section refuses a session of another folder the mail in ~/Mail, and lets that folder's own session read its file"
+if [ "$(count "$profile" 'rule=R-100 would=deny kind=claude_code')" = 1 ] && [ "$(count "$profile" '^denied ')" = 3 ] && [ "$(count "$profile" 'npm_lifecycle_event=postinstall')" = 1 ] && [ "$(count "$profile" 'cat ./main.c')" = 1 ]; then
+	pass "the browser section refuses a session of another folder, and a script it starts in ~/Mail, the mail there, and lets that folder's own session read its file"
 else
 	fail "the browser section's mail cases"
 fi
