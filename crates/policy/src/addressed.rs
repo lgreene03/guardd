@@ -1,5 +1,5 @@
 //! What kind of service one of R-023's new addresses is, where its port or,
-//! on Linux, the name a session looked it up by makes that plain. A kind is a
+//! on Linux, the name last looked up for it makes that plain. A kind is a
 //! word about the port or the name alone: nothing reads what is sent, so a
 //! mail server's port is not mail sent, and a server at another port is only
 //! a new address. It changes what a line says and sets a told destination
@@ -18,7 +18,7 @@ pub enum Kind {
     Messages,
     /// Keeps pasted text.
     Pasted,
-    /// Takes in webhooks.
+    /// A chat service, which takes in webhooks, or another receiver of them.
     Webhook,
     /// Keeps files.
     Stored,
@@ -29,10 +29,16 @@ pub const KINDS: [Kind; 7] = [Kind::Screen, Kind::Files, Kind::Mail, Kind::Messa
 /// Each kind's ports, first to last. A number is its service's whatever the
 /// protocol, as the macOS side does not keep which was used. From IANA's
 /// registry of service names and port numbers but where another is named.
-const PORTS: [(u16, u16, Kind); 27] = [
+const PORTS: [(u16, u16, Kind); 30] = [
     // rfb, which is VNC and macOS's Screen Sharing. A server of more than one
     // display adds each one's number to 5900 (RFC 6143 gives the first).
     (5900, 5906, Kind::Screen),
+    // VNC's others, by convention: a viewer that listens for a server, and a
+    // server's page for a browser.
+    (5500, 5500, Kind::Screen),
+    (5800, 5801, Kind::Screen),
+    // net-assistant, which is Apple Remote Desktop.
+    (3283, 3283, Kind::Screen),
     // ms-wbt-server, which is Remote Desktop.
     (3389, 3389, Kind::Screen),
     // teamviewer.com, ports used by TeamViewer.
@@ -78,28 +84,30 @@ const PORTS: [(u16, u16, Kind); 27] = [
 ];
 
 /// Names of well-known services, each whole, or, with a dot first, every name
-/// under it. A name that also serves much else, such as www.googleapis.com or
-/// graph.microsoft.com, is left out.
-const HOSTS: [(&str, Kind); 33] = [
+/// under it. A name whose service is of no one kind, such as
+/// www.googleapis.com or graph.microsoft.com, is left out.
+const HOSTS: [(&str, Kind); 32] = [
     ("pastebin.com", Kind::Pasted),
     ("gist.github.com", Kind::Pasted),
     ("dpaste.com", Kind::Pasted),
     ("paste.rs", Kind::Pasted),
     ("termbin.com", Kind::Pasted),
-    // Two that Debian's and Ubuntu's `pastebinit` sends to (its manual).
+    // From the manual of `pastebinit`: the site it falls back to, and the one
+    // its example of a settings file names.
     ("bpa.st", Kind::Pasted),
     ("paste.ubuntu.com", Kind::Pasted),
     ("hooks.slack.com", Kind::Webhook),
-    // Discord's webhooks are at its API's own names, the older one too.
+    // Discord's webhooks are at the names its site and its whole API have,
+    // the older one too.
     ("discord.com", Kind::Webhook),
     ("discordapp.com", Kind::Webhook),
     ("chat.googleapis.com", Kind::Webhook),
     ("hooks.zapier.com", Kind::Webhook),
     ("webhook.site", Kind::Webhook),
-    // Not storage.googleapis.com itself: a browser driver's ordinary download
-    // comes from a bucket named in its path.
+    // Not storage.googleapis.com itself, nor anything under
+    // blob.core.windows.net: ordinary downloads come from both, a browser
+    // driver from the first and a GitHub job's log or artefact from the second.
     (".storage.googleapis.com", Kind::Stored),
-    (".blob.core.windows.net", Kind::Stored),
     (".dfs.core.windows.net", Kind::Stored),
     (".file.core.windows.net", Kind::Stored),
     (".r2.cloudflarestorage.com", Kind::Stored),
@@ -123,9 +131,10 @@ const HOSTS: [(&str, Kind); 33] = [
 ];
 
 /// Stores whose names hold a region: a label that is the first word, or
-/// begins with it and a hyphen, under the second. Amazon S3's, in every form
-/// its endpoints take; Wasabi's; and Alibaba Cloud's.
-const REGIONAL: [(&str, &str); 4] = [("s3", ".amazonaws.com"), ("s3", ".amazonaws.com.cn"), ("s3", ".wasabisys.com"), ("oss", ".aliyuncs.com")];
+/// begins with it and a hyphen, under the second. Amazon S3's, its directory
+/// buckets' among them; Wasabi's; and Alibaba Cloud's.
+const REGIONAL: [(&str, &str); 5] =
+    [("s3", ".amazonaws.com"), ("s3express", ".amazonaws.com"), ("s3", ".amazonaws.com.cn"), ("s3", ".wasabisys.com"), ("oss", ".aliyuncs.com")];
 
 macro_rules! beyond {
     ($at:literal) => {
@@ -142,7 +151,7 @@ impl Kind {
             Kind::Mail => "a mail server's port",
             Kind::Messages => "a messaging server's port",
             Kind::Pasted => "a pasted-text site's address",
-            Kind::Webhook => "a webhook receiver's address",
+            Kind::Webhook => "a chat or webhook service's address",
             Kind::Stored => "a file-storage service's address",
         }
     }
@@ -156,7 +165,7 @@ impl Kind {
             Kind::Mail => beyond!("a mail server's port"),
             Kind::Messages => beyond!("a messaging server's port"),
             Kind::Pasted => beyond!("a pasted-text site's address"),
-            Kind::Webhook => beyond!("a webhook receiver's address"),
+            Kind::Webhook => beyond!("a chat or webhook service's address"),
             Kind::Stored => beyond!("a file-storage service's address"),
         }
     }
@@ -172,21 +181,26 @@ pub fn named(name: &str) -> Option<Kind> {
     let name = canonical(name);
     let regional = |first: &str, under: &str| {
         let of = |label: &str| label.strip_prefix(first).is_some_and(|rest| rest.is_empty() || rest.starts_with('-'));
-        name.strip_suffix(under).is_some_and(|rest| rest.split('.').any(of))
+        // A load balancer's name, which its owner chose, has `elb` after it.
+        name.strip_suffix(under).is_some_and(|rest| {
+            let mut from = rest.split('.').skip_while(|label| !of(label));
+            from.next().is_some() && !from.any(|label| label == "elb")
+        })
     };
     let listed = HOSTS.into_iter().find(|(h, _)| if h.starts_with('.') { name.ends_with(h) } else { name == *h });
     listed.map(|(_, kind)| kind).or_else(|| REGIONAL.into_iter().any(|(first, under)| regional(first, under)).then_some(Kind::Stored))
 }
 
-/// The kind of a destination of class `class` at `port`, which a session
-/// looked up by `names`, if any is known: by its port, else by the first name
-/// that gives one. None of this machine's own.
+/// The kind of a destination of class `class` at `port`, to which lookups of
+/// `names` led, the newest first, if any is known: by its port, else by the
+/// newest name alone, since many services share an address and an older name
+/// may be another session's. None of this machine's own.
 pub fn kind<S: AsRef<str>>(class: Class, port: u16, names: &[S]) -> Option<Kind> {
     if class != Class::Other {
         return None;
     }
     let at = PORTS.into_iter().find(|(from, to, _)| (*from..=*to).contains(&port));
-    at.map(|(_, _, kind)| kind).or_else(|| names.iter().find_map(|n| named(n.as_ref())))
+    at.map(|(_, _, kind)| kind).or_else(|| names.first().and_then(|n| named(n.as_ref())))
 }
 
 /// [`crate::net::reason`], with the destination's kind where it has one.
@@ -204,7 +218,7 @@ mod tests {
     #[test]
     fn a_port_that_makes_a_service_plain_gives_its_kind() {
         let table: [(Kind, &[u16]); 4] = [
-            (Kind::Screen, &[5900, 5901, 5906, 3389, 5938, 6568, 21115, 21116, 21119]),
+            (Kind::Screen, &[3283, 5500, 5800, 5801, 5900, 5901, 5906, 3389, 5938, 6568, 21115, 21116, 21119]),
             (Kind::Files, &[20, 21, 69, 139, 445, 548, 873, 989, 990, 2049]),
             (Kind::Mail, &[25, 110, 143, 465, 587, 993, 995]),
             (Kind::Messages, &[1883, 5222, 5269, 5671, 5672, 8883, 61613, 61614]),
@@ -221,7 +235,7 @@ mod tests {
     /// database, a cache, a debugger, development servers and name look-ups.
     #[test]
     fn a_port_ordinary_work_uses_gives_none() {
-        for p in [0, 22, 53, 80, 443, 853, 3000, 3306, 5000, 5173, 5432, 5899, 5907, 6379, 8000, 8080, 8443, 9000, 9001, 9092, 9229, 9418, 11434, 27017, 50051, u16::MAX] {
+        for p in [0, 22, 53, 80, 443, 853, 3000, 3306, 5000, 5173, 5432, 5501, 5799, 5802, 5899, 5907, 6379, 8000, 8080, 8443, 9000, 9001, 9092, 9229, 9418, 11434, 27017, 50051, u16::MAX] {
             assert_eq!(kind(Class::Other, p, &NONE), None, "{p}");
             assert_eq!(reason(Class::Other, p, &["example.com"]), crate::net::reason(Class::Other), "{p}");
         }
@@ -240,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_a_session_looked_up_gives_its_kind() {
+    fn the_newest_name_looked_up_gives_its_kind() {
         let table: [(Kind, &[&str]); 3] = [
             (Kind::Pasted, &["pastebin.com", "PasteBin.com.", "gist.github.com", "paste.rs"]),
             (Kind::Webhook, &["hooks.slack.com", "discord.com", "webhook.site", "chat.googleapis.com"]),
@@ -260,7 +274,10 @@ mod tests {
                     "s3.eu-central-1.wasabisys.com",
                     "bucket.oss-cn-hangzhou.aliyuncs.com",
                     "bucket.storage.googleapis.com",
-                    "account.blob.core.windows.net",
+                    "bucket--use1-az4--x-s3.s3express-use1-az4.us-east-1.amazonaws.com",
+                    "s3express-control.us-east-1.amazonaws.com",
+                    "elb.s3.eu-west-1.amazonaws.com",
+                    "account.dfs.core.windows.net",
                     "0123.r2.cloudflarestorage.com",
                     "s3.us-west-004.backblazeb2.com",
                     "content.dropboxapi.com",
@@ -272,8 +289,19 @@ mod tests {
         for (want, names) in table {
             for n in names {
                 assert_eq!(kind(Class::Other, 443, &[n]), Some(want), "{n}");
-                assert_eq!(kind(Class::Other, 443, &["example.com", n]), Some(want), "{n} beside another");
+                assert_eq!(kind(Class::Other, 443, &[n, "example.com"]), Some(want), "{n}, newer than another");
+                assert_eq!(kind(Class::Other, 443, &["example.com", n]), None, "{n}, older than another");
             }
+        }
+    }
+
+    /// Services of a kind and of none share addresses: an older look-up of
+    /// the one says nothing of a connection after a look-up of the other.
+    #[test]
+    fn an_ordinary_name_at_a_shared_address_is_given_no_kind_by_an_older_one() {
+        for (ordinary, kinded) in [("github.com", "gist.github.com"), ("slack.com", "hooks.slack.com"), ("www.googleapis.com", "chat.googleapis.com")] {
+            assert_eq!(reason(Class::Other, 443, &[ordinary, kinded]), crate::net::reason(Class::Other), "{ordinary}");
+            assert!(kind(Class::Other, 443, &[kinded, ordinary]).is_some(), "{kinded}");
         }
     }
 
@@ -288,6 +316,10 @@ mod tests {
             "github.com",
             "api.github.com",
             "blob.core.windows.net",
+            "account.blob.core.windows.net",
+            "storage.googleapis.com",
+            "s3-web-1234.eu-west-1.elb.amazonaws.com",
+            "s3-web-1234.elb.eu-west-1.amazonaws.com",
             "cdn.discordapp.com",
             "sts.amazonaws.com",
             "s3.example.com",

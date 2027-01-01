@@ -173,8 +173,9 @@ pub fn net_counts_as_refusal(verdict: Verdict, mode: Mode) -> bool {
     }
 }
 
-/// Why R-023 judges `e`, to an address `names` name: what kind of service is
-/// there, where its port or a name says; `own` is its session's own server.
+/// Why R-023 judges `e`, to an address `names` name, the newest first: what
+/// kind of service is there, where its port or the newest name says; `own` is
+/// its session's own server.
 pub fn net_reason(e: &Event, names: &[String], own: bool) -> &'static str {
     match &e.target {
         _ if own => policy::net::OWN_AGAIN,
@@ -185,8 +186,7 @@ pub fn net_reason(e: &Event, names: &[String], own: bool) -> &'static str {
 
 /// How often R-023's `e`, to an address `names` name, is told
 /// (`policy::often`): one the rule tells of, or a refusal `--network told`
-/// lets through while the daemon enforces, and none else; and every session's
-/// where a kind of service is known, which a host packages come from may have.
+/// lets through while the daemon enforces, and none else.
 pub fn net_often(e: &Event, names: &[String], tag: Option<&AgentTag>, mode: Mode) -> Often {
     let (Some(tag), Target::Net { class, port, kind, .. }) = (tag, &e.target) else { return Often::Session };
     let through = match e.verdict {
@@ -194,9 +194,6 @@ pub fn net_often(e: &Event, names: &[String], tag: Option<&AgentTag>, mode: Mode
         Verdict::WouldRefuse => mode == Mode::Enforce,
         Verdict::Refused => false,
     };
-    if policy::addressed::kind(*class, *port, names).is_some() {
-        return Often::Session;
-    }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     often(tag, through, *class, &names, *port, i32::from(*kind) == super::progs::SOCK_STREAM)
 }
@@ -1342,9 +1339,9 @@ mod tests {
 
     /// T1021.005, T1071.002, T1071.003, T1071.005 and T1219.002: a port that
     /// makes a service plain is said, a datagram's too; and, T1567.002,
-    /// T1567.003 and T1567.004, a name the session looked up; told to every
-    /// session whatever its account was told. A server of this machine and
-    /// ports ordinary work uses say what they did.
+    /// T1567.003 and T1567.004, the newest name looked up; told to every
+    /// session. A server of this machine, ports ordinary work uses and an
+    /// older name at the same address say no more than that it is new.
     #[test]
     fn a_known_port_or_name_says_what_kind_of_service_is_there() {
         use policy::addressed::Kind as Service;
@@ -1364,7 +1361,7 @@ mod tests {
             (25, 1, &["mail.example.com"], Service::Mail),
             (8883, 1, &[], Service::Messages),
             (443, 1, &["pastebin.com"], Service::Pasted),
-            (443, 1, &["example.com", "hooks.slack.com"], Service::Webhook),
+            (443, 1, &["hooks.slack.com", "slack.com"], Service::Webhook),
             (443, 1, &["bucket.s3.eu-west-1.amazonaws.com"], Service::Stored),
             (443, 1, &["bucket.storage.googleapis.com"], Service::Stored),
         ] {
@@ -1374,7 +1371,7 @@ mod tests {
                 assert_eq!(net_often(&e, &names(n), Some(&tag()), Mode::Enforce), Often::Session, "{port} {n:?}");
             }
         }
-        for (port, n) in [(443, &["github.com"][..]), (443, &[]), (22, &[]), (5432, &["db.example.com"]), (53, &[])] {
+        for (port, n) in [(443, &["github.com"][..]), (443, &["github.com", "gist.github.com"]), (443, &[]), (22, &[]), (5432, &["db.example.com"]), (53, &[])] {
             assert_eq!(net_reason(&e(Verdict::Told, Class::Other, port, 1), &names(n), false), reason(Class::Other), "{port} {n:?}");
         }
         for class in [Class::Listener, Class::OwnPending, Class::OwnListen] {
