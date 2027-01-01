@@ -20,7 +20,7 @@
 //! and a test for NULL by `jeq` or `jne`, 64 bits or 32, against a zero or a
 //! register that holds one. It is not a model of every register the verifier
 //! trusts: a pointer it types any other way, a stack word a helper writes
-//! through a pointer, what a branch shows of a register, and the body of a
+//! through any but its first argument, what a branch shows of a register, and the body of a
 //! function a BPF-to-BPF call reaches are not followed, and one followed that
 //! it does not trust is counted as a test it decides, which only makes the
 //! allowance wider. That the verifier would decide each shape modelled is
@@ -265,7 +265,13 @@ fn step(code: &[Insn], pc: usize, mut st: State, task_helper: i32) -> State {
         // A call leaves R0 to R5 unknown; a helper that gives the current task
         // gives a trusted pointer, and a kernel function's or a map's result
         // may be NULL.
+        // A helper given a place on the stack and a size fills it, as
+        // `bpf_probe_read_kernel` does, so what was stored there is gone.
         0x05 if i.code == 0x85 => {
+            if let (0, Some(at), Some(bytes)) = (i.src, st.regs[1].fp, st.regs[2].konst) {
+                forget(&mut st.stack, at, bytes);
+                store_zero(&mut st.zero4, at, bytes.clamp(0, 512), false);
+            }
             st.regs[..=5].fill(UNKNOWN);
             st.regs[0].ptr = i.src == 0 && i.imm == task_helper;
         }
@@ -617,6 +623,12 @@ mod tests {
                 "the frame pointer moved to another word" => {
                     a.op(mov(R3, R10)).op(alu_imm(Alu::Add, R3, -8)).op(store(DW, R3, -8, R1)).op(load(DW, R2, R10, -8)).jump_imm(Cond::Ne, R2, 0, "allow");
                 }
+                // A helper fills its first argument's words, and no other.
+                "against a zero word a helper fills" | "against a zero word beside one a helper fills" => {
+                    let size = if shape == "against a zero word a helper fills" { 16 } else { 8 };
+                    a.op(store(DW, R10, -32, R1)).op(store_imm(DW, R10, -16, 0)).op(mov(R1, R10)).op(alu_imm(Alu::Add, R1, -24)).op(mov_imm(R2, size)).op(load(DW, R3, R6, 0)).op(call(113));
+                    a.op(load(DW, R1, R10, -32)).op(load(DW, R2, R10, -16)).jump_reg(Cond::Ne, R1, R2, "allow");
+                }
                 "a zero register overwritten" => {
                     a.op(mov_imm(R2, 0)).op(load(DW, R2, R6, 0)).jump_reg(Cond::Ne, R1, R2, "allow");
                 }
@@ -669,6 +681,7 @@ mod tests {
             "zero by a move of 32 bits that cuts a number",
             "zero from a swapped number less one",
             "zero from a swapped number less one, in 64 bits",
+            "against a zero word beside one a helper fills",
         ];
         for shape in found {
             let (tests, removing, together) = removing(&gate(shape));
@@ -701,6 +714,7 @@ mod tests {
             "a half word of zero written over by a register",
             "against a signed division that is not zero",
             "zero half words on one path only",
+            "against a zero word a helper fills",
         ];
         for shape in passed {
             let (tests, removing, together) = removing(&gate(shape));

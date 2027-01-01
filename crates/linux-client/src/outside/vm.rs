@@ -43,6 +43,10 @@ fn begins_with(data: &[u8], prefix: &[u8], bits: usize) -> bool {
     })
 }
 
+/// What another processor does: given the machine and the address a program is
+/// about to read.
+pub type Meanwhile = Box<dyn FnMut(&mut Machine, u64)>;
+
 #[derive(Default)]
 pub struct Machine {
     /// Each region by its address, so that the one holding an address is
@@ -52,6 +56,9 @@ pub struct Machine {
     pub maps: HashMap<i32, Map>,
     /// How many lookups each map has had, by its descriptor.
     pub lookups: HashMap<i32, u32>,
+    /// Run before each of a program's reads outside its stack, its own loads
+    /// and a helper's alike.
+    pub meanwhile: Option<Meanwhile>,
 }
 
 impl Machine {
@@ -83,6 +90,27 @@ impl Machine {
 
     pub fn read(&mut self, addr: u64, len: usize) -> Vec<u8> {
         self.find(addr, len).map(|b| b.to_vec()).unwrap_or_else(|| vec![0; len])
+    }
+
+    /// A program's read of memory that is not its stack.
+    pub fn program_read(&mut self, addr: u64, len: usize) -> Vec<u8> {
+        if let Some(mut f) = self.meanwhile.take() {
+            f(self, addr);
+            self.meanwhile = Some(f);
+        }
+        self.read(addr, len)
+    }
+
+    /// The kernel's doubly linked list (`include/linux/list.h`): `head` and
+    /// each of `entries` the address of a `list_head`, its next and then its
+    /// previous, the last one's next the head again.
+    pub fn list(&mut self, head: u64, entries: &[u64]) {
+        let ring: Vec<u64> = std::iter::once(head).chain(entries.iter().copied()).collect();
+        for (i, at) in ring.iter().enumerate() {
+            let next = ring[(i + 1) % ring.len()];
+            self.put_u64(*at, next);
+            self.put_u64(next + 8, *at);
+        }
     }
 
     pub fn write(&mut self, addr: u64, data: &[u8]) {
@@ -292,7 +320,7 @@ pub fn run<'a>(prog: &[Insn], m: &mut Machine, r1: u64, helpers: &mut HashMap<i3
                     }
                     0x01 => {
                         let addr = r[s].wrapping_add(i64::from(i.off) as u64);
-                        let b = m.read(addr, size);
+                        let b = if (STACK..STACK + STACK_SIZE).contains(&addr) { m.read(addr, size) } else { m.program_read(addr, size) };
                         let mut w = [0u8; 8];
                         w[..size].copy_from_slice(&b);
                         r[d] = u64::from_le_bytes(w);
@@ -393,6 +421,37 @@ mod tests {
         let mut b = Asm::new();
         b.op(mov_imm(R0, 0)).ops(&wide(R1, 7, 0)).op(exit());
         assert!(unreachable(&b.assemble().unwrap()).is_empty());
+    }
+
+    /// A list is walked from its head through each entry and back, either way,
+    /// and an empty one is its head alone.
+    #[test]
+    fn a_list_is_a_ring_from_its_head_through_each_entry() {
+        let mut m = Machine::new();
+        let at: Vec<u64> = (0..4).map(|_| m.alloc(16)).collect();
+        m.list(at[0], &at[1..]);
+        let word = |m: &mut Machine, a: u64| u64::from_le_bytes(m.read(a, 8).try_into().unwrap());
+        for i in 0..4 {
+            assert_eq!(word(&mut m, at[i]), at[(i + 1) % 4], "next of {i}");
+            assert_eq!(word(&mut m, at[i] + 8), at[(i + 3) % 4], "previous of {i}");
+        }
+        m.list(at[0], &[]);
+        assert_eq!((word(&mut m, at[0]), word(&mut m, at[0] + 8)), (at[0], at[0]));
+    }
+
+    /// What another processor does is done before the read it precedes, for
+    /// every read but the stack's.
+    #[test]
+    fn what_another_processor_does_is_seen_by_the_next_read() {
+        let mut m = Machine::new();
+        let at = m.alloc(8);
+        m.meanwhile = Some(Box::new(move |m, addr| {
+            assert_eq!(addr, at, "the stack is the program's own");
+            let v = m.read(at, 1)[0];
+            m.write(at, &[v + 1]);
+        }));
+        let prog = [store(DW, R10, -8, R1), load(DW, R1, R10, -8), load(DW, R0, R1, 0), load(DW, R0, R1, 0), exit()];
+        assert_eq!(run(&prog, &mut m, at, &mut HashMap::new(), &mut HashMap::new()).expect("runs").r0, 2);
     }
 
     fn ran(prog: &[Insn]) -> Result<Ran, String> {
