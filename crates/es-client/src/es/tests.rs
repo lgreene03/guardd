@@ -3418,7 +3418,7 @@ fn the_late_path_knows_the_preferences_that_run_later() {
             assert_eq!(late_ends_refused(&ends(AuthRename, dir, "/private/tmp/p", true, false, false), &in_session), refused, "away: {dir}");
         }
     }
-    for p in ["/Users/e2/Library/Preferences/com.apple.dock.plist", "/Users/e2/work/com.google.Chrome.plist"] {
+    for p in ["/Users/e2/Library/Preferences/com.apple.finder.plist", "/Users/e2/work/com.google.Chrome.plist"] {
         assert!(!late_planted(p, &|| true) && !late_put(p, false, &|| true), "{p}");
     }
 }
@@ -4449,7 +4449,7 @@ fn each_decision_is_called_where_it_is_made() {
         // could boot Guard's job out. Every other exec rule is required
         // here too.
         (es, "fn exec_decision_on(", &["policy::tamper::decide_exec(", "policy::outside::decide_launchctl(", "policy::decide_exec(", "policy::outside::decide_run("]),
-        (es, "fn defaults_decision(", &["crate::prefs::judge_files(", "crate::prefs::judge_read(&files, &|f| ctx.fs().real_script(f))"]),
+        (es, "fn defaults_decision(", &["crate::prefs::judge_files(", "crate::prefs::judge_read(&files, &|f| ctx.fs().real_script(f))", "planting(&ctx.layers, policy::Decision::ALLOW, crate::prefs::DOCK_FILE, false, Some(tag), &policy::Code::UNKNOWN);", "return if tell { d } else { policy::Decision::ALLOW };"]),
         (es, "fn planting(", &["planting_in(layers, base, path, folder, agent, code, true)"]),
         (es, "fn planting_in(", &["crate::accounts::decide_record_write(", "crate::deputy::decide_pref_write(", "policy::privacy::decide_write(", "crate::settings::decide_write(", "policy::lookalike::over(d, policy::lookalike::decide_with(layers.path_lookalike,"]),
         // A move's source is where a file is put only for an exchange.
@@ -5119,6 +5119,7 @@ fn a_held_defaults_or_account_change_is_refused_by_the_watchdog() {
     // alone.
     for a in [
         &["defaults", "write", "com.google.Chrome", "HomepageLocation", "x"][..],
+        &["defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", "x"],
         &["defaults", "write", "-app", "Google Chrome", "HomepageLocation", "x"],
         &["defaults", "write", "/Library/Preferences/com.apple.security.libraryvalidation", "DisableLibraryValidation", "-bool", "true"],
         &["defaults", "write", "/Users/e2/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers", "x"],

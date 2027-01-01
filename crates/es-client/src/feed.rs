@@ -536,6 +536,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
             let written = match crate::prefs::writes(&rec.args, true) {
                 crate::prefs::Writes::Files(f) | crate::prefs::Writes::Reads(f) => f.into_iter().last(),
                 crate::prefs::Writes::Domain(d) | crate::prefs::Writes::Machine(d) => Some(d.to_owned()),
+                crate::prefs::Writes::Dock => Some(crate::prefs::DOCK_FILE.to_owned()),
                 _ => None,
             };
             (written.unwrap_or_else(|| process.path.clone()), None)

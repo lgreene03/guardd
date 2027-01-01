@@ -230,6 +230,7 @@ file_kinds! {
     PROGRAM = "program on the PATH", Runs;
     INSTALLED = "installed program code", Runs;
     LIBRARY = "shared library", Runs;
+    DOCK = "Dock's list of applications", Runs;
     CRATE_SOURCE = "downloaded crate source", Runs;
     PYTHON_START = "Python start-up code", Runs;
     LOGIN_ITEMS = "Login Items store", Runs;
@@ -1852,6 +1853,8 @@ fn home_planted(platform: Platform, rest: &[&str]) -> Option<Planted> {
         ["library", "launchagents", _, ..] => Some(global(STARTUP)),
         ["library", "frameworks", ..] if library(rest) => Some(late_session(installed(LIBRARY))),
         ["library", "application support", LOGIN_ITEMS_HOME, _, ..] => Some(global(LOGIN_ITEMS)),
+        // What a click in the Dock starts.
+        ["library", "preferences", "com.apple.dock.plist"] => Some(late_session(installed(DOCK))),
         [ide, "extensions", _, ..] if IDE_HOMES.contains(ide) => Some(local(EXTENSION)),
         _ if jetbrains_plugins(platform, rest).is_some_and(|below| !below.is_empty()) => Some(local(EXTENSION)),
         ["bin", _] => Some(program(PROGRAM)),
@@ -2164,6 +2167,11 @@ pub fn program_folder_on(platform: Platform, path: &str) -> Option<String> {
     let mut parts = crate::normalise(path)?;
     let all: Vec<&str> = parts.iter().map(String::as_str).collect();
     let file = planted_on(platform, path);
+    if platform == Platform::MacOs
+        && file.is_some_and(|p| p.what == DOCK)
+    {
+        return Some(DOCK.to_owned());
+    }
     if platform == Platform::MacOs
         && file.or_else(|| holds_planted_on(platform, path)).is_some_and(|p| matches!(p.what, LIBRARY | LIBRARY_FOLDER))
     {
@@ -3555,6 +3563,19 @@ mod tests {
         }
         assert_eq!(protected_for("/opt/homebrew/Cellar").what, "folder of installed program code");
         assert!(!installed_code("/opt/homebrew/bin/node") && !installed_code("/Users/e2/.zshrc"));
+    }
+
+    /// T1647: the Dock's property list, which says what a click there starts.
+    #[test]
+    fn the_docks_own_list_is_refused_to_a_script_and_told_once_for_an_agent() {
+        for path in ["/Users/e2/Library/Preferences/com.apple.dock.plist", "/private/var/root/Library/Preferences/com.apple.Dock.plist"] {
+            let would = |kind| decide_put_on(Platform::MacOs, path, false, Some(&tag(kind)), &Code::UNKNOWN, None);
+            assert_eq!((would(AgentKind::InstallScript).would, would(AgentKind::InstallScript).rule), (Verdict::Deny, Some(RULE)), "{path}");
+            let agent = would(AgentKind::ClaudeCode);
+            assert_eq!((agent.would, told_once_by_on(Platform::MacOs, path, &agent).as_deref()), (Verdict::Log, Some("Dock's list of applications")), "{path}");
+            assert_eq!(planted_on(Platform::Linux, path).map(|p| p.what), None, "{path}");
+        }
+        assert_eq!(planted_on(Platform::MacOs, "/Users/e2/Library/Preferences/com.apple.finder.plist").map(|p| p.what), None);
     }
 
     /// A library put where macOS programs look for one by its name: refused to a

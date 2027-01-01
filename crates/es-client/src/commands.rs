@@ -515,7 +515,8 @@ mod tests {
             "let (now, starter) = (model_token(&target.audit_token()).key, target.parent_audit_token().map(|t| model_token(&t).key));",
             "let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);",
             "let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);",
-            "crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).collect(), pipe)",
+            "crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).chain(inserts).collect(), pipe)",
+            "let inserts = exec.envs().any(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes())).then_some(Class::LibraryInserted);",
         ] {
             assert!(look.contains(part), "no {part}");
         }

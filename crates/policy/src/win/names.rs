@@ -501,6 +501,7 @@ pub const KNOWN: &[&str] = &[
     "com.anthropic.claude-code",
     "com.apple.backgroundtaskmanagement",
     "com.apple.backgroundtaskmanagementagent",
+    "com.apple.dock.plist",
     "com.apple.git-credential-osxkeychain",
     "com.apple.launchd.",
     "com.apple.safari",

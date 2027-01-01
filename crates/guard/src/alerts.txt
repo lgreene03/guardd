@@ -242,6 +242,8 @@ R-013 changing this computer's accounts | changed this computer's accounts | Not
     open, create, rename
 R-013 changing tool settings | changed tool settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing what your Dock holds | changed what your Dock holds | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    write
 R-013 changing which apps open links and files | changed which apps open links and files | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing your login items | changed your login items | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -589,7 +591,7 @@ R-103 running a shell that keeps no history | ran a shell that keeps no history 
 R-103 running code from the network | ran code from the network | It was not run. | Unsaid | - | -
     exec [fetched-shell], exec [fetched-python], exec [fetched-javascript]
 R-103 running hashcat | ran hashcat | It was not run. | Unsaid | - | -
-    exec [prompt], exec [capture], exec [mailer], exec [module], exec [scrambler], exec [loader], exec [compiled], exec [unscheduled], exec [hangup-ignored], exec [long-wait], exec [tracer-check], exec [padded], exec [posing], exec [database-code], exec [uptime-check], exec [keyed], exec [stripped], exec [library-loaded], exec [system-called], exec [window-hidden], exec [moved-in], exec [kernel-name], exec [altered-tool], exec [single-instance], exec [home-cipher], exec [front-page], exec [sign-in-page], exec [sniffer], exec [virtual], exec [attribute-store], exec [sleep-changed], exec [audit-changed], exec [firewall-changed], exec [kernel-setting], exec [snapshot-deleted], exec [launcher-named], exec [something new]
+    exec [prompt], exec [capture], exec [mailer], exec [module], exec [scrambler], exec [loader], exec [compiled], exec [unscheduled], exec [hangup-ignored], exec [long-wait], exec [tracer-check], exec [padded], exec [posing], exec [database-code], exec [uptime-check], exec [keyed], exec [stripped], exec [library-loaded], exec [system-called], exec [window-hidden], exec [moved-in], exec [kernel-name], exec [altered-tool], exec [single-instance], exec [home-cipher], exec [front-page], exec [sign-in-page], exec [sniffer], exec [virtual], exec [attribute-store], exec [sleep-changed], exec [audit-changed], exec [firewall-changed], exec [kernel-setting], exec [snapshot-deleted], exec [launcher-named], exec [library-inserted], exec [something new]
 R-103 running hashcat | ran hashcat | It was not run. | Unusual | - | -
     exec [cracker], exec [miner], exec [hider], exec [flooder], exec [phisher], exec [interceptor], exec [forger]
 R-103 running hidden code | ran hidden code | It was not run. | Unsaid | - | -

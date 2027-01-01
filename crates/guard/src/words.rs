@@ -887,6 +887,7 @@ fn program_kind(b: &Block) -> &'static str {
         Some(Class::KernelSetting) => "which changes a kernel setting, or whether SELinux enforces its policy",
         Some(Class::SnapshotDeleted) => "which deletes a snapshot or a volume that files could be brought back from",
         Some(Class::LauncherNamed) => "which was given a flag that has it start another program",
+        Some(Class::LibraryInserted) => "which was started with a library set to be loaded into it",
         None => "a program of a kind Guard tells you of",
     }
 }
@@ -2777,6 +2778,7 @@ fn planting_noun(b: &Block) -> String {
         _ if general && place == "(unknown)" => "a file with no known path",
         "Node.js a version manager installed" => "a version manager's Node.js",
         "Login Items store" => "your login items",
+        "Dock's list of applications" => "what your Dock holds",
         "trust store source" | "list of trusted certificates" => "the list of trusted certificates",
         "browser's or mail reader's handler choices" => "which apps open links and files",
         "cron or at job" => "a scheduled job",
@@ -7675,6 +7677,7 @@ pub(crate) mod tests {
             ("/usr/sbin/sysctl", "kernel-setting", "which changes a kernel setting, or whether SELinux enforces its policy"),
             ("/usr/bin/btrfs", "snapshot-deleted", "which deletes a snapshot or a volume that files could be brought back from"),
             ("/opt/x/x", "launcher-named", "which was given a flag that has it start another program"),
+            ("/opt/x/x", "library-inserted", "which was started with a library set to be loaded into it"),
         ] {
             let b = ran(file, Some(class), AgentKind::InstallScript, Outcome::Told);
             let name = file.rsplit('/').next().unwrap();

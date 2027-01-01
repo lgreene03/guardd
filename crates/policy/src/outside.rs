@@ -2112,6 +2112,31 @@ mod tests {
         assert_eq!(decide_ask(Asker::Open, &args(&["open", "x"]), false, None), NOT_OURS, "the developer's own");
     }
 
+    /// T1547.015: AppleScript, a job's property list, launchctl and the store's
+    /// own file, by the rules that are on in a fresh install. A program that
+    /// calls the system's interface itself is not seen.
+    #[test]
+    fn each_usual_way_to_make_a_login_item_is_refused_or_told() {
+        let a = |kind| AgentTag { kind, ..session("800.2") };
+        let script = "tell application \"System Events\" to make login item at end with properties {path:\"/Users/e2/Stand.app\", hidden:false}";
+        let asked = |kind| decide_run(Run::Ask(Asker::Osascript), &args(&["osascript", "-e", script]), true, Some(&a(kind))).would;
+        assert_eq!((asked(AgentKind::ClaudeCode), asked(AgentKind::InstallScript)), (Verdict::Log, Verdict::Deny));
+        for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript, AgentKind::Remote] {
+            for line in [&["launchctl", "bootstrap", "gui/501", "/Users/e2/Library/LaunchAgents/x.plist"][..], &["launchctl", "load", "-w", "/tmp/x.plist"]] {
+                assert_eq!(decide_launchctl(&args(line), Some(&a(kind))).would, Verdict::Deny, "{kind:?} {line:?}");
+            }
+            for file in [
+                "/Users/e2/Library/LaunchAgents/x.plist",
+                "/Library/LaunchAgents/x.plist",
+                "/Users/e2/Library/Application Support/com.apple.backgroundtaskmanagementagent/backgrounditems.btm",
+                "/private/var/db/com.apple.backgroundtaskmanagement/BackgroundItems-v18.btm",
+            ] {
+                let d = crate::persist::decide_put_on(Platform::MacOs, file, false, Some(&a(kind)), &crate::Code::UNKNOWN, None);
+                assert_eq!((d.would, d.rule), (Verdict::Deny, Some(crate::persist::RULE)), "{kind:?} {file}");
+            }
+        }
+    }
+
     /// T1546.016: a package's scripts run as root, outside the session.
     #[test]
     fn a_package_a_session_has_installed_is_told() {

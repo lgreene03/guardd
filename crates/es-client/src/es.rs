@@ -3694,6 +3694,7 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
         false => (record::Args::default(), false),
     };
     let ran = policy::commands::Ran { path, args: &args.kept, script, history_off };
+    let inserts = exec.envs().any(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes())).then_some(Class::LibraryInserted);
     let cwd = exec.cwd().map(|f| record::lossy(f.path()));
     let pipe = |fd| exec.fds().find(|f| u32::try_from(f.fd()) == Ok(fd))?.pipe_id();
     let (now, starter) = (model_token(&target.audit_token()).key, target.parent_audit_token().map(|t| model_token(&t).key));
@@ -3702,7 +3703,7 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
     let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);
         let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);
-        crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).collect(), pipe)
+        crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).chain(inserts).collect(), pipe)
     }));
     looked.ok().flatten()
 }
@@ -3785,7 +3786,8 @@ fn exec_decision(
 /// the first told. Refused under R-013 too: one whose domain was cut from what
 /// was read, or is relative or unexpanded, which the preferences system
 /// resolves itself, and a named domain that chooses what runs later, the
-/// browsers', LaunchServices' and library validation's among them.
+/// browsers', LaunchServices' and library validation's among them. What the
+/// Dock holds is judged as the session's own write of its file, and told once.
 fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Writes) -> policy::Decision {
     let refused = |reason| policy::Decision {
         would: model::Verdict::Deny,
@@ -3819,6 +3821,10 @@ fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Wri
                     "the preferences for updates, downloads or backups written with defaults from a session"
                 },
             };
+        }
+        crate::prefs::Writes::Dock => {
+            let (d, tell) = planting(&ctx.layers, policy::Decision::ALLOW, crate::prefs::DOCK_FILE, false, Some(tag), &policy::Code::UNKNOWN);
+            return if tell { d } else { policy::Decision::ALLOW };
         }
         crate::prefs::Writes::Files(f) => f,
     };
@@ -9495,6 +9501,7 @@ fn defaults_refused_late(kept: &[String], whole: bool, in_session: &dyn Fn() -> 
         crate::prefs::Writes::Unread(crate::prefs::Unread::App(domain)) => domain.is_some() || in_session(),
         crate::prefs::Writes::Unread(_) => true,
         crate::prefs::Writes::Domain(d) => crate::deputy::refused_late_whoever(d) || in_session(),
+        crate::prefs::Writes::Dock => in_session(),
         crate::prefs::Writes::Files(files) => files.iter().any(|f| policy::tamper::is_guard(f) || policy::protected(f).is_some() || late_planted(f, in_session)),
     }
 }

@@ -64,7 +64,17 @@ pub enum Writes {
     /// A named domain that holds the machine's own settings, the firewall's
     /// (`policy::settings::domain`).
     Machine(&'static str),
+    /// What the Dock holds, and so what a click there starts.
+    Dock,
 }
+
+/// The Dock's domain, and the keys of it that hold what a click starts. Its
+/// others choose how it looks.
+const DOCK: (&str, [&str; 2]) = ("com.apple.dock", ["persistent-apps", "persistent-others"]);
+
+/// Its file, in the home whose user's preferences are written: root's stands
+/// for any, since `defaults` names none.
+pub const DOCK_FILE: &str = "/private/var/root/Library/Preferences/com.apple.dock.plist";
 
 /// The commands that write their domain (`man defaults`, macOS 26).
 const WRITES: [&str; 5] = ["write", "rename", "delete", "delete-all", "import"];
@@ -119,7 +129,7 @@ pub fn writes(args: &[String], whole: bool) -> Writes {
     if !WRITES.contains(&command.as_str()) {
         return Writes::Nothing;
     }
-    let Some((domain, _)) = domain else {
+    let Some((domain, after)) = domain else {
         return cut();
     };
     if let Some(app) = domain.strip_prefix("-app ") {
@@ -133,6 +143,14 @@ pub fn writes(args: &[String], whole: bool) -> Writes {
     }
     if let Some(d) = policy::settings::domain(&domain) {
         return Writes::Machine(d);
+    }
+    if model::name::fold(&domain) == DOCK.0 {
+        let holds = match command.as_str() {
+            "import" => true,
+            "write" => args.get(after).is_none_or(|key| DOCK.1.contains(&key.as_str()) || key.starts_with('{') || key.starts_with('<')),
+            _ => false,
+        };
+        return if holds { Writes::Dock } else { Writes::Nothing };
     }
     if !is_path(&domain) {
         return Writes::Nothing;
@@ -311,6 +329,28 @@ mod tests {
     #[test]
     fn an_export_is_judged_at_its_own_open() {
         assert_eq!(writes(&args(&["defaults", "export", "com.apple.dock", "/Users/dev/Library/LaunchAgents/job.plist"]), true), Writes::Nothing);
+    }
+
+    /// T1647: what the Dock starts when it is clicked, and not how it looks.
+    #[test]
+    fn a_write_of_what_the_dock_holds_is_known_from_one_of_how_it_looks() {
+        for a in [
+            &["defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", "<dict/>"][..],
+            &["defaults", "write", "COM.APPLE.DOCK", "persistent-others", "-array"],
+            &["defaults", "write", "com.apple.dock", "{\"persistent-apps\" = ();}"],
+            &["defaults", "import", "com.apple.dock", "/tmp/dock.plist"],
+        ] {
+            assert_eq!(writes(&args(a), true), Writes::Dock, "{a:?}");
+        }
+        for a in [
+            &["defaults", "write", "com.apple.dock", "autohide", "-bool", "true"][..],
+            &["defaults", "write", "com.apple.dock", "tilesize", "-int", "36"],
+            &["defaults", "delete", "com.apple.dock"],
+            &["defaults", "read", "com.apple.dock", "persistent-apps"],
+            &["defaults", "write", "com.apple.dock.extra", "persistent-apps", "x"],
+        ] {
+            assert_eq!(writes(&args(a), true), Writes::Nothing, "{a:?}");
+        }
     }
 
     /// A named domain that chooses what a terminal or the login window runs.
