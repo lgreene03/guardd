@@ -381,8 +381,9 @@ fn named_end(rec: &Record) -> Option<End> {
         // An installed application, which only a clone leaves as it was at
         // its source.
         policy::persist::RULE => {
-            let kept = policy::persist::places(source, true) || policy::bundles::of(source).is_some();
-            policy::bundles::of(destination).is_some() && (rec.event == EventKind::AuthClone || !kept)
+            let (from, to) = (policy::bundles::of(source), policy::bundles::of(destination));
+            let kept = policy::persist::places(source, true) || from.is_some() || (to.is_none() && policy::bundles::elsewhere(source).is_some());
+            (to.is_some() || policy::bundles::elsewhere(destination).is_some()) && (rec.event == EventKind::AuthClone || !kept)
         }
         // The end a name is put at: an exchange puts one at either.
         policy::lookalike::RULE => policy::lookalike::in_place(policy::Platform::HOST, destination, true),
@@ -1658,11 +1659,14 @@ pub(crate) mod tests {
             ("delete", "/Applications/Chat.app/Contents/MacOS/Chat", "installed application", "persistence")
         );
         let inside = "/Applications/Chat.app/Contents/Frameworks/x.dylib";
+        let kept = "/Users/e2/Downloads/Chat.app/Contents/Frameworks/x.dylib";
         for (event, source, destination, file, what, detail) in [
             (EventKind::AuthRename, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthLink, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthClone, "/Applications/Other.app/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthRename, "/Applications/Chat.app", "/private/tmp/Chat.app", "/Applications/Chat.app", "installed application", Some("rename to /private/tmp/Chat.app")),
+            (EventKind::AuthRename, "/Users/e2/w/x.dylib", kept, kept, "installed application", None),
+            (EventKind::AuthRename, "/Users/e2/Downloads/Chat.app", "/private/tmp/Chat.app", "/Users/e2/Downloads/Chat.app", "installed application", Some("rename to /private/tmp/Chat.app")),
             (EventKind::AuthLink, inside, "/Users/e2/w/x", inside, "installed application", Some("link to /Users/e2/w/x")),
             (EventKind::AuthRename, "/Applications/Suite", "/private/tmp/Suite", "/Applications/Suite", "installed application", Some("rename to /private/tmp/Suite")),
             (EventKind::AuthRename, "/Users/e2/.zshrc", inside, "/Users/e2/.zshrc", "shell profile", Some("rename to /Applications/Chat.app/Contents/Frameworks/x.dylib")),
