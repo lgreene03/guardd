@@ -88,7 +88,8 @@ if grep -q -F 'install -m 0755 -o root -g root /bin/true "$S/bin/$n"' "$script" 
 # one for each stand-in, guard log's two, the three runs in a new session, the
 # second program, the developer's, mail.mailutils, each lookalike and the
 # renamed copy, each kind of command, the environment's and the fetch's with no
-# pipe, seven more with no pipe, a script given to Python and one run by itself, each ordinary command and one only printed, one kind twice and the
+# pipe, seven more with no pipe, a script given to Python and one run by itself, a mode copied
+# from a file open to all, each ordinary command and one only printed, one kind twice and the
 # developer's own;
 # the refusal of refused; the off arm's five; the uninstall.
 n_names=$(printf '%s\n' "$names" | wc -w | tr -d ' ')
@@ -104,9 +105,9 @@ miss=""
 for k in $kinds; do
 	sed -n '/^program_of() {$/,/^}$/p' "$script" | grep -q -E "(^|[ 	])$k( \||\))" || miss="$miss $k"
 done
-if [ -z "$miss" ] && [ "$(grep -c '^one_telling "' "$script")" = 12 ]; then pass "each kind has the program its telling names, and twelve more tellings are looked for"; else fail "no program named for:$miss, or not twelve more tellings"; fi
+if [ -z "$miss" ] && [ "$(grep -c '^one_telling "' "$script")" = 13 ]; then pass "each kind has the program its telling names, and thirteen more tellings are looked for"; else fail "no program named for:$miss, or not thirteen more tellings"; fi
 n_untold=$(grep -c '^untold "' "$script")
-want=$((4 + n_names + 2 + 3 + 1 + 1 + 1 + n_looks + 1 + n_kinds + 12 + 1 + n_untold + 1 + 2 + 1 + 5 + 1))
+want=$((4 + n_names + 2 + 3 + 1 + 1 + 1 + n_looks + 1 + n_kinds + 13 + 1 + n_untold + 1 + 2 + 1 + 5 + 1))
 floor=$(sed -n 's/^FLOOR=\([0-9]*\)$/\1/p' "$script")
 if [ "$floor" = "$want" ]; then pass "the floor, $floor, is the cases the check holds"; else fail "the floor is ${floor:-none}, the cases make $want"; fi
 if grep -q -F "coverage and none told) and the uninstall's 1, $floor." "$script"; then pass "the header says the same floor"; else fail "the header's count is not $floor"; fi

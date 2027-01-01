@@ -45,6 +45,8 @@
 #     a tool that is a script of Python's is told once and named, whether the
 #     kernel or python3 starts it; and the developer's own run of all
 #     forty-seven leaves none;
+#   - chmod --reference, whose mode is the named file's own: told from a file open
+#     to every account, and not from an ordinary one;
 #   - the ordinary command beside each kind from set-id-given on, in a session,
 #     leaves no record;
 #   - recorded, not judged: where insmod, modprobe, rmmod, lsmod, depmod and
@@ -60,8 +62,8 @@
 # no stand-in has a record, so every told case fails, and its help does not
 # name --session-tools, so the run stops at the freshness check.
 #
-# The commands from audit-changed on have no recorded run; all the rest passed
-# in the Ubuntu VM, on 7.0.
+# All but the two cases of a mode copied by --reference passed in the Ubuntu VM,
+# on 7.0.
 set -u
 SRC=${SRC:-/home/admin/guard-src}
 OUT=${OUT:-/tmp/guard-programs-check}
@@ -70,18 +72,18 @@ W=/tmp/guard-programs-check-work
 S=/tmp/guard-programs-check-share
 AGENT=.local/share/claude/versions/9.9.9-guard-programs-check
 # PROVISIONAL: the passing cases a whole run has, counted by hand from the
-# cases below and confirmed on kernel 7.0 alone: the told arm's 108 (the install, the
+# cases below: the told arm's 110 (the install, the
 # unit, status, coverage, eighteen told, guard log's words twice, three runs of
 # one program in a new session told once, another program in a session, the
 # developer's runs, mail.mailutils, four lookalikes, the renamed copy, forty-seven
 # commands, a history off by the environment, a name written over a program's
 # own, a fetch with no pipe, a page written within an eval, seven more with no
-# pipe, a script given to python3 and one run by itself, ten ordinary, one only printed, one kind
+# pipe, a script given to python3 and one run by itself, a mode copied from a file
+# open to all, eleven ordinary, one only printed, one kind
 # twice in a session and the developer's own of all forty-seven), the
 # refusal of refused, the off arm's 5 (the install, the unit, status,
-# coverage and none told) and the uninstall's 1, 115. After the first passing
-# run on 7.0 and on 6.8 it is set to the cases that run passed.
-FLOOR=115
+# coverage and none told) and the uninstall's 1, 117.
+FLOOR=117
 # Off Linux, or as another user than root, nothing is read or made.
 [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ] || {
 	echo "FAIL: programs-check runs as root inside the Linux VM"
@@ -419,6 +421,12 @@ one_telling "a fetch run by a here-string" fetched-shell "$(real bash)" "bash -c
 one_telling "decoded text run as a coding agent gives a command" decoded "$(real bash)" "bash -c \"\$(cat $S/do-wrapped)\""
 one_telling "a fetch in Python's own code" fetched-python "$(real python3)" "python3 -c \"\$(cat $S/do-pyfetch)\""
 one_telling "a wait in Python's own code" long-wait "$(real python3)" "python3 -c \"\$(cat $S/do-pywait)\""
+# Real files, as the daemon reads their modes.
+: > "$S/mode-644"
+: > "$S/mode-666"
+chmod 0644 "$S/mode-644"
+chmod 0666 "$S/mode-666"
+one_telling "a mode copied from a file open to all" open-to-all "$BIN/chmod" "$BIN/chmod --reference=$S/mode-666 x"
 one_telling "a tool that is a script, given to python3" guesser "$BIN/netexec" "python3 $BIN/netexec"
 # Run by itself, its own open tells it, by its name.
 from=$(lines)
@@ -427,6 +435,7 @@ wait_records "$from" 1 rule=R-103 "path=$BIN/patator" || true
 sleep 1
 if [ "$(exit_of "$out")" = 0 ] && [ "$(told "$from" patator)" = 1 ] && [ "$(records "$from" rule=R-103)" = 1 ]; then ok "command: a tool that is a script, run by itself and then by python3, is told once and named"; else bad "command: a tool that is a script: $(printf '%s' "$out" | tr '\n' ' '), $(told "$from" patator) record(s) naming it of $(records "$from" rule=R-103)"; fi
 untold "a file made runnable and its mode set" "$BIN/chmod +x x && $BIN/chmod 755 x && $BIN/chmod go-w x && $BIN/install -m 755 x y"
+untold "a mode copied from an ordinary file" "$BIN/chmod --reference=$S/mode-644 x"
 untold "a folder's group given to its new files, and a shared folder made" "$BIN/chmod g+s $S/bin && $BIN/chmod 1777 x"
 untold "the time asked" "$BIN/date +%s && $BIN/date -d yesterday"
 untold "a display named to the programs started later" "$BIN/systemctl --user import-environment DISPLAY && $BIN/dbus-update-activation-environment --systemd DISPLAY"

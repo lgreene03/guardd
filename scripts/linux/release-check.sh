@@ -403,7 +403,7 @@ foldermoves:190
 sysplaces:64
 evasion:56
 traceprogs:45
-programs:90
+programs:117
 devices:60
 behave:50
 agentsfound:110
