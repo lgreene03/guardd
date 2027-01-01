@@ -5120,6 +5120,8 @@ fn a_held_defaults_or_account_change_is_refused_by_the_watchdog() {
     for a in [
         &["defaults", "write", "com.google.Chrome", "HomepageLocation", "x"][..],
         &["defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", "x"],
+        // How an installed application starts.
+        &["defaults", "write", "/Applications/Chat.app/Contents/Info", "LSUIElement", "-bool", "true"],
         &["defaults", "write", "-app", "Google Chrome", "HomepageLocation", "x"],
         &["defaults", "write", "/Library/Preferences/com.apple.security.libraryvalidation", "DisableLibraryValidation", "-bool", "true"],
         &["defaults", "write", "/Users/e2/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers", "x"],

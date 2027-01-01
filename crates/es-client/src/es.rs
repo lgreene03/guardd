@@ -3828,12 +3828,17 @@ fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Wri
         }
         crate::prefs::Writes::Files(f) => f,
     };
-    crate::prefs::judge_files(
+    let d = crate::prefs::judge_files(
         &files,
         &|f| ctx.layers.self_protects && policy::tamper::is_guard(f),
         &|f| policy::protected(f).map(|p| p.rule),
         &|f| planting(&ctx.layers, policy::Decision::ALLOW, f, false, Some(tag), &policy::Code::UNKNOWN).0,
-    )
+    );
+    // The daemon writes the one whose name ends in `.plist`, which may be an
+    // application's own.
+    let written = files.last().map_or([None; 2], |f| bundles::write(f));
+    let (d, tell) = bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| false);
+    if tell { d } else { policy::Decision::ALLOW }
 }
 
 /// The exec decisions made before the account tools', `defaults`' and the kept
@@ -9502,7 +9507,7 @@ fn defaults_refused_late(kept: &[String], whole: bool, in_session: &dyn Fn() -> 
         crate::prefs::Writes::Unread(_) => true,
         crate::prefs::Writes::Domain(d) => crate::deputy::refused_late_whoever(d) || in_session(),
         crate::prefs::Writes::Dock => in_session(),
-        crate::prefs::Writes::Files(files) => files.iter().any(|f| policy::tamper::is_guard(f) || policy::protected(f).is_some() || late_planted(f, in_session)),
+        crate::prefs::Writes::Files(files) => files.iter().any(|f| policy::tamper::is_guard(f) || policy::protected(f).is_some() || late_planted(f, in_session) || (policy::bundles::of(f).is_some() && in_session())),
     }
 }
 

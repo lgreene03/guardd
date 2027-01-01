@@ -684,6 +684,7 @@ mod tests {
         for (head, call) in [
             ("fn on_open(", "bundles::layer(&ctx.layers, planted, agent.as_ref(), bundles::write(&path), &|_| false)"),
             ("fn on_change(", "bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| false)"),
+            ("fn defaults_decision(", "bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| false)"),
             ("fn on_move(", "bundles::layer(&ctx.layers, (decision, tell), agent.as_ref(), bundles::ends(&ends, far.there == policy::persist::There::Something), &|f| ctx.fs().holds_application(dev, f))"),
             ("fn fail_closed(", "bundles::late(ctx, msg, Instant::now(), current)"),
             ("fn late_refused(", "bundles::late(ctx, msg, until, current)"),
