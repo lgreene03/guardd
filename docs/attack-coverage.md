@@ -130,7 +130,7 @@ A verdict depends on where a process came from and what it touches, not on what 
 
 **Credential theft.** A store no rule names is not judged: a browser Guard does not know, or a private key kept outside `~/.ssh` and `~/.gnupg`, which scripts alone are refused, and only by a few names. Agents read `.env` files and shell history by design. On macOS, what a program asks the Keychain for itself is not seen. A credential’s own tool can still be made to act.
 
-**Persistence.** On Linux an extension that a Chromium profile’s settings point to is not named. A system package’s scripts run as root outside every session; on macOS the run that has them installed is refused to a script and told of an agent. Also on macOS, a login item that a program adds by asking the system itself is not told.
+**Persistence.** On Linux an extension that a Chromium profile’s settings point to is not named, though a change to those settings by another program is told. A system package’s scripts run as root outside every session; on macOS the run that has them installed is refused to a script and told of an agent. Also on macOS, a login item that a program adds by asking the system itself is not told.
 
 **Guard’s boundary.** On macOS, work that a system daemon does for a session runs outside it; the usual ways of asking are refused or told. On Linux, attaching to another process is refused only with `--attach`, which is off by default, and otherwise left to the kernel’s own setting. Another program can draw a window that looks like Guard’s prompt.
 

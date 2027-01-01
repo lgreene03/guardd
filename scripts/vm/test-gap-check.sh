@@ -132,7 +132,7 @@ driven() {
 }
 driven bare
 [ "$rc" = 0 ] && grep -qx "git archive --format=tar $pinned" "$T/calls" && grep -q "gap.sh upgrade --expect-gap$" "$T/calls" && [ "$(cat "$T/gap-out/old-ref.txt")" = "$pinned, commit $pinned, layout bare" ] && grep -q "upgraded from: .*commit $pinned, layout bare" "$T/out" \
-	&& pass "by default the pinned commit is built and named, and from its bare guardd a gap is required" || fail "the driver by default: exit $rc, $(cat "$T/calls" "$T/out")"
+	&& pass "by default the pinned commit is built and named, and from a bare guardd a gap is required" || fail "the driver by default: exit $rc, $(cat "$T/calls" "$T/out")"
 driven bundle --old-ref later
 [ "$rc" = 0 ] && grep -qx "git archive --format=tar 2222222222222222222222222222222222222222" "$T/calls" && grep -q "gap.sh upgrade *$" "$T/calls" && ! grep -q expect-gap "$T/calls" && [ "$(cat "$T/gap-out/old-ref.txt")" = "later, commit 2222222222222222222222222222222222222222, layout bundle" ] \
 	&& pass "another ref is built and named by its commit, and from a bundle no gap is let pass" || fail "the driver with a ref: exit $rc, $(cat "$T/calls" "$T/out")"
