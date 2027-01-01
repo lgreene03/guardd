@@ -1302,8 +1302,8 @@ const RUNS_COMMANDS: [&str; 16] = [
     ".mpkg",
 ];
 
-/// The options that name what `installer` installs.
-const INSTALLER_NAMES: [&str; 3] = ["-pkg", "-package", "-file"];
+/// The options that name the package `installer` installs.
+const INSTALLER_NAMES: [&str; 2] = ["-pkg", "-package"];
 
 /// Its other options that take the argument after them (`man installer`, macOS
 /// 26).
@@ -1315,21 +1315,22 @@ const INSTALLER_ASKS: [&str; 8] =
 
 /// Whether `installer`'s arguments have it install a package: one is named and
 /// no option only asks. An option's own value, whatever it is spelt like, is no
-/// option.
+/// option. What the file after `-file` holds supersedes the others, so none of
+/// them makes that an ask.
 fn installs(args: &[String]) -> bool {
-    let mut named = false;
+    let (mut named, mut asks) = (false, false);
     let mut left = args.iter().skip(1).map(String::as_str);
     while let Some(a) = left.next() {
-        if INSTALLER_ASKS.contains(&a) {
-            return false;
+        if a == "-file" {
+            return true;
         }
         let names = INSTALLER_NAMES.contains(&a);
-        named |= names;
+        (named, asks) = (named || names, asks || INSTALLER_ASKS.contains(&a));
         if names || INSTALLER_TAKES.contains(&a) {
             left.next();
         }
     }
-    named
+    named && !asks
 }
 
 /// URL schemes, in lower case, whose handler runs a command: Terminal
@@ -1359,7 +1360,7 @@ fn names_an_app(args: &[String]) -> bool {
 /// installs is refused to a session that may not run osascript or ask another
 /// application to act, and told of any other. `whole` says `args`
 /// are all its arguments, uncut; an open or installer whose arguments were too many or
-/// too long to read whole is told too.
+/// too long to read whole is judged the same.
 pub fn decide_ask(asker: Asker, args: &[String], whole: bool, agent: Option<&AgentTag>) -> Decision {
     let asks = match asker {
         Asker::Osascript => true,
@@ -2190,6 +2191,9 @@ mod tests {
                 // A value spelt like an option that only asks.
                 &["installer", "-pkg", "x.pkg", "-target", "/", "-lang", "-pkginfo"],
                 &["installer", "-pkg", "-pkginfo", "-target", "/"],
+                // The file holds the options, over any given beside it.
+                &["installer", "-file", "/tmp/install.plist"],
+                &["installer", "-pkginfo", "-query", "RestartAction", "-file", "/tmp/install.plist"],
             ] {
                 let d = run(a, kind);
                 assert_eq!((d.would, d.rule), (would, Some(OTHER_APP_RULE)), "{kind:?} {a:?}");
@@ -2198,6 +2202,8 @@ mod tests {
                 &["installer", "-pkginfo", "-pkg", "x.pkg"][..],
                 &["installer", "-dominfo", "-pkg", "x.pkg"],
                 &["installer", "-query", "RestartAction", "-pkg", "x.pkg"],
+                &["installer", "-query", "-file", "-pkg", "x.pkg"],
+                &["installer", "-pkg", "x.pkg", "-target", "/", "-config"],
                 &["installer", "-lang", "-pkg"],
                 &["installer", "-vers"],
                 &["installer"],
