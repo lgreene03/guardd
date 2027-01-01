@@ -3794,6 +3794,38 @@ mod tests {
         assert_eq!(told(&mut p), [by(308, Class::Unscheduled)]);
         runs(&mut p, &fake, 200, 309, "/usr/bin/crontab", &["crontab", "-r"]);
         assert_eq!(told(&mut p), []);
+
+        // A file given to another account, which only root can do: a real user
+        // of root's with another effective one is not root.
+        for (pid, users, want) in [(310, None, None), (311, Some(((0, 1000), None)), None), (312, Some(((1000, 0), Some(1000))), Some(by(312, Class::AccessChanged)))] {
+            if let Some(users) = users {
+                fake.8.borrow_mut().insert(pid, users);
+            }
+            runs(&mut p, &fake, 200, pid, "/usr/bin/chown", &["chown", "nobody", "x"]);
+            assert_eq!(told(&mut p), Vec::from_iter(want), "{pid}");
+        }
+        for (pid, args, class) in [
+            (313, &["chmod", "4755", "x"][..], Class::SetIdGiven),
+            (314, &["chmod", "o+w", "x"], Class::OpenToAll),
+            (315, &["touch", "-d", "@0", "x"], Class::TimeSet),
+            (316, &["systemctl", "mask", "sleep.target"], Class::SleepChanged),
+            (317, &["systemctl", "stop", "falco"], Class::SecurityStopped),
+            (318, &["adcli", "create-user", "x"], Class::DirectoryAccount),
+        ] {
+            runs(&mut p, &fake, 200, pid, &format!("/usr/bin/{}", args[0]), args);
+            assert_eq!(told(&mut p), [by(pid, class)]);
+        }
+        // A tool that is a script is known by the script's name.
+        for (pid, script, want) in [(322, "/usr/bin/patator", Some(by(322, Class::Guesser))), (323, "/usr/bin/pip", None)] {
+            p.apply(ProcEvent::Fork { parent: 200, child: pid });
+            fake.0.borrow_mut().insert(pid, Image { ppid: 200, path: "/usr/bin/python3.12".into(), args: vec!["python3".into(), script.into()], script: Some(script.into()), real_script: Some(script.into()), ..Image::default() });
+            p.apply(ProcEvent::Exec { pid });
+            assert_eq!(told(&mut p), Vec::from_iter(want), "{script}");
+        }
+        for (pid, args) in [(319, &["chmod", "755", "x"][..]), (320, &["touch", "x"]), (321, &["systemctl", "stop", "postgresql"])] {
+            runs(&mut p, &fake, 200, pid, &format!("/usr/bin/{}", args[0]), args);
+            assert_eq!(told(&mut p), []);
+        }
     }
 
     /// T1036.011: a kernel thread's name, taken as a program starts or written

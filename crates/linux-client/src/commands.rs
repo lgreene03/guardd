@@ -9,7 +9,7 @@
 use control::tripwire::Offer;
 use model::{AgentTag, ProcessToken};
 use policy::commands::{self, FileUse, Pipes, Ran, Saved};
-use policy::tools::Class;
+use policy::tools::{self, Class};
 
 use crate::procfs::{Image, Reader};
 
@@ -61,6 +61,11 @@ pub fn look(reader: &impl Reader, token: ProcessToken, starter: ProcessToken, im
     }
     if still_its && commands::edits_a_file(&ran) && commands::rewrites_its_starter(&ran, &reader.first_args(starter.key.pid)) {
         classes.push(Class::SelfRewriting);
+    }
+    // By the script's name where the program is an interpreter's script.
+    classes.extend(ran.script.and_then(tools::class_of).map(|(class, _)| class).filter(|c| c.is_a_scripts()));
+    if commands::gives_away(&ran, true) && reader.users(pid).is_some_and(|((_, effective), _)| effective == 0) {
+        classes.push(Class::AccessChanged);
     }
     let end = commands::end_of(&ran).and_then(|e| Some((e, reader.pipe(pid, e.fd())?)));
     // As it was named, since a fetch's file is known by the name it was given.

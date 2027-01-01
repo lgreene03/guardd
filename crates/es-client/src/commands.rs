@@ -53,6 +53,12 @@ pub fn look(ran: &Ran<'_>, signed: Option<&str>, cwd: Option<&str>, by: &str, fo
     (named.is_some() || !classes.is_empty() || end.is_some() || file.is_some()).then_some(Seen { named, classes, end, file, forked })
 }
 
+/// Whether `ran`, or the program it was signed as, gives a file to another
+/// account, run as root or not.
+pub fn gives_away(ran: &Ran<'_>, signed: Option<&str>, root: bool) -> bool {
+    commands::gives_away(ran, root) || signed.is_some_and(|path| commands::gives_away(&Ran { path, ..*ran }, root))
+}
+
 /// Who is at one end of a pipe: the exec, when its process began and when it
 /// ended.
 #[derive(Debug, PartialEq, Eq)]
@@ -297,6 +303,20 @@ mod tests {
             ("/usr/bin/python3", &["python3", "-c", "libc.sysctl(mib, 4, buf, size, None, 0); held = flags(buf) & P_TRACED"], "/bin/zsh", Some(Class::TracerCheck)),
             ("/bin/zsh", &["zsh", "-c", "ps -o stat= -p $$ | grep -q X"], "/bin/zsh", Some(Class::TracerCheck)),
             ("/usr/bin/lldb", &["lldb", "-p", "31"], "/bin/zsh", None),
+            ("/bin/chmod", &["chmod", "u+s", "x"], "/bin/zsh", Some(Class::SetIdGiven)),
+            ("/bin/chmod", &["chmod", "-R", "777", "x"], "/bin/zsh", Some(Class::OpenToAll)),
+            ("/bin/chmod", &["chmod", "+a", "guest allow write", "x"], "/bin/zsh", Some(Class::AccessChanged)),
+            ("/bin/chmod", &["chmod", "+x", "x"], "/bin/zsh", None),
+            ("/usr/bin/chflags", &["chflags", "nouchg", "x"], "/bin/zsh", Some(Class::AccessChanged)),
+            ("/usr/bin/chflags", &["chflags", "hidden", "x"], "/bin/zsh", Some(Class::HiddenMark)),
+            ("/usr/bin/touch", &["touch", "-r", "/bin/ls", "x"], "/bin/zsh", Some(Class::TimeSet)),
+            ("/Library/Developer/CommandLineTools/usr/bin/SetFile", &["SetFile", "-d", "01/01/2020", "x"], "/bin/zsh", Some(Class::TimeSet)),
+            ("/usr/bin/touch", &["touch", "x"], "/bin/zsh", None),
+            ("/usr/bin/ldapmodify", &["ldapadd", "-H", "ldap://x.test"], "/bin/zsh", Some(Class::DirectoryAccount)),
+            ("/usr/sbin/dsconfigad", &["dsconfigad", "-show"], "/bin/zsh", None),
+            ("/bin/launchctl", &["launchctl", "bootout", "system/com.objective-see.lulu"], "/bin/zsh", Some(Class::SecurityStopped)),
+            ("/usr/bin/pgrep", &["pkill", "-9", "BlockBlock"], "/bin/zsh", Some(Class::SecurityStopped)),
+            ("/usr/bin/killall", &["killall", "node"], "/bin/zsh", None),
         ] {
             let got = seen(path, line, by, [None, None]);
             assert_eq!(got.map(|s| (s.named, s.classes, s.end)), want.map(|c| (None, vec![c], None)), "{line:?}");
@@ -372,6 +392,56 @@ mod tests {
             assert_eq!(covers(path, line), (false, false), "{line:?}");
         }
         assert_eq!(covers("/sbin/mount", &["mount", "-uw", "/"]), (true, true), "R-013's, so not looked at here");
+    }
+
+    /// T1564.005: a volume put where it is not easily seen and an encrypted
+    /// image, and what Homebrew, a build and a developer mount.
+    #[test]
+    fn a_volume_mounted_out_of_sight_is_told_and_an_ordinary_one_is_not() {
+        let hides = |path: &str, line: &[&str]| {
+            let args: Vec<String> = line.iter().map(|a| (*a).to_owned()).collect();
+            policy::mount::run_hides_a_volume(policy::mount::mounter(path, None, true).expect(path), &args, true, Some("/Users/dev/w"))
+        };
+        for (path, line) in [
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "-nobrowse", "-mountpoint", "/private/tmp/.x", "x.dmg"][..]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/Users/dev/.cache/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", ".x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountroot", "/Users/dev/Library/Fonts"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountrandom", "/Users/Shared"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/private/var/db/x"]),
+            ("/usr/sbin/diskutil", &["diskutil", "mount", "-mountPoint", "/Library/Fonts/x", "disk4s1"]),
+            ("/sbin/mount", &["mount", "-t", "apfs", "/dev/disk4s1", "/usr/share/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "create", "-size", "9m", "-encryption", "AES-256", "-stdinpass", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "convert", "a.dmg", "-format", "UDZO", "-Encryption", "-o", "x.dmg"]),
+        ] {
+            assert!(hides(path, line), "{line:?}");
+        }
+        for (path, line) in [
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg"][..]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "-plist", "-nobrowse", "-readonly", "-mountrandom", "/private/tmp/homebrew-unpack-1", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "-mountrandom", "/Volumes", "-readwrite", "-noverify", "-noautoopen", "-nobrowse", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/var/folders/ab/cd/T/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "build/mnt"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/Library/Developer/CoreSimulator/Volumes/x"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "create", "-srcfolder", "x.app", "-format", "UDZO", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "imageinfo", "-encryption", "x.dmg"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "attach", "x.dmg", "-mountpoint", "/usr/bin"]),
+            ("/usr/bin/hdiutil", &["hdiutil", "detach", "/Users/dev/.x"]),
+            ("/usr/sbin/diskutil", &["diskutil", "info", "/Users/Shared"]),
+            ("/sbin/mount", &["mount"]),
+        ] {
+            assert!(!hides(path, line), "{line:?}");
+        }
+    }
+
+    /// T1222.002: a file root gives to another account, by the program's own
+    /// name or the one it was signed as.
+    #[test]
+    fn a_file_root_gives_away_is_told() {
+        let args = ["x", "nobody", "f"].map(str::to_owned);
+        let ran = Ran { path: "/private/tmp/x", args: &args, script: None, history_off: false };
+        assert!(gives_away(&ran, Some("/private/tmp/chown"), true) && gives_away(&Ran { path: "/usr/sbin/chown", ..ran }, None, true));
+        assert!(!gives_away(&ran, Some("/private/tmp/chown"), false) && !gives_away(&ran, None, true));
     }
 
     /// The two ends of one pipe, in either order: the program that runs what
@@ -515,7 +585,10 @@ mod tests {
             "let (now, starter) = (model_token(&target.audit_token()).key, target.parent_audit_token().map(|t| model_token(&t).key));",
             "let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);",
             "let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);",
-            "crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).collect(), pipe)",
+            "let root = target.audit_token().euid() == 0;",
+            "let hides = mounter.filter(|m| policy::mount::run_hides_a_volume(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::HiddenVolume);",
+            "let gives = crate::commands::gives_away(&ran, signed.as_deref(), root).then_some(Class::AccessChanged);",
+            "crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), [rewrites, covers, hides, gives].into_iter().flatten().collect(), pipe)",
         ] {
             assert!(look.contains(part), "no {part}");
         }

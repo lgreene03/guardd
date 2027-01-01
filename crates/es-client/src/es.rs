@@ -3687,6 +3687,7 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
     };
     let ran = policy::commands::Ran { path, args: &args.kept, script, history_off };
     let cwd = exec.cwd().map(|f| record::lossy(f.path()));
+    let root = target.audit_token().euid() == 0;
     let pipe = |fd| exec.fds().find(|f| u32::try_from(f.fd()) == Ok(fd))?.pipe_id();
     let (now, starter) = (model_token(&target.audit_token()).key, target.parent_audit_token().map(|t| model_token(&t).key));
     // The text is the session's to choose: a fault in reading it loses this
@@ -3694,7 +3695,9 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
     let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);
         let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);
-        crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).collect(), pipe)
+        let hides = mounter.filter(|m| policy::mount::run_hides_a_volume(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::HiddenVolume);
+        let gives = crate::commands::gives_away(&ran, signed.as_deref(), root).then_some(Class::AccessChanged);
+        crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), [rewrites, covers, hides, gives].into_iter().flatten().collect(), pipe)
     }));
     looked.ok().flatten()
 }

@@ -1929,13 +1929,15 @@ const TOOLS_LIMITS: &str = "a session's first run of each program of a named kin
      and kmod, which insmod, modprobe, rmmod and lsmod are the one file of on current distributions (unverified here), so a run of lsmod is told too; \
      it is by the name of the file the kernel opens to run, a link followed, so a renamed or copied program is not told, mail may be mail.mailutils or \
      bsd-mailx, nothing a session does inside a process of its own is judged, and a path that is not UTF-8 is not judged; so are told, once for each \
-     session, a program that hides data in pictures, floods or loads a service, rewrites code, forges a sign-in cookie or stands between two machines or a \
+     session, a program that hides data in pictures, floods or loads a service, guesses sign-ins, rewrites code, forges a sign-in cookie or stands between two machines or a \
      person and a sign-in page, and what a command does by its arguments and its pipes: runs what another program fetches, decodes, unpacks, decrypts or cuts \
      out of a file for it, is given code that decodes more, loads a dropped library or calls the system directly, pads a file, strips a dropped program or \
      puts one among the system's, says it is a browser, has a database run a program, decides by the machine's uptime, decrypts with a key taken from the \
      machine, hides a window, goes by a kernel thread's name, alters a dropped program's parts, rewrites its own script, takes a hidden lock, scrambles a file with a \
      cipher of its own, covers a system program, changes a site's front or sign-in page, compiles a source file dropped in a shared temporary folder, clears a cron table or a \
-     unit's start, runs from such a folder ignoring a hangup, waits an hour or more, looks for a debugger, or is a shell kept from saving its history; \
+     unit's start, runs from such a folder ignoring a hangup, waits an hour or more, looks for a debugger, gives a file a set-ID bit, a \
+     capability, a time, another owner or every account's writing, changes its access list or the marks that lock it, asks a directory for an account, keeps the \
+     machine awake, stops a security program, or is a shell kept from saving its history; \
      nothing is ever refused, since a name is not an identity";
 
 /// R-103's row: a session's run of a program a table names, told by the exec
