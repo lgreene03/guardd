@@ -46,7 +46,7 @@ The system each rule was shown on in a virtual machine, or `none`, is in [attack
 
 ## Built, and shown on the host alone
 
-- **macOS:** the move of a folder that holds an application kept outside `/Applications` and `~/Applications` (R-013); the refusal of a package a script has installed (R-018); another maker’s signature that claims to be Apple’s (R-045); packet devices (R-102); how much a session sends (R-023); one saved password asked for with `security` (R-020); another application’s helper that runs as root, and a container engine’s socket (R-018); the analyser’s detectors, alerts and request to pause a session; mail and text messages (R-100); Time Machine’s tool and snapshots (R-006).
+- **macOS:** another maker’s signature that claims to be Apple’s (R-045); packet devices (R-102); how much a session sends (R-023); one saved password asked for with `security` (R-020); another application’s helper that runs as root, and a container engine’s socket (R-018); the analyser’s detectors, alerts and request to pause a session; mail and text messages (R-100); Time Machine’s tool and snapshots (R-006).
 - **Linux:** an agent started in a home folder (R-014); most of the administrator’s settings among R-013’s places; the machine’s own secrets at their real paths (R-101); the analyser’s request to pause a session.
 
 ## ATT&CK counts
