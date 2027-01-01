@@ -3696,8 +3696,12 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
         let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);
         let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);
         let hides = mounter.filter(|m| policy::mount::run_hides_a_volume(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::HiddenVolume);
-        let gives = crate::commands::gives_away(&ran, signed.as_deref(), root).then_some(Class::AccessChanged);
-        crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), [rewrites, covers, hides, gives].into_iter().flatten().collect(), pipe)
+        let gives = crate::commands::gives_away(&ran, signed.as_deref(), root).then_some(Class::OwnerChanged);
+        let mode = |p: &str| ctx.fs().mode(p);
+        let copied = policy::commands::copies_a_mode(&ran, cwd.as_deref(), mode);
+        let more = [rewrites, covers, hides, gives].into_iter().flatten().chain(copied).collect();
+        let seen = crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), more, pipe)?;
+        if policy::commands::groups_only_folders(&ran, cwd.as_deref(), mode) { seen.without(Class::SetGroupGiven) } else { Some(seen) }
     }));
     looked.ok().flatten()
 }
@@ -5339,6 +5343,16 @@ impl FsCalls<'_> {
         self.local(file.dev, path)?;
         let path = path.to_owned();
         self.helper.call(call_until(), move || crate::disguise::read_packed(&path, &file)).flatten()
+    }
+
+    /// The type and mode of the file at `path`, by its own lstat; None with no
+    /// answer.
+    fn mode(&self, path: &str) -> Option<u32> {
+        if lock(self.volumes).elsewhere(path) {
+            return None;
+        }
+        let path = path.to_owned();
+        self.helper.call(call_until(), move || fs::symlink_metadata(&path).ok().map(|m| m.mode())).flatten()
     }
 
     /// An interpreter's absolute script argument as its real path

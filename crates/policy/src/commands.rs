@@ -24,7 +24,7 @@ mod acts;
 mod asked_ps;
 mod services;
 
-pub use access::gives_away;
+pub use access::{copies_a_mode, gives_away, groups_only_folders};
 pub use acts::{as_a_kernel_thread, looks_for_a_debugger, rewrites, rewrites_its_starter, script_of_a_shell};
 
 /// The most of one process's arguments looked at: this many bytes of them, the

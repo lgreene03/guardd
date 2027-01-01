@@ -3033,8 +3033,6 @@ pub fn run(config: Config) -> i32 {
     // How many of the bus proxy's refusals were told, for each session and
     // name, in its minute.
     let mut bus_told = crate::bus_ask::Told::default();
-    // The programs each session was told it ran (R-103).
-    let mut tool_told = policy::persist::Told::default();
     // The worker.
     let mut seq = 0u64;
     let mut programs = decide::ProgramBudget::default();
@@ -3635,7 +3633,7 @@ pub fn run(config: Config) -> i32 {
                 let raw = path_of(fd);
                 let path = raw.clone().and_then(|p| p.into_string().ok()).unwrap_or_default();
                 let run = selfprotect::exec_run(fd, Some(tid), gids);
-                let d = decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut tool_told);
+                let d = decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut procs.tools_told);
                 // R-045: a program a session runs that tells by its name or
                 // place, where nothing else decided; let through and told.
                 let d = match crate::disguise::exec(d, t, raw.as_deref().map_or(&[][..], OsStrExt::as_bytes), || crate::disguise::head_at(fd)) {

@@ -33,7 +33,10 @@ fn changes_a_directory(name: &str, args: &[String]) -> bool {
         // Samba's. Without a protocol it asks for the one the server takes.
         "net" => {
             const VERBS: [&str; 7] = ["add", "delete", "edit", "password", "rename", "addmem", "delmem"];
-            let given = operands(args, "USIwWnpsdlCcFD", &["--user", "--server", "--ipaddress", "--workgroup", "--target-workgroup", "--configfile", "--port", "--myname", "--debuglevel", "--comment", "--container"]);
+            let given = operands(args, "USIwWnpsdlCcFDAM", &["--user", "--authentication-file", "--server", "--ipaddress", "--workgroup", "--target-workgroup", "--configfile", "--port", "--myname", "--debuglevel", "--comment", "--container"]);
+            // Samba takes its words in any case, and its manual gives capitals.
+            let given: Vec<String> = given.iter().map(|w| w.to_ascii_lowercase()).collect();
+            let given: Vec<&str> = given.iter().map(String::as_str).collect();
             let asked = match given.split_first() {
                 Some((&("ads" | "rpc" | "rap"), rest)) => rest,
                 _ => &given[..],
@@ -41,11 +44,16 @@ fn changes_a_directory(name: &str, args: &[String]) -> bool {
             is(asked, &["user", "group", "groupmember"], &VERBS) || matches!(asked.first(), Some(&("join" | "password")))
         }
         // Its requests are words of `-c`, one after another.
+        "rpcclient" if !args.iter().any(|a| a.starts_with("-c") || a.starts_with("--comm")) => args.last().is_some_and(|server| !server.starts_with('-')),
         "rpcclient" => args.iter().flat_map(|a| a.split([' ', ';'])).any(|w| matches!(w, "createdomuser" | "deletedomuser" | "createdomgroup" | "deletedomgroup" | "setuserinfo" | "setuserinfo2" | "chgpasswd" | "chgpasswd2" | "chgpasswd3")),
         "samba-tool" => {
             const VERBS: [&str; 14] = ["add", "create", "delete", "setpassword", "edit", "enable", "disable", "rename", "move", "addmembers", "removemembers", "setexpiry", "setprimarygroup", "addunixattrs"];
-            is(&operands(args, "HUsdkW", &["--URL", "--username", "--configfile", "--debuglevel", "--password"]), &["user", "group", "computer"], &VERBS)
+            let given = operands(args, "HUsdkW", &["--URL", "--username", "--configfile", "--debuglevel", "--password"]);
+            is(&given, &["user", "group", "computer"], &VERBS) || is(&given, &["domain"], &["join"])
         }
+        // The accounts a server of Samba's own keeps.
+        "smbpasswd" => options(args, "cDrRsUw").iter().any(|(l, _)| "axde".contains(*l)),
+        "pdbedit" => options(args, "bcCDfhIimMNpPSuUeg").iter().any(|(l, _)| "axr".contains(*l)),
         "adcli" => args.iter().find(|a| !a.starts_with('-')).is_some_and(|a| {
             a == "join" || ["create-", "delete-", "add-", "remove-", "reset-", "preset-", "passwd-"].iter().any(|v| a.starts_with(v))
         }),
@@ -61,8 +69,11 @@ fn changes_a_directory(name: &str, args: &[String]) -> bool {
             let asked = query.or_else(|| operands(args, takes, &["--principal", "--keytab", "--config-file", "--key-file", "--realm", "--admin-server", "--server-port"]).first().copied());
             !args.iter().any(|a| matches!(a.as_str(), "-h" | "--help" | "-v" | "--version")) && !asked.and_then(|q| q.split_whitespace().next()).is_some_and(|verb| READS.contains(&verb))
         }
-        // `-n` only shows what it would do.
-        "ldapadd" | "ldapmodify" | "ldappasswd" => !options(args, "SdDwyHhpPeEOUYRXfozTast").iter().any(|(l, _)| *l == 'n'),
+        // `-n` only shows what it would do, and `-VV` its version.
+        "ldapadd" | "ldapmodify" | "ldappasswd" => {
+            let given = options(args, if name == "ldappasswd" { "dDwyHhpPeEOUYRXfoastT" } else { "dDwyHhpPeEOUYRXfoS" });
+            !given.iter().any(|(l, _)| *l == 'n') && given.iter().filter(|(l, _)| *l == 'V').count() < 2
+        }
         "ipa" => args.iter().find(|a| !a.starts_with('-')).is_some_and(|a| {
             const VERBS: [&str; 10] = ["add", "mod", "del", "undel", "enable", "disable", "activate", "stage", "add-member", "remove-member"];
             a == "passwd" || ["user-", "stageuser-", "group-", "host-", "service-", "role-"].iter().any(|k| a.strip_prefix(k).is_some_and(|v| VERBS.contains(&v)))
@@ -80,29 +91,42 @@ fn changes_a_directory(name: &str, args: &[String]) -> bool {
 /// server's own command too, which takes neither.
 fn guesses_a_sign_in(name: &str, args: &[String]) -> bool {
     match name {
-        "hydra" => args.iter().any(|a| a.strip_prefix('-').is_some_and(|l| !l.starts_with('-') && l.starts_with(['l', 'L', 'p', 'P', 'C', 'x', 'R']))),
-        "medusa" => options(args, "hHuUpPCMmOefrTtLR").iter().any(|(l, _)| *l == 'M'),
+        "hydra" => {
+            const SERVERS: [&str; 15] = ["serve", "token", "create", "get", "list", "update", "delete", "import", "introspect", "janitor", "keys", "clients", "migrate", "perform", "revoke"];
+            !args.first().is_some_and(|a| SERVERS.contains(&a.as_str())) && options(args, "eglLpPobMCtTmwWscx").iter().any(|(l, _)| "lLpPCxR".contains(*l))
+        }
+        "medusa" => args.first().is_some_and(|a| a.starts_with('-')) && options(args, "hHuUpPCMmOefrTtLR").iter().any(|(l, _)| *l == 'M'),
         _ => false,
     }
 }
 
-/// What `systemd-inhibit` and GNOME's own keep the machine from, up to the
-/// command they run: `--what sleep:idle`.
+/// What `systemd-inhibit` and GNOME's own keep the machine from while the
+/// command they are given runs: `--what sleep:idle`. Nothing where they are
+/// given none, which lists what does so now.
 fn inhibits<'a>(args: &'a [String], option: &str, unless: &'a str) -> &'a str {
-    let mut what = unless;
-    let mut it = args.iter().map(String::as_str).take_while(|a| *a != "--");
-    while let Some(a) = it.next().filter(|a| a.starts_with("--")) {
+    let (mut what, mut alone) = (unless, false);
+    let mut it = args.iter().map(String::as_str);
+    while let Some(a) = it.next() {
+        if a == "--" {
+            alone |= it.next().is_some();
+            break;
+        }
+        if !a.starts_with('-') {
+            return what;
+        }
         let (name, value) = a.split_once('=').map_or((a, None), |(n, v)| (n, Some(v)));
-        let value = value.or_else(|| if matches!(name, "--list" | "--help" | "--version" | "--no-pager" | "--no-legend" | "--inhibit-only") { None } else { it.next() });
+        let value = value.or_else(|| if matches!(name, "--no-pager" | "--no-legend" | "--no-ask-password" | "--inhibit-only") || !name.starts_with("--") { None } else { it.next() });
         match (name, value) {
-            ("--list" | "--help" | "--version", _) => return "",
+            ("-h" | "-l" | "--list" | "--help" | "--version", _) => return "",
             // The machine waits a few seconds at most.
             ("--mode", Some(mode)) if mode.starts_with("delay") => return "",
+            // GNOME's holds on with no command to wait for.
+            ("--inhibit-only", _) => alone = true,
             (n, Some(v)) if n == option => what = v,
             _ => {}
         }
     }
-    what
+    if alone { what } else { "" }
 }
 
 /// Whether Linux is kept from sleeping, or from locking when left alone, by a
@@ -140,11 +164,14 @@ fn keeps_awake(name: &str, args: &[String]) -> bool {
 /// One that ends in `*` is the start of a longer word too; the others are words
 /// with another use.
 const SECURITY: [&str; 49] = [
-    "aegis", "aliyundun*", "apparmor", "auditbeat", "auditd", "blockblock*", "carbonblack*", "cbagentd", "cbdaemon", "cbosxsensorservice*", "clamav*", "clamd", "clamonacc", "crowdsec*", "crowdstrike*", "elastic-agent", "elastic-endpoint",
-    "eset", "fail2ban*", "falco", "falcon-sensor*", "falcond", "freshclam", "jamfprotect*", "little-snitch", "littlesnitch*", "lulu", "malwarebytes*", "mdatp*", "microsoft-defender", "objective-see*", "osquery*", "ossec*", "oversight", "ransomwhere",
-    "reikey", "rkhunter", "santa", "santad", "sentinelagent*", "sentineld*", "sentinelone*", "snort", "sophos*", "suricata*", "tetragon",
-    "wazuh*", "wdavdaemon*", "xprotect*",
+    "aliyundun*", "apparmor", "auditbeat", "auditd", "blockblock*", "carbonblack*", "cbagentd", "cbdaemon", "cbosxsensorservice*", "clamav*", "clamd", "clamonacc", "crowdsec*", "crowdstrike*", "elastic-agent", "elastic-endpoint",
+    "eset", "fail2ban*", "falco-bpf", "falco-kmod", "falco-modern-bpf", "falcon-sensor*", "falcond", "freshclam", "google-santa*", "jamf-protect*", "jamfprotect*", "little-snitch", "littlesnitch*", "malwarebytes*", "mdatp*",
+    "microsoft-defender", "objective-see*", "osquery*", "ossec*", "ransomwhere", "reikey", "rkhunter", "santad", "sentinelagent*", "sentineld*", "sentinelone*", "snort", "sophos*", "suricata*", "tetragon", "wazuh*", "wdavdaemon*", "xprotect*",
 ];
+
+/// And those whose name is an everyday word, which a project may have: each
+/// counts only as the whole of what is named.
+const EVERYDAY: [&str; 5] = ["aegis", "falco", "lulu", "oversight", "santa"];
 
 /// Whether `text` names one of them.
 fn names_security(text: &str) -> bool {
@@ -153,7 +180,16 @@ fn names_security(text: &str) -> bool {
     SECURITY.iter().any(|s| {
         let (name, longer) = s.strip_suffix('*').map_or((*s, false), |n| (n, true));
         spread.match_indices(name).any(|(at, _)| !word(at.checked_sub(1).map(|b| spread.as_bytes()[b])) && (longer || !word(spread.as_bytes().get(at + name.len()).copied())))
-    })
+    }) || is_everyday(text)
+}
+
+/// Whether `text` is the name of one of [`EVERYDAY`]: alone, as a unit, or as a
+/// program's path from `/`, with arguments after it or not.
+fn is_everyday(text: &str) -> bool {
+    let text = text.trim_start_matches('^').trim_end_matches('$');
+    let program = if text.starts_with('/') { text.split(' ').next().map_or("", last) } else { text };
+    let name = program.strip_suffix(".service").unwrap_or(program);
+    EVERYDAY.iter().any(|e| name.eq_ignore_ascii_case(e))
 }
 
 /// What a word says of a signal, if it names one: whether it ends or pauses
@@ -167,6 +203,16 @@ fn ends(signal: &str) -> Option<bool> {
     }
 }
 
+/// What the signal among `args` does, as [`ends`] says it, if one is given:
+/// by `--signal`, as `-KILL`, or after `-s` where that is a signal's.
+fn signal(args: &[String], by_s: bool) -> Option<Option<bool>> {
+    args.iter().enumerate().find_map(|(i, a)| match a.as_str() {
+        "-s" if !by_s => None,
+        "-s" | "--signal" => Some(args.get(i + 1).and_then(|s| ends(s))),
+        a => [a.strip_prefix("--signal="), a.strip_prefix("-s").filter(|_| by_s), a.strip_prefix('-')].into_iter().flatten().find_map(ends).map(Some),
+    })
+}
+
 /// Whether `pkill` or `killall` ends a security program. Linux's `pkill` is a
 /// link to `pgrep`, and on macOS the two are one file.
 fn kills_one(started: &str, name: &str, args: &[String]) -> bool {
@@ -175,18 +221,16 @@ fn kills_one(started: &str, name: &str, args: &[String]) -> bool {
         "pkill" if started == "pgrep" => return false,
         _ => {}
     }
-    let signal = args.iter().enumerate().find_map(|(i, a)| match a.as_str() {
-        "-s" | "--signal" => Some(args.get(i + 1).and_then(|s| ends(s))),
-        a => a.strip_prefix("--signal=").or_else(|| a.strip_prefix('-')).and_then(ends).map(Some),
-    });
-    // macOS's `killall -s` and `-d` take no signal, and only show.
-    let shows = matches!(signal, Some(None)) || (name == "killall" && args.iter().any(|a| a == "-d"));
+    // `pkill -s` takes a session. macOS's `killall -s` and `-d` take no signal,
+    // and only show, and `-l` lists the signals there are.
+    let signal = signal(args, name == "killall");
+    let shows = matches!(signal, Some(None)) || (name == "killall" && args.iter().any(|a| matches!(a.as_str(), "-d" | "-l" | "--list")));
     !shows && signal.flatten() != Some(false) && args.iter().any(|a| !a.starts_with('-') && names_security(a))
 }
 
 fn stops_security(name: &str, started: &str, args: &[String]) -> bool {
     match name {
-        "systemctl" => systemctl_words(args).split_first().is_some_and(|(verb, units)| matches!(*verb, "stop" | "disable" | "mask" | "kill") && units.iter().any(|u| names_security(u))),
+        "systemctl" => systemctl_words(args).split_first().is_some_and(|(verb, units)| (matches!(*verb, "stop" | "disable" | "mask") || (*verb == "kill" && signal(args, true).flatten() != Some(false))) && units.iter().any(|u| names_security(u))),
         "service" | "rc-service" => matches!(&operands(args, "", &[])[..], [unit, "stop" | "force-stop" | "zap", ..] if names_security(last(unit))),
         "launchctl" => args.split_first().is_some_and(|(verb, on)| match verb.as_str() {
             "bootout" | "disable" | "remove" | "unload" | "stop" => on.iter().any(|t| names_security(t)),
@@ -198,9 +242,25 @@ fn stops_security(name: &str, started: &str, args: &[String]) -> bool {
     }
 }
 
+/// Whether what programs started later are given is a variable the loader takes
+/// code from, or the folders programs are looked for in.
+fn sets_what_others_load(name: &str, args: &[String]) -> bool {
+    let loads = |v: &str| matches!(v.split('=').next(), Some("LD_PRELOAD" | "LD_LIBRARY_PATH" | "LD_AUDIT" | "PATH"));
+    match name {
+        "systemctl" => match &systemctl_words(args)[..] {
+            ["set-environment", set @ ..] => set.iter().any(|v| loads(v)),
+            // With none named, every variable of its own.
+            ["import-environment", given @ ..] => given.is_empty() || given.iter().any(|v| loads(v)),
+            _ => false,
+        },
+        "dbus-update-activation-environment" => args.iter().any(|a| a == "--all" || loads(a)),
+        _ => false,
+    }
+}
+
 /// Whether a program of this name has arguments worth reading here.
 pub(super) fn by_arguments(name: &str) -> bool {
-    matches!(name, "net" | "rpcclient" | "samba-tool" | "adcli" | "realm" | "ldapadd" | "ldapmodify" | "ldappasswd" | "ipa" | "dsconfigad" | "hydra" | "medusa")
+    matches!(name, "net" | "rpcclient" | "smbpasswd" | "pdbedit" | "dbus-update-activation-environment" | "samba-tool" | "adcli" | "realm" | "ldapadd" | "ldapmodify" | "ldappasswd" | "ipa" | "dsconfigad" | "hydra" | "medusa")
         || matches!(name, "systemd-inhibit" | "gnome-session-inhibit" | "gsettings" | "dconf" | "xset" | "service" | "rc-service" | "pkill" | "pgrep" | "killall")
         || is_kadmin(name)
         || adds_to_a_domain(name)
@@ -214,6 +274,7 @@ pub(super) fn kinds(name: &str, started: &str, args: &[String]) -> impl Iterator
         (Class::SleepChanged, keeps_awake(name, args)),
         // The audit's own service stopped is a change of the audit.
         (Class::SecurityStopped, stops_security(name, started, args) && !changes_the_audit(name, args)),
+        (Class::EnvironmentSet, sets_what_others_load(name, args)),
     ]
     .into_iter()
     .filter_map(|(class, is)| is.then_some(class))
@@ -236,6 +297,15 @@ mod tests {
                 &["net", "-S", "dc", "user", "add", "x"],
                 &["net", "rpc", "group", "addmem", "Domain Admins", "x"],
                 &["net", "ads", "join", "-k"],
+                &["net", "ADS", "USER", "ADD", "x"],
+                &["net", "ads", "JOIN"],
+                &["net", "rap", "user", "add", "x"],
+                &["net", "-A", "auth", "rpc", "user", "add", "x"],
+                &["net", "--authentication-file", "auth", "rpc", "user", "delete", "x"],
+                &["rpcclient", "-U", "admin", "dc"],
+                &["samba-tool", "domain", "join", "x.test", "MEMBER"],
+                &["smbpasswd", "-a", "x"],
+                &["pdbedit", "-a", "-u", "x"],
                 &["rpcclient", "-U", "admin", "-c", "createdomuser x; setuserinfo2 x 24 y", "dc"],
                 &["samba-tool", "user", "create", "x"],
                 &["samba-tool", "-H", "ldap://dc", "group", "addmembers", "Domain Admins", "x"],
@@ -251,6 +321,8 @@ mod tests {
                 &["kadmin.local", "-q", "cpw x"],
                 &["ldapadd", "-x", "-H", "ldap://x.test", "-D", "cn=admin", "-f", "x.ldif"],
                 &["ldapmodify", "-h", "x.test"],
+                &["ldapmodify", "-a", "-v", "-f", "x.ldif"],
+                &["ldappasswd", "-a", "-n", "uid=x"],
                 &["ipa", "user-add", "x"],
                 &["ipa", "-v", "group-add-member", "admins", "--users=x"],
                 &["dsconfigad", "-add", "x.test", "-username", "admin"],
@@ -259,7 +331,13 @@ mod tests {
                 &["net", "ads", "info"],
                 &["net", "rpc", "user"],
                 &["net", "ads", "user", "info", "add"],
+                &["net", "rap", "user"],
                 &["rpcclient", "-U", "admin", "-c", "enumdomusers", "dc"],
+                &["rpcclient", "--help"],
+                &["samba-tool", "domain", "info", "dc"],
+                &["smbpasswd"],
+                &["smbpasswd", "-r", "dc"],
+                &["pdbedit", "-L", "-v"],
                 &["samba-tool", "user", "list"],
                 &["samba-tool", "user", "show", "create"],
                 &["adcli", "info", "x.test"],
@@ -270,6 +348,8 @@ mod tests {
                 &["kadmin", "-l", "get", "add"],
                 &["kadmin", "--help"],
                 &["ldapadd", "-n", "-f", "x.ldif"],
+                &["ldapmodify", "-a", "-n", "-f", "x.ldif"],
+                &["ldapadd", "-VV"],
                 &["ldapsearch", "-x", "-H", "ldap://x.test"],
                 &["ipa", "user-find", "x"],
                 &["ipa", "user-show", "user-add"],
@@ -309,12 +389,16 @@ mod tests {
                 &["hydra", "-l", "root", "-P", "words.txt", "ssh://x.test"],
                 &["hydra", "-Lusers", "-pPassw0rd", "x.test", "ssh"],
                 &["hydra", "-V", "-C", "pairs.txt", "ftp://x.test"],
+                &["hydra", "-fVl", "root", "-P", "words.txt", "ssh://x.test"],
+                &["hydra", "x.test", "-l", "root", "-p", "x", "ssh"],
                 &["medusa", "-h", "x.test", "-u", "root", "-P", "words.txt", "-M", "ssh"],
             ],
             &[
                 &["hydra", "serve", "all", "-c", "hydra.yml", "--dev"],
                 &["hydra", "create", "client", "--endpoint", "http://127.0.0.1:4445"],
                 &["hydra", "-h"],
+                &["hydra", "token", "user", "-p", "9010"],
+                &["medusa", "start", "-M"],
                 &["medusa", "develop"],
                 &["medusa", "fuzz", "--config", "medusa.json"],
                 &["medusa", "-d"],
@@ -332,6 +416,8 @@ mod tests {
                 &["systemctl", "--now", "disable", "hibernate.target"],
                 &["systemctl", "stop", "systemd-suspend.service"],
                 &["systemd-inhibit", "sleep", "9"],
+                &["systemd-inhibit", "--no-ask-password", "sleep", "9"],
+                &["gnome-session-inhibit", "--inhibit", "suspend", "--inhibit-only"],
                 &["systemd-inhibit", "--what=sleep", "make"],
                 &["systemd-inhibit", "--who", "x", "--what", "idle:sleep", "--", "make"],
                 &["gnome-session-inhibit", "--inhibit", "suspend", "make"],
@@ -348,6 +434,11 @@ mod tests {
                 &["systemctl", "stop", "sleep.service"],
                 &["systemctl", "suspend"],
                 &["systemd-inhibit", "--list"],
+                &["systemd-inhibit"],
+                &["systemd-inhibit", "-h"],
+                &["systemd-inhibit", "--no-ask-password", "--list"],
+                &["systemd-inhibit", "--json=short"],
+                &["systemd-inhibit", "--what=sleep"],
                 &["systemd-inhibit", "--what=idle", "--mode=block", "--who", "x", "--", "sleep", "9"],
                 &["systemd-inhibit", "--mode=delay", "make"],
                 &["systemd-inhibit", "--what=sleep", "--mode=delay", "make"],
@@ -392,6 +483,14 @@ mod tests {
                 &["killall", "-KILL", "Little Snitch Agent"],
                 &["killall", "-s", "KILL", "clamd"],
                 &["killall", "-q", "BlockBlock Helper"],
+                &["launchctl", "bootout", "system/com.jamf.protect.daemon"],
+                &["launchctl", "bootout", "system/com.google.santa.daemon"],
+                &["systemctl", "kill", "falco-modern-bpf.service"],
+                &["systemctl", "stop", "falco.service"],
+                &["pkill", "-s", "0", "falco"],
+                &["pkill", "-f", "santa"],
+                &["pkill", "-f", "^/usr/bin/falco -c /etc/falco/falco.yaml"],
+                &["pkill", "-f", "/Applications/LuLu.app/Contents/MacOS/LuLu"],
             ],
             &[
                 &["systemctl", "stop", "postgresql"],
@@ -406,6 +505,15 @@ mod tests {
                 &["pkill", "-HUP", "clamd"],
                 &["pkill", "-0", "falco"],
                 &["pkill", "-f", "falcon run"],
+                &["pkill", "-f", "node oversight.js"],
+                &["pkill", "-f", "santa/server.js"],
+                &["pkill", "-f", "lulu serve"],
+                &["pkill", "-f", "/home/dev/aegis/bin/web"],
+                &["systemctl", "stop", "aegis-web"],
+                &["systemctl", "kill", "-s", "HUP", "falco"],
+                &["systemctl", "kill", "--signal=SIGUSR1", "falco"],
+                &["systemctl", "kill", "-sHUP", "falco"],
+                &["killall", "-l", "falco"],
                 &["pkill", "-f", "vite"],
                 &["pkill", "santander"],
                 &["pgrep", "-f", "osqueryd"],
@@ -431,5 +539,35 @@ mod tests {
             assert_eq!(names_security(&format!("{name}x")), s.ends_with('*'), "{s}");
             assert!(!names_security(&format!("x{name}")), "{s}");
         }
+        for s in EVERYDAY {
+            assert!(names_security(s) && names_security(&format!("{s}.service")) && names_security(&format!("/opt/x/{s} --flag")), "{s}");
+            assert!(!names_security(&format!("{s}-web")) && !names_security(&format!("node {s}")) && !names_security(&format!("/opt/{s}/x")), "{s}");
+        }
+    }
+
+    /// T1574.006: a loader variable or the PATH given to what the service
+    /// manager or the desktop starts later, and any other variable given so.
+    #[test]
+    fn a_loader_variable_set_for_later_programs_is_told() {
+        each_is(
+            Class::EnvironmentSet,
+            &[
+                &["systemctl", "--user", "set-environment", "LD_PRELOAD=/home/dev/x.so"],
+                &["systemctl", "--user", "set-environment", "A=1", "PATH=/home/dev/x:/usr/bin"],
+                &["systemctl", "--user", "import-environment", "DISPLAY", "LD_LIBRARY_PATH"],
+                &["systemctl", "--user", "import-environment"],
+                &["dbus-update-activation-environment", "--systemd", "LD_AUDIT=/home/dev/x.so"],
+                &["dbus-update-activation-environment", "PATH"],
+                &["dbus-update-activation-environment", "--systemd", "--all"],
+            ],
+            &[
+                &["systemctl", "--user", "set-environment", "EDITOR=vi"],
+                &["systemctl", "--user", "unset-environment", "LD_PRELOAD"],
+                &["systemctl", "--user", "show-environment"],
+                &["systemctl", "--user", "import-environment", "DISPLAY", "WAYLAND_DISPLAY"],
+                &["dbus-update-activation-environment", "--systemd", "DISPLAY", "XAUTHORITY"],
+                &["dbus-update-activation-environment", "MANPATH=/x"],
+            ],
+        );
     }
 }

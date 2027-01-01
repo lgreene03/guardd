@@ -2655,15 +2655,13 @@ mod tests {
     /// The worker's exec arm and the status lines, which no host build runs,
     /// are held by their source: the arm asks the table through the one
     /// function that puts R-012 and R-027 first, a decision of any rule is
-    /// recorded and not a refusal alone, the told state is the worker's own,
+    /// recorded and not a refusal alone, the told state is the one its commands share,
     /// and both starts say the setting.
     #[test]
     fn the_workers_exec_arm_tells_a_named_program_and_records_it() {
         let daemon = include_str!("daemon.rs");
-        let call = "decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut tool_told);";
-        for want in [call, "let mut tool_told = policy::persist::Told::default();"] {
-            assert_eq!(daemon.matches(want).count(), 1, "{want}");
-        }
+        let call = "decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut procs.tools_told);";
+        assert_eq!(daemon.matches(call).count(), 1);
         assert_eq!(daemon.matches("report::tools_status(&mut status, config.session_tools);").count(), 2, "the start that loaded the programs and the one that did not");
         let after = &daemon[daemon.find(call).expect("the call") + call.len()..];
         let arm = &after[..after.find("record = Some((EventKind::AuthExec").expect("the record")];

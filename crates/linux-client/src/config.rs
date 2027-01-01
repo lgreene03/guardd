@@ -464,7 +464,8 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   It judges the name of the file the kernel opens to run, a link followed, so
   a renamed or copied program is not told, nor anything a session does inside
   a process of its own. Tools that hide data in pictures, flood or load a
-  service, guess sign-ins, rewrite code, forge a sign-in cookie, or stand between two machines
+  service, guess sign-ins, let another machine use this one, rewrite code, forge
+  a sign-in cookie, or stand between two machines
   or a person and a sign-in page are named too. It also tells, once for each
   session, what a command does by its arguments and its pipes: runs what
   another program fetches, decodes, unpacks, decrypts or cuts out of a file for
@@ -480,8 +481,9 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   runs from such a folder ignoring a hangup, waits an hour or more, looks for a
   debugger, gives a file a set-ID bit, a capability, a time, another owner or
   every account's writing, changes its access list or the marks that lock it,
-  asks a directory for an account, keeps the machine awake, stops a security
-  program, or is a shell kept from saving its history. The command line is
+  sets the clock, asks a directory for an account, keeps the machine awake,
+  stops a security program, gives programs that start later a loader variable or
+  a PATH, or is a shell kept from saving its history. The command line is
   never recorded.
   --device-capture and --device-raw set Guard's BPF program for a session's
   open of a device node (R-102), which loads with --outside on where either is
