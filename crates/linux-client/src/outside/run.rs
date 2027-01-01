@@ -617,6 +617,11 @@ pub fn start(
     // Held only where a group of the two runs; else let go, and said.
     let ran = |group| !attached.failed.iter().any(|(g, _)| *g == group);
     let guard_on = ((guard.files.is_some() || trace.trace.is_some()) && ran(load::Group::Guard)) || (guard.signals.is_some() && ran(load::Group::GuardSignals));
+    // The programs on attach and on signals, which read a css_set's links.
+    let lockless_on = (reach.signals.is_some() && ran(load::Group::Signals)) || (reach.attach.is_some() && ran(load::Group::Attach)) || (guard.signals.is_some() && ran(load::Group::GuardSignals));
+    if let Some(line) = tell::hierarchies_started(&cgroup).filter(|_| lockless_on) {
+        log.warning(line);
+    }
     let guard_known = guard_holds.as_ref().map_or_else(GuardKnown::default, |h| Arc::clone(&h.known));
     let guard_held = match (&guard_holds, guard_on) {
         (Some(h), true) => {
@@ -681,6 +686,7 @@ pub fn start(
                 let (mut full, mut said) = (0, None::<std::time::Instant>);
                 let (mut pending_full, mut pending_said) = (0, None::<std::time::Instant>);
                 let (mut unixrecvd_full, mut unixrecvd_said) = (0, None::<std::time::Instant>);
+                let mut unfound = [(progs::CALLER_UNFOUND, tell::CALLER_UNFOUND), (progs::TARGET_UNFOUND, tell::TARGET_UNFOUND)].map(|(index, line)| (index, line, 0, None::<std::time::Instant>));
                 // Each tracing program's skipped runs as last read and as
                 // last told, when each kind was last told, and each whose
                 // facts could not be read, said once.
@@ -735,6 +741,15 @@ pub fn start(
                     if now_unixrecvd > unixrecvd_full && minute(unixrecvd_said) {
                         log.warning(format!("{UNIXRECVD_FULL}: {now_unixrecvd} marks since the start"));
                         (unixrecvd_full, unixrecvd_said) = (now_unixrecvd, Some(std::time::Instant::now()));
+                    }
+                    // A caller's or a target's cgroup the programs on attach
+                    // and on signals did not find, once a minute at most.
+                    for (index, line, said_of, when) in &mut unfound {
+                        let now = counts.get(*index);
+                        if now > *said_of && minute(*when) {
+                            log.warning(format!("{line}: {now} since the start"));
+                            (*said_of, *when) = (now, Some(std::time::Instant::now()));
+                        }
                     }
                     // The runs the kernel skipped of each tracing program,
                     // counted for the stats line. A program's facts touch no

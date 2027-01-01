@@ -812,8 +812,8 @@ expect "told, both: guard status --json says the signal program is told" "$OUT/s
 expect "told, both: and the attach program is told" "$OUT/status-told.json" '"attach": "told"'
 expect "told, both: and names both groups loaded" "$OUT/status-told.json" '"dump signals"'
 reach_run refused --signals refused --attach refused
-expect_line "refused, both: guard coverage shows other processes enforced in part, the unseen routes, a remote login and the two short cases said" "$OUT/coverage-refused.txt" "other processes" \
-	"Enforced in part (R-033)" "F_SETOWN with F_SETSIG" "a remote login is a session" "a session can be refused its own process in two short cases"
+expect_line "refused, both: guard coverage shows other processes enforced in part, the unseen routes, a remote login and the three cases said" "$OUT/coverage-refused.txt" "other processes" \
+	"Enforced in part (R-033)" "F_SETOWN with F_SETSIG" "a remote login is a session" "a session can be refused its own process in three cases"
 expect_line "refused, both: guard status says each is refused" "$OUT/status-refused.txt" "Other processes' memory and control (R-033):" \
 	"a session's signal that makes a process outside it dump its memory is refused" "a session's attach to a process outside it" "is refused" "a remote login is a session"
 expect "refused, both: guard status --json says the signal program is refused" "$OUT/status-refused.json" '"signals": "refused"'

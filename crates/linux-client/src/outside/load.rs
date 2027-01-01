@@ -68,7 +68,7 @@ pub const MAPS: [MapSpec; 30] = [
     // judged by its stamp or a window with no cgroup, the process's, least
     // recently used forgotten; and the programs' counts, per CPU.
     spec("budget", "BPF_MAP_TYPE_LRU_HASH", 16, 16, 4096),
-    spec("counts", "BPF_MAP_TYPE_PERCPU_ARRAY", 4, 8, 6),
+    spec("counts", "BPF_MAP_TYPE_PERCPU_ARRAY", 4, 8, 8),
     // Each session's refusals past its budget, by the budget's key and the
     // place refused, counted for the tripwire, which the daemon reads and
     // never writes; least recently used forgotten, as the budget's are.
@@ -3331,6 +3331,7 @@ mod tests {
         assert_eq!((map("held").kind, map("held").key, map("held").value), ("BPF_MAP_TYPE_LRU_HASH", 24, 8));
         assert_eq!((map("paused").kind, map("paused").key, map("paused").value, map("paused").max), ("BPF_MAP_TYPE_HASH", 4, 8, PAUSED_MAX));
         assert_eq!((map("counts").kind, map("counts").key, map("counts").value), ("BPF_MAP_TYPE_PERCPU_ARRAY", 4, 8));
+        assert_eq!(map("counts").max, crate::outside::progs::TARGET_UNFOUND + 1, "an entry for each count");
     }
 
     #[test]

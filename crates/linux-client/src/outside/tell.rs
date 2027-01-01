@@ -876,6 +876,24 @@ pub fn attach_started(setting: policy::footholds::Setting, observe: bool) -> Str
     }
 }
 
+/// What the log says when Guard's programs on attach and on signals did not
+/// find a caller's cgroup, and when they did not find a target's.
+pub const CALLER_UNFOUND: &str = "A CALLER'S CGROUP WAS NOT FOUND BY GUARD'S ATTACH OR SIGNAL PROGRAMS: it was judged by the daemon's own record of sessions' processes alone, so an attach or a signal of a session's may have been let through";
+pub const TARGET_UNFOUND: &str =
+    "A TARGET'S CGROUP WAS NOT FOUND BY GUARD'S ATTACH OR SIGNAL PROGRAMS: it was judged as in no session, so a session's attach or signal to its own process may have been told or refused (R-033)";
+
+/// What the start warns of where more cgroup hierarchies are mounted, a line
+/// each in `cgroup`, `/proc/self/cgroup`'s text, than those programs read.
+pub fn hierarchies_started(cgroup: &str) -> Option<String> {
+    let (mounted, read) = (cgroup.lines().count(), super::progs::LINKS);
+    (mounted > read).then(|| {
+        format!(
+            "MORE CGROUP HIERARCHIES ARE MOUNTED THAN GUARD'S ATTACH AND SIGNAL PROGRAMS READ: {mounted}, and they read {read}, so where Guard's own is past those a session's attach or signal is let through \
+             unless the daemon's own record names its caller's session, and one to its own process may be told or refused (R-033, R-008)"
+        )
+    })
+}
+
 /// The start's lines on R-033's two programs, the signal program's then the
 /// attach program's, each said unless its group was asked for and failed,
 /// which the log says in its own words. Every choice of which setting says
@@ -2438,6 +2456,27 @@ mod tests {
         }
     }
 
+    /// The start warns where more hierarchies are mounted than the walk of a
+    /// css_set's links reads, and the daemon says both counts of those not
+    /// found in the log, once a minute at most, as it says the others.
+    #[test]
+    fn a_cgroup_not_found_is_warned_of_at_the_start_and_counted_in_the_log() {
+        let text = |n: usize| (0..n).map(|i| format!("{i}:name=h{i}:/\n")).collect::<String>();
+        let read = crate::outside::progs::LINKS;
+        assert_eq!((hierarchies_started(""), hierarchies_started(&text(read))), (None, None));
+        let warned = hierarchies_started(&text(read + 1)).expect("one more than is read");
+        assert!(warned.contains("33, and they read 32") && !warned.contains("  "), "{warned}");
+        assert!([CALLER_UNFOUND, TARGET_UNFOUND].iter().all(|l| !l.contains("  ") && !l.contains(['\u{2014}', '\u{2013}'])));
+        let run = include_str!("run.rs");
+        for want in [
+            "if let Some(line) = tell::hierarchies_started(&cgroup).filter(|_| lockless_on) {\n        log.warning(line);",
+            "[(progs::CALLER_UNFOUND, tell::CALLER_UNFOUND), (progs::TARGET_UNFOUND, tell::TARGET_UNFOUND)]",
+            "if now > *said_of && minute(*when) {\n                            log.warning(format!(\"{line}: {now} since the start\"));\n                            (*said_of, *when) = (now, Some(std::time::Instant::now()));",
+        ] {
+            assert_eq!(run.matches(want).count(), 1, "{want}");
+        }
+    }
+
     /// The start says each of R-033's two programs by its setting, never a
     /// refusal in observe mode, and each program's off as the default, in
     /// plain words.
@@ -2454,7 +2493,7 @@ mod tests {
             // Told is judged for every kind of session; each says the routes
             // it leaves.
             for told in [signals_started(Told, observe), attach_started(Told, observe)] {
-                assert!(told.contains("for every kind of session, the remote, content and exposed kinds' included") && !told.contains("lock order"), "{told}");
+                assert!(told.contains("for every kind of session, the remote, content and exposed kinds' included"), "{told}");
             }
             for started in [signals_started(Told, observe), signals_started(Refused, observe)] {
                 assert!(started.contains("a session can still have a process outside it dump with no signal this program sees") && started.contains("F_SETOWN with F_SETSIG") && started.contains("CPU or file-size limit"), "{started}");

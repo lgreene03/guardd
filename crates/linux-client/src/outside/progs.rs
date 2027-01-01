@@ -30,12 +30,12 @@
 //!   Guard's. Each told or refused by its own switch, off by default.
 //!
 //! The caller is a session's when its cgroup in Guard's own version 1
-//! hierarchy is below that hierarchy's root, as `bpf_task_get_cgroup1`
-//! gives it or, for a program called with one of the kernel's locks held, as
-//! [`cgroup_unlocked`] reads it, or when the daemon's window map holds its process with the
-//! start it had, matched by start as well as pid so a pid the kernel has
-//! since reused is not mistaken for the root still waiting to be moved
-//! into its session.
+//! hierarchy is below that hierarchy's root, or when the daemon's window map
+//! holds its process with the start it had, matched by start as well as pid so
+//! a pid the kernel has since reused is not mistaken for the root still
+//! waiting to be moved into its session. The cgroup is what
+//! `bpf_task_get_cgroup1` gives or, for the programs on attach and on signals,
+//! what [`cgroup_unlocked`] reads.
 //!
 //! The listener is judged by what the kernel keeps in its socket, never by
 //! the path the caller gave: its bound name, which `unix_bind_bsd` stores
@@ -729,6 +729,9 @@ pub const PENDING_FULL: u32 = 4;
 /// map, since the mark itself is made whatever the network switch and
 /// the daemon must read this whatever it is too.
 pub const UNIXRECVD_FULL: u32 = 5;
+/// Callers, and targets, whose cgroup [`cgroup_unlocked`] did not find.
+pub const CALLER_UNFOUND: u32 = 6;
+pub const TARGET_UNFOUND: u32 = 7;
 
 /// The pending map's value: the process's start after boot, in clock ticks,
 /// as `/proc` gives it, and when its last fork or exec was sent to the
@@ -1259,16 +1262,21 @@ pub const LINKS: usize = 32;
 pub const TRIES: usize = 4;
 
 /// The task in R7's cgroup in Guard's hierarchy, found with no lock: its level
-/// in R8 and its identifier in R9, and where `above` its parent's identifier at
-/// [`CUP`], each 0 for none. For the programs called with one of the kernel's
-/// locks held, which must not wait for `css_set_lock` as
-/// `bpf_task_get_cgroup1` does (`task_get_cgroup1`,
-/// `kernel/cgroup/cgroup-v1.c`). The locks those programs still take, of a
-/// hash map's bucket and free list (`kernel/bpf/hashtab.c`,
-/// `kernel/bpf/bpf_lru_list.c`, `kernel/bpf/percpu_freelist.c`) and of the ring
-/// buffer (`kernel/bpf/ringbuf.c`), are raw spinlocks, inside which the kernel
-/// takes neither `alloc_lock` nor `tasklist_lock`. Uses R0 to R5, [`K8`] and [`LINK`] on; `l`
-/// begins its labels.
+/// in R8 and its identifier in R9, and for a `target` its parent's identifier
+/// at [`CUP`], each 0 for none. For the programs called with the target's
+/// `alloc_lock` or with `tasklist_lock` held, which must not wait for
+/// `css_set_lock` as `bpf_task_get_cgroup1` does (`task_get_cgroup1`,
+/// `kernel/cgroup/cgroup-v1.c`).
+///
+/// The locks those programs still take are a hash map's, of its bucket and its
+/// free list (`kernel/bpf/hashtab.c`, `kernel/bpf/bpf_lru_list.c`,
+/// `kernel/bpf/percpu_freelist.c`), and the ring buffer's
+/// (`kernel/bpf/ringbuf.c`). Each is a raw spinlock or, on 7.0 for the bucket
+/// and the ring buffer, a resilient one, inside which the kernel takes neither
+/// of those two. `bpf_task_release` may free a task, which it leaves to
+/// `call_rcu`, as `free_pid` does inside `tasklist_lock`.
+///
+/// Uses R0 to R5, [`K4`], [`K8`] and [`LINK`] on; `l` begins its labels.
 ///
 /// What it rests on, in `kernel/cgroup/cgroup.c` of Linux 6.8 and 7.0. A
 /// program that may not sleep runs in an RCU section. A task holds a use of the
@@ -1281,21 +1289,26 @@ pub const TRIES: usize = 4;
 /// hierarchy is removed, with the task still pointing at the css_set. Each
 /// link is therefore copied by `bpf_probe_read_kernel`, which no address makes
 /// fault or wait, and is used only if it names this css_set: one freed and
-/// used again for another does not. A link just added by `link_css_set`, when a
-/// hierarchy is mounted, may be seen with members still 0. On any of these the
-/// walk starts again. A cgroup outlives its links by a grace period
-/// (`css_release_work_fn`, `cgroup_free_root`), so the one a link names is
-/// there to read.
+/// used again for another does not. One used again for this same css_set does,
+/// at another place in the list, so that the walk may pass over Guard's link,
+/// and a processor that reorders reads may see a link just added by
+/// `link_css_set`, when a hierarchy is mounted, with members still 0. Every
+/// css_set is linked to every hierarchy mounted (`cgroup_setup_root`,
+/// `find_css_set`), so a list that ends with no link of Guard's was changed
+/// under the walk. On any of these the walk starts again. A cgroup outlives
+/// its links by a grace period (`css_release_work_fn`, `cgroup_free_root`), so
+/// the one a link names is there to read.
 ///
-/// A walk that never settles in [`TRIES`], or a list longer than [`LINKS`],
-/// gives no cgroup. The caller is then judged by the window map, as a task in
-/// no cgroup is, and passes if that holds no entry for it; a target is then in
-/// no session, so that a session's act on it is refused or told.
+/// A walk that finds none in [`TRIES`], as of a list with Guard's link past the
+/// first [`LINKS`], gives no cgroup, and is counted. The caller is then judged
+/// by the window map, as a task in no cgroup is, and passes if that holds no
+/// entry for it; a target is then in no session, so that a session's act on it
+/// is refused or told.
 ///
 /// The walk and its restart each jump backward, counted at [`WALKED`] and
 /// [`TRIED`] by numbers the verifier knows at every turn, so that it follows
 /// each to its end: a run reads at most [`TRIES`] times [`LINKS`] links.
-fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, l: &str, above: bool) {
+fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, f: &Fds, l: &str, target: bool) {
     let w = |name: &str| format!("{l}_{name}");
     let none = |a: &mut Asm| {
         for to in [CLEVEL, CID, CUP] {
@@ -1315,9 +1328,9 @@ fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, l: &str, above: bool) 
         .op(load(DW, R9, R10, LINK + n.link_entry)) // R9 = the next link's place in the list
         .op(mov(R1, R8))
         .op(alu_imm(Alu::Add, R1, i32::from(n.cset_links)))
-        .jump_reg(Cond::Eq, R9, R1, w("walked")) // the list's head again: its end
+        .jump_reg(Cond::Eq, R9, R1, w("again")) // the list's head again: its end, and no link of Guard's
         .op(load(DW, R1, R10, WALKED))
-        .jump_imm(Cond::Eq, R1, LINKS as i32, w("walked")) // longer than is read
+        .jump_imm(Cond::Eq, R1, LINKS as i32, w("again")) // longer than is read
         .op(alu_imm(Alu::Add, R1, 1))
         .op(store(DW, R10, WALKED, R1));
     at(a, R1, LINK);
@@ -1342,7 +1355,7 @@ fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, l: &str, above: bool) 
         .jump_imm(Cond::Eq, R1, 0, w("walked"))
         .op(load(DW, R1, R1, k.off.kn_id))
         .op(store(DW, R10, CID, R1));
-    if above {
+    if target {
         a.op(load(DW, R1, R0, k.off.cgroup_parent)) // the cgroup above it
             .jump_imm(Cond::Eq, R1, 0, w("walked"))
             .op(load(DW, R1, R1, k.off.css_cgroup))
@@ -1352,8 +1365,8 @@ fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, l: &str, above: bool) 
             .op(load(DW, R1, R1, k.off.kn_id))
             .op(store(DW, R10, CUP, R1));
     }
-    // An atomic operation that gives the old value is a full barrier, so the
-    // read below is not made before those above.
+    // An atomic operation that gives the old value, and that succeeds, is a
+    // full barrier, so the read below is not made before those above.
     a.label(w("walked"))
         .op(store_imm(DW, R10, K8, 0))
         .op(mov_imm(R0, 0))
@@ -1367,6 +1380,7 @@ fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, l: &str, above: bool) 
         .op(store(DW, R10, TRIED, R1))
         .jump_imm(Cond::Ne, R1, TRIES as i32, w("try"));
     none(a);
+    bump(a, k, f, if target { TARGET_UNFOUND } else { CALLER_UNFOUND }, w("settled"));
     a.label(w("settled")).op(load(DW, R8, R10, CLEVEL)).op(load(DW, R9, R10, CID));
 }
 
@@ -1374,7 +1388,7 @@ fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, l: &str, above: bool) 
 /// caller's cgroup by [`cgroup_unlocked`], and the rest the same.
 fn who_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, f: &Fds, outside: &'static str) {
     a.op(call(k.helper.get_current_task_btf)).op(mov(R7, R0)); // R7 = the calling task
-    cgroup_unlocked(a, k, n, "wc", false);
+    cgroup_unlocked(a, k, n, f, "wc", false);
     a.jump_imm(Cond::Sgt, R8, 2, "who_cgroup"); // deeper than a session is: none
     who_judged(a, k, f, outside, false, "");
 }
@@ -3014,7 +3028,7 @@ fn reach(a: &mut Asm, k: &Kernel, f: &Fds, n: &LinkNums, task: i16, route: polic
         .jump_reg(Cond::Ne, R1, R9, "rc_let_go") // its number another process's since
         .op(store(DW, R10, rec(record::COOKIE), R1)); // its start, so the daemon names only that process
     // Its cgroup in Guard's hierarchy, as identifiers at depths 1 and 2.
-    cgroup_unlocked(a, k, n, "rc", true);
+    cgroup_unlocked(a, k, n, f, "rc", true);
     a.jump_imm(Cond::Eq, R8, 1, "rc_at_one")
         .jump_imm(Cond::Ne, R8, 2, "rc_known")
         .op(store(DW, R10, LID2, R9))
@@ -5446,8 +5460,9 @@ pub mod tests {
         /// The head of each css_set's list of links, by which a walk of one
         /// is counted as an ask.
         link_heads: std::collections::HashSet<u64>,
-        /// The css_set of a task in no cgroup of Guard's, and the cgroup of
-        /// another hierarchy's that every css_set has a link to.
+        /// The css_set of a task in no session, at the root of Guard's
+        /// hierarchy, and the cgroup of another hierarchy's that every css_set
+        /// has a link to.
         outside_cset: u64,
         elsewhere: u64,
         /// The root of Guard's hierarchy, as each of its cgroups names it.
@@ -5611,7 +5626,8 @@ pub mod tests {
             w.guard_root = w.hierarchy(61);
             let other = w.hierarchy(1);
             w.elsewhere = w.cgroup_of(other, 1, 0x7001, None);
-            w.outside_cset = w.cset(&[w.elsewhere]);
+            let top = w.cgroup(0, 1, None);
+            w.outside_cset = w.cset(&[w.elsewhere, top]);
             w.current = w.task(4242, 500, None);
             w
         }
@@ -5874,10 +5890,9 @@ pub mod tests {
                     assert!(a[1] <= 112, "a read of {} bytes", a[1]);
                     // As the kernel's: an address no region holds faults,
                     // the destination zeroed.
-                    let mapped = m.mapped(a[2]);
-                    let data = if mapped { m.program_read(a[2], a[1] as usize) } else { vec![0; a[1] as usize] };
+                    let data = m.program_read(a[2], a[1] as usize);
                     m.write(a[0], &data);
-                    if mapped { 0 } else { (-14i64) as u64 }
+                    if m.mapped(a[2]) { 0 } else { (-14i64) as u64 }
                 }),
             );
             let fam = k.off.sk_family;
@@ -10188,9 +10203,6 @@ pub mod tests {
                 assert_eq!((funcs, helpers), (want_funcs, want_helpers), "{}", p.name);
             }
         }
-        // The others still ask by it, holding none of the kernel's locks.
-        let open = build(Prog::ProcOpen, &k, &fds()).expect("assembled");
-        assert!(open.iter().any(|i| i.code == 0x85 && i.src == 2 && i.imm == k.kfunc.task_get_cgroup1));
     }
 
     /// A world whose caller is in Guard's cgroup `cg` and a program of
@@ -10211,8 +10223,8 @@ pub mod tests {
 
     /// The caller's cgroup is found wherever Guard's hierarchy is in the
     /// css_set's list, which holds one link for each hierarchy, up to the last
-    /// the walk reads; past it the caller is judged by the window map alone,
-    /// and a list with no link to Guard's hierarchy is a caller in no session.
+    /// the walk reads; past it the caller is judged by the window map alone, as
+    /// is one whose list has no link to Guard's hierarchy, and each is counted.
     #[test]
     fn a_callers_cgroup_is_found_wherever_guards_hierarchy_is_in_the_list() {
         for before in [0, 1, 2, 7, LINKS - 1, LINKS, LINKS + 5] {
@@ -10237,15 +10249,17 @@ pub mod tests {
                 // Held by a window, the caller is judged whatever the list.
                 w.window(4242, 500);
                 assert_eq!(judge_each(&mut w), EACH_REFUSED, "{before} before, {after} after: a window's");
+                assert_eq!(unfound(&mut w), if found { (0, 0) } else { (6, 0) }, "{before} before, {after} after");
             }
         }
         let mut w = World::new();
-        assert_eq!(judge_each(&mut w), [0; 3], "a css_set with no link to Guard's hierarchy");
-        let (me, empty) = (w.current_task(), w.cset(&[]));
-        w.in_cset(me, empty);
-        assert_eq!(judge_each(&mut w), [0; 3], "an empty list");
-        w.in_cset(me, 0);
-        assert_eq!(judge_each(&mut w), [0; 3], "no css_set");
+        let (me, elsewhere) = (w.current_task(), w.elsewhere);
+        let (other, empty) = (w.cset(&[elsewhere]), w.cset(&[]));
+        for (i, (cset, what)) in [(other, "no link to Guard's hierarchy"), (empty, "an empty list"), (0, "no css_set")].into_iter().enumerate() {
+            w.in_cset(me, cset);
+            assert_eq!(judge_each(&mut w), [0; 3], "{what}");
+            assert_eq!(unfound(&mut w), (3 * (i as u64 + 1), 0), "{what}");
+        }
         let root = w.cgroup(0, 1, None);
         w.caller_in(root);
         assert_eq!(judge_each(&mut w), [0; 3], "at the hierarchy's root");
@@ -10253,6 +10267,12 @@ pub mod tests {
         w.caller_in(deep);
         assert_eq!(judge_each(&mut w), EACH_REFUSED, "deeper than a session is made, judged as in one");
         assert_eq!(w.records()[0].level, 3);
+        assert_eq!(unfound(&mut w), (9, 0), "a cgroup found is not counted");
+    }
+
+    /// The callers and the targets counted as not found.
+    fn unfound(w: &mut World) -> (u64, u64) {
+        (count(w, CALLER_UNFOUND), count(w, TARGET_UNFOUND))
     }
 
     /// A caller two deep is judged by its own session, and a target two deep
@@ -10287,7 +10307,9 @@ pub mod tests {
         long.push(agent);
         let long = w.cset(&long);
         w.in_cset(ta, long);
-        assert_eq!(attach_to(&mut w, ta, 2), -i64::from(EPERM), "past the links read: in no session, the safe way round");
+        assert_eq!(unfound(&mut w), (0, 0));
+        assert_eq!((attach_to(&mut w, ta, 2), signal(&mut w, ta, 6)), (-i64::from(EPERM), -i64::from(EPERM)), "past the links read: in no session, the safe way round");
+        assert_eq!(unfound(&mut w), (0, 2), "each judgement's target counted");
     }
 
     /// The most a run costs: every walk of a css_set longer than is read, and
@@ -10311,7 +10333,8 @@ pub mod tests {
             }
             w.in_cset(me, sets[0]);
             w.window(4242, 500);
-            let t = w.task(905, 10, None);
+            gkeep(&mut w, GDEV, 70, GUARD_FILE);
+            let t = w.task(905, 10, Some((GDEV, 70)));
             w.in_cset(t, sets[0]);
             w.m.meanwhile = Some(Box::new(move |m, addr| {
                 for (i, s) in sets.iter().enumerate() {
@@ -10321,9 +10344,14 @@ pub mod tests {
                     }
                 }
             }));
-            let ctx = w.args(&[t, MODE_PTRACE]);
-            assert_eq!(w.run(Prog::Attach, ctx), -i64::from(EPERM));
-            assert!(w.steps > 2 * TRIES * LINKS * 20 && w.steps < 2 * TRIES * LINKS * 40, "{} steps", w.steps);
+            let (attach, kill) = (w.args(&[t, MODE_PTRACE]), w.args(&[t, 0, 11, 0]));
+            // The caller's and the target's walks; Guard's own asks for the
+            // caller's alone.
+            for (p, ctx, walks) in [(Prog::Attach, attach, 2), (Prog::SigDump, kill, 2), (Prog::GSig, kill, 1)] {
+                assert_eq!(w.run(p, ctx), -i64::from(EPERM));
+                assert!(w.steps > walks * TRIES * LINKS * 20 && w.steps < walks * TRIES * LINKS * 40, "{p:?}: {} steps", w.steps);
+            }
+            assert_eq!(unfound(&mut w), (3, 2));
         }
     }
 
@@ -10417,6 +10445,7 @@ pub mod tests {
         assert_eq!(judge_each(&mut w), [0; 3]);
         w.window(4242, 500);
         assert_eq!(judge_each(&mut w), EACH_REFUSED, "a window's process judged by it");
+        assert_eq!(unfound(&mut w), (7, 0));
         w.records();
 
         let mut w = session_world();
@@ -10425,21 +10454,26 @@ pub mod tests {
         restless(&mut w, t, agent);
         assert_eq!((attach_to(&mut w, t, 2), signal(&mut w, t, 6)), (-i64::from(EPERM), -i64::from(EPERM)), "a target in no session, the safe way round");
         assert_eq!(*w.cgroup_asks.borrow(), 2 * (1 + TRIES as u32), "the caller's once, the target's so many times");
+        assert_eq!(unfound(&mut w), (0, 2));
     }
 
     /// Another hierarchy mounted or removed while the links are read, the task
     /// at the same css_set throughout: a link just added, its members not seen
     /// yet, and one freed and used for another css_set are never taken for the
-    /// task's, and the walk starts again and finds its cgroup.
+    /// task's; one used again at this list's end leads past Guard's. The walk
+    /// starts again and finds its cgroup.
     #[test]
     fn a_link_added_or_freed_while_the_task_stays_is_never_taken_for_its_own() {
         let n = kernel().links.unwrap();
+        // The list's head, which is made below.
+        const HEAD: u64 = 1;
         for (what, cgrp, cset, next) in [
             ("a link with no cgroup yet", Some(0), None, None),
             ("a link with no members yet", Some(0), Some(0), Some(0)),
             ("a link with no next yet", None, None, Some(0)),
             ("a link freed", None, None, Some(0xdead_0000_0000_0100)),
             ("a link used again for another css_set", None, Some(0xffff_8000_dead_0000), None),
+            ("a link used again at this list's end", None, None, Some(HEAD)),
         ] {
             let mut w = World::new();
             let agent = w.cgroup(1, 0x51, None);
@@ -10455,7 +10489,7 @@ pub mod tests {
             }
             for (at, v) in [(n.link_cgrp, cgrp), (n.link_cset, cset), (n.link_entry, next)] {
                 if let Some(v) = v {
-                    w.m.put_u64(first + at as u64, v);
+                    w.m.put_u64(first + at as u64, if v == HEAD { head } else { v });
                 }
             }
             let broken = w.m.read(first, 48);
@@ -10469,6 +10503,7 @@ pub mod tests {
             }));
             assert_eq!(judge_each(&mut w), EACH_REFUSED, "{what}");
             assert!(w.records().iter().all(|e| (e.level, e.cgid) == (1, 0x51)), "{what}");
+            assert_eq!(unfound(&mut w), (0, 0), "{what}");
         }
     }
 

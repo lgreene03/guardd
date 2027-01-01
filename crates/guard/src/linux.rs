@@ -1686,13 +1686,16 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
         items.push("where a program is told it is told in every kind of session, the remote, content and exposed kinds' included".into());
     }
     // What refusing costs the developer, and a session's own process refused
-    // in two short cases, both to sessions alone.
+    // in three cases, both to sessions alone.
     if signals == Program::Refused || attach_program == Program::Refused {
         items.push("a remote login is a session, so where a program refuses, a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is refused too".into());
         items.push(
-            "a session can be refused its own process in two short cases: a session's root not yet moved into it, whose session's cgroup exists already, signalling or attaching to a child it made before the move, and a process whose first thread ended before the move, judged by that thread's cgroup"
+            "a session can be refused its own process in three cases: a session's root not yet moved into it, whose session's cgroup exists already, signalling or attaching to a child it made before the move; a process whose first thread ended before the move, judged by that thread's cgroup; and a process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads or moved at each of its four reads"
                 .into(),
         );
+    }
+    if [signals, attach_program].iter().any(|p| matches!(p, Program::Told | Program::Refused)) {
+        items.push("a session's process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads or moved at each of its four reads, is let through unless the daemon's own record names its session; guardd-linux's log counts both".into());
     }
     items.push("a script's root not yet moved into its session, as one linked statically or any under --marks inodes, is judged by its parent's session until it is moved".into());
     if let Some(s) = skips_part(o, &[OUTSIDE_SIGNALS, OUTSIDE_ATTACH]) {
@@ -2718,9 +2721,11 @@ const LINUX_GAPS: [&str; 24] = [
      a script's root not yet moved into its session, judged by its parent's session until it is moved; and a CI step's own \
      commands, which no cgroup holds, so the programs see them in no session. Where a program refuses, a remote login is a \
      session too, so a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is \
-     refused, and a session can be refused its own process in two short cases: a session's root not yet moved into it, whose \
-     session's cgroup exists already, signalling or attaching to a child it made before the move, and a process whose first \
-     thread ended before the move, judged by that thread's cgroup.",
+     refused, and a session can be refused its own process in three cases: a session's root not yet moved into it, whose \
+     session's cgroup exists already, signalling or attaching to a child it made before the move; a process whose first \
+     thread ended before the move, judged by that thread's cgroup; and a process whose cgroup the program does not find, past \
+     the 32 cgroup hierarchies it reads or moved at each of its four reads. A caller whose cgroup it does not find, the program \
+     of --guard-signals included, is let through unless the daemon's own record names its session; the log counts both.",
     "Sockets as good as root (R-027): a session's connection to one is told, not refused, unless guardd-linux's --root-sockets says \
      otherwise, which guard status and guard coverage say.",
     "fanotify does not say whether an open is for reading or writing: Guard reads it from the opening thread for the places that \
@@ -3836,12 +3841,13 @@ mod tests {
             assert!(read.contains(&format!("with no signal Guard's signal program sees, {}", policy::reach::DUMP_UNSEEN)), "{signals} {attach}: {read}");
         }
         // Where a program refuses, the developer's SSH login is a session
-        // and the two short cases of a session refused its own process are
+        // and the three cases of a session refused its own process are
         // named; where none refuses they are not.
         for (signals, attach, refuses) in [("refused", "off", true), ("off", "refused", true), ("told", "told", false), ("off", "off", false)] {
             let (_, read, ..) = with(&|st| with_reach(st, signals, attach));
             assert_eq!(read.contains("a remote login is a session, so where a program refuses, a thread dump (kill -3), jstack, jcmd or gdb -p"), refuses, "{signals} {attach}: {read}");
-            assert_eq!(read.contains("a session can be refused its own process in two short cases"), refuses, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("a session can be refused its own process in three cases"), refuses, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("a session's process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads"), signals != "off" || attach != "off", "{signals} {attach}: {read}");
         }
         // Where a program is told, told is said to hold for every kind of
         // session; where none is told, not.
@@ -3922,7 +3928,8 @@ mod tests {
             "no cgroup holds",
             "where one is told it is told for every kind of session, the remote, content and exposed kinds' included",
             "a remote login is a session too, so a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is refused",
-            "a session can be refused its own process in two short cases",
+            "a session can be refused its own process in three cases",
+            "A caller whose cgroup it does not find",
         ] {
             assert!(gap.contains(left), "{left}: {gap}");
         }
