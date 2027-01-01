@@ -10,8 +10,9 @@
 //! `FAN_CREATE` on each marked file system with the folder's handle and the
 //! entry's name, and the child's handle (`FAN_REPORT_DFID_NAME_TARGET`, since
 //! Linux 5.17), and the event's pid, the writer's thread group; and
-//! `FAN_MOVED_FROM`, a rename from a folder, which only what scripts read
-//! (R-022) reads (`script_reads.rs`).
+//! `FAN_MOVED_FROM`, a rename from a folder, which what scripts read (R-022,
+//! `script_reads.rs`), the records of what happened (R-044, `traces.rs`) and
+//! the files given one new ending (R-014, `renames.rs`) read.
 //!
 //! A change a session could not have made on macOS is undone where that
 //! loses nothing, and held where it would:
@@ -34,9 +35,9 @@ use model::Verdict;
 use policy::Decision;
 use policy::persist::Reading;
 
-/// A rename from a folder (`linux/fanotify.h`), asked for by the group so
-/// that what scripts read (R-022) knows a file renamed from one of its names
-/// (`script_reads.rs`); R-013 acts on none.
+/// A rename from a folder (`linux/fanotify.h`), asked for by the group for
+/// what scripts read (R-022), which knows a file renamed from one of its names
+/// by it, and read by R-044 and R-014 too; R-013 acts on none.
 pub const FAN_MOVED_FROM: u64 = 0x0000_0040;
 pub const FAN_MOVED_TO: u64 = 0x0000_0080;
 pub const FAN_CREATE: u64 = 0x0000_0100;
@@ -1933,7 +1934,7 @@ mod group {
             };
             // SAFETY: `f_fsid` is two ints, eight bytes, read as they lie.
             let fsid: [u8; 8] = unsafe { std::ptr::read_unaligned((&st.f_fsid as *const libc::fsid_t).cast::<[u8; 8]>()) };
-            // A rename from a folder too, for what scripts read (R-022).
+            // A rename from a folder too, for R-022, R-044 and R-014.
             let mask = FAN_MOVED_TO | FAN_CREATE | FAN_MOVED_FROM | FAN_ONDIR;
             let mark = |mask: u64| {
                 // SAFETY: a system call on this group with a NUL-terminated path.
@@ -2005,6 +2006,11 @@ mod group {
         pub fn path(&self, fid: &Fid) -> Option<OsString> {
             let fd = self.open(fid, 0)?;
             std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd())).ok().map(std::path::PathBuf::into_os_string)
+        }
+
+        /// When the file a handle names was born, where its file system says.
+        pub fn born(&self, fid: &Fid) -> Option<std::time::SystemTime> {
+            crate::outside::bulk::born(self.open(fid, 0)?.as_raw_fd())
         }
 
         /// What a handle names, and its device and inode.

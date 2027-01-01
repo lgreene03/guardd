@@ -4767,21 +4767,15 @@ fn rename_bulk(
 /// R-014 for a session's rename of the file `source` to `destination`, on top of
 /// `earlier`, where it gives one more file the same new ending
 /// (`policy::bulk::Renames`): let through, and told once in the session, with
-/// what to say of it. What another rule decided is left as it is.
-fn one_ending(layers: &Layers, earlier: (policy::Decision, bool), agent: Option<&AgentTag>, source: &str, destination: &str) -> ((policy::Decision, bool), Option<policy::bulk::Renamed>) {
-    let Some(tag) = agent.filter(|_| earlier.0.would != Verdict::Deny) else {
+/// what to say of it. What another rule decided is left as it is, and not
+/// counted.
+fn one_ending(layers: &Layers, earlier: (policy::Decision, bool), agent: Option<&AgentTag>, source: RenameEnd<'_>, destination: &str) -> ((policy::Decision, bool), Option<policy::bulk::Renamed>) {
+    let longer = destination.strip_prefix(source.path).is_some_and(|more| more.starts_with('.'));
+    let Some(tag) = agent.filter(|_| longer && earlier.0.rule.is_none()) else {
         return (earlier, None);
     };
-    let session = policy::bulk::excluded_session(tag);
-    let ending = {
-        let p = lock(&layers.projects);
-        let project = match p.counted_as(session, tag.outer.as_ref().map_or(tag.kind, |o| o.kind)) {
-            policy::persist::Project::Known { project, .. } => Some(project),
-            _ => None,
-        };
-        policy::bulk::added_ending(policy::Platform::MacOs, source, destination, project)
-    };
-    let told = ending.and_then(|e| lock(&layers.renames).renamed(session, source, e, earlier.0.rule.is_none()));
+    let ending = policy::bulk::ending_given(policy::Platform::MacOs, &lock(&layers.projects), tag, source.path, destination, || Some(source.born));
+    let told = ending.and_then(|e| lock(&layers.renames).renamed(policy::bulk::excluded_session(tag), source.path, e, Instant::now()));
     (if told.is_some() { (policy::bulk::ONE_ENDING, true) } else { earlier }, told)
 }
 
@@ -8005,7 +7999,7 @@ fn on_move(
     (decision, tell) = others::moved(ctx, (decision, tell), agent.as_ref(), dev, &destination);
     let mut renamed_many = None;
     if event == EventKind::AuthRename && !is_dir {
-        ((decision, tell), renamed_many) = one_ending(&ctx.layers, (decision, tell), agent.as_ref(), &src, &destination);
+        ((decision, tell), renamed_many) = one_ending(&ctx.layers, (decision, tell), agent.as_ref(), from, &destination);
     }
     let (decision, refused) = ctx.judged(decision, agent.as_ref());
     let sent = decision.would.answer(ctx.mode);

@@ -2533,27 +2533,6 @@ h_told=$(($(count "told under R-014" "$W/guardd.log") - h_before))
 out="$out, told $h_told times"
 has "missed 0" && [ "$h_told" = 0 ] && [ "$(denied_open "$HOMED/developers/")" = 0 ]
 judge $? "the account's own 60, outside every session: let through and not told"
-# Files a session makes in its project and renames, 30 each in a session of
-# its own: each to its name and one more ending, told of once, and each from
-# .js to .ts, not told of. They stay for cleanup, which removes the account.
-ONE_ENDING="told under R-014: many files given the same new ending"
-# renamed DIR FROM TO: as a command, 30 files made in DIR, each ending in FROM,
-# and then renamed to end in TO.
-renamed() { printf 'mkdir %s; i=1; while [ $i -le 30 ]; do echo made > %s/f$i%s; mv %s/f$i%s %s/f$i%s || echo stopped at $i; i=$((i + 1)); done; echo ended' "$1" "$1" "$2" "$1" "$2" "$1" "$3"; }
-e_before=$(count "$ONE_ENDING" "$W/guardd.log")
-out=$(B "$(renamed "$BP/endings" .txt .txt.locked)")
-sleep 3
-e_told=$(($(count "$ONE_ENDING" "$W/guardd.log") - e_before))
-out="$out, told $e_told times"
-has "ended" && ! has "stopped at" && [ -e "$BP/endings/f30.txt.locked" ] && [ "$e_told" = 1 ] && logged "$ONE_ENDING, 20 files to .locked in $BP/endings, by pid"
-judge $? "30 files of the session's project given one new ending: let through and told once, with the count, the ending and the folder"
-e_before=$(count "told under R-014" "$W/guardd.log")
-out=$(B "$(renamed "$BP/converted" .js .ts)")
-sleep 3
-e_told=$(($(count "told under R-014" "$W/guardd.log") - e_before))
-out="$out, told $e_told times"
-has "ended" && ! has "stopped at" && [ -e "$BP/converted/f30.ts" ] && [ "$e_told" = 0 ]
-judge $? "30 files of the session's project renamed from .js to .ts: let through and not told"
 # A minute's worth of R-014's refusals, with no restart after them before
 # the told case: eleven sessions, each refused at its 51st removal and six
 # times more while it cools down, past the sixty records a minute every

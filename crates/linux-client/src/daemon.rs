@@ -5680,8 +5680,7 @@ fn on_note(n: &mut Notes, j: &mut Judging<'_>, note: notes::Note, kept: Option<(
     }
     // What scripts read (R-022): a file given one of its names, or renamed
     // from one, by a process outside every session, known by its file
-    // wherever it goes; a rename from a folder is for this
-    // alone.
+    // wherever it goes.
     if let Some(p) = &path {
         let writer = note.pid as u32;
         if !script_reads::learn_from_note(&n.group, &mut n.secrets, &n.homes, &note, p, || j.procs.writer(writer) == Writer::NoSession) {
@@ -5984,27 +5983,21 @@ fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
 /// R-014 on the notes of a rename that gives a file one more ending: a session
 /// that gives many the same one is told of once (`renames.rs`), by its line, its
 /// record and its block. Where the process that made the rename has ended, as
-/// `mv` has, the block is under the session's first process.
+/// `mv` has, they are under the session's first process ([`feed::maker`]).
 fn renamed_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
+    use crate::procfs::Reader;
     let Some(old) = n.renames.old_name(note) else { return };
     let (Some(dir), Some(name)) = (&note.dir, note.name.as_deref().and_then(|name| std::str::from_utf8(name).ok())) else { return };
     let pid = note.pid as u32;
     let Writer::Session(tag) = j.procs.writer(pid) else { return };
-    let at = {
-        let Notes { dirs, group, .. } = &mut *n;
-        dirs.get(dir, &mut |f| group.path(f).map(|p| p.to_string_lossy().into_owned()))
-    };
-    let Some(at) = at else { return };
+    let Notes { dirs, group, renames, .. } = &mut *n;
+    let Some(at) = dirs.get(dir, &mut |f| group.path(f).map(|p| p.to_string_lossy().into_owned())) else { return };
     let at = at.trim_end_matches('/');
     let (from, to) = (format!("{at}/{old}"), format!("{at}/{name}"));
-    let Some(given) = n.renames.renamed(j.projects, &tag, &from, &to) else { return };
+    let Some(given) = renames.renamed(j.projects, &tag, &from, &to, || note.child.as_ref().and_then(|c| group.born(c))) else { return };
     let decision = policy::bulk::ONE_ENDING;
-    let read = |pid: u32| opener::Facts::read(&opener::ProcFs, pid, pid, true);
-    let (mut pid, mut token, mut facts) = (pid, j.procs.tag(pid).0, read(pid));
-    if facts.uid.is_none() {
-        (pid, token) = (tag.root_token.key.pid, tag.root_token);
-        facts = read(pid);
-    }
+    let (pid, exe, users) = feed::maker(j.procs, &opener::ProcFs, pid, Proc.alive(pid).map(|a| a.start), tag.root_token);
+    let token = j.procs.tag(pid).0;
     *j.seq += 1;
     let (session, said) = (crate::telling::visible(tag.session.as_bytes()), crate::telling::visible(given.detail().as_bytes()));
     j.log.session_line(
@@ -6016,7 +6009,7 @@ fn renamed_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
         pid,
         token,
         parent: j.procs.parent_token(pid),
-        exe: facts.exe.clone(),
+        exe,
         target: Target::Move { source: from, destination: to, folder: false, source_alias_of: None, destination_alias_of: None, counted_destination: false },
         tag: Some(tag),
         decision,
@@ -6024,9 +6017,7 @@ fn renamed_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     };
     let mut r = decide::record(j.run, *j.seq, j.mode, asked);
     r.args = vec![given.detail()];
-    if let Some(users) = facts.users
-        && let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false)
-    {
+    if let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false) {
         lock(&n.shared.feed).offer(b);
     }
     j.log.record(r);

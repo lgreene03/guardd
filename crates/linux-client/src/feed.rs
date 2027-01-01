@@ -123,6 +123,16 @@ pub fn users_of<R: crate::procfs::Reader>(procs: &crate::procs::Procs<R>, files:
     procs.owner(root).unwrap_or(none)
 }
 
+/// Who a telling of what the process `pid` did says did it: that process while
+/// it runs, by when it started, and its session's root once it has ended, or
+/// the same process with its program unknown where both have; its program; and
+/// [`users_of`].
+pub fn maker<R: crate::procfs::Reader>(procs: &crate::procs::Procs<R>, files: &impl crate::opener::Files, pid: u32, start: Option<u64>, root: model::ProcessToken) -> (u32, String, Users) {
+    let by = procs.told_for_run(pid, start, root);
+    let exe = by.map_or_else(|| crate::telling::UNKNOWN.to_owned(), |p| crate::opener::Facts::read(files, p, p, false).exe);
+    (by.unwrap_or(pid), exe, users_of(procs, files, pid, start, root))
+}
+
 /// Whether `b` is the same try to become root as `last`. A shell such as
 /// `dash`, and Python, go on to the next folder of the PATH when a program is
 /// refused, and where `/bin` is a link to `/usr/bin` that is the same program

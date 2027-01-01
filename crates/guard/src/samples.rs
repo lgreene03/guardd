@@ -155,8 +155,8 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["rename", "exchangedata"]), ["rename to /tmp/a.txt".to_owned(), "exchangedata to /tmp/a.txt".to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["open"]), [bulk::COOLING.to_owned(), bulk::UNCOUNTED.to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "rename", bulk::MANY]), [bulk::WIDE_FAST, bulk::WIDE_SLOW].map(|d| d.reason.to_owned())));
-    let given = bulk::Renamed { files: bulk::RENAMES, ending: "locked".into(), folder: "/Users/e2/Documents/letters".into() };
-    out.push(with(set(bulk::RENAMED, &["/Users/e2/Documents/letters/a.docx"], &["rename"]), [given.detail()]));
+    let given = bulk::Renamed { files: bulk::RENAMES, ending: "locked".into(), folder: "/home/dev/app/letters".into() };
+    out.push(with(set(bulk::RENAMED, &["/home/dev/app/letters/a.docx"], &["rename"]), [given.detail()]));
     for t in [outside::TERMINAL, outside::SSH_CONNECTION, outside::NEOVIM, outside::EMACS] {
         out.push(set(t, &["/private/tmp/tmux-501/default"], &["connect", "delete", "copy", "rename", "exchangedata", "link"]));
         out.push(with(set(t, &["/opt/homebrew/bin/tmux"], &["signal"]), ["signal TERM".to_owned()]));

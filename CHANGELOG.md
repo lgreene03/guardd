@@ -28,7 +28,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 ### Told by default
 
 - Connections to new servers, and large amounts sent.
-- A session that gives 20 files the same new ending, as ransomware does, in its project or in your home folder, once in a session.
+- A session that renames 20 of your files within an hour to add the same ending, as ransomware does, in its project or in your home folder, once in a session.
 - A session’s first read from and first write to each removable disk or network share outside its project.
 - On Linux, a session that opens a raw or packet socket, as a tool that watches the network does, once in a session.
 - Changes to editor settings, MCP server lists and git hooks in the project.

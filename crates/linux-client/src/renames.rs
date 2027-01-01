@@ -5,10 +5,11 @@
 //! name and then one of the new, each with the folder's handle and the file's.
 
 use std::collections::VecDeque;
+use std::time::{Instant, SystemTime};
 
 use model::AgentTag;
 use policy::Platform;
-use policy::persist::{Project, Projects};
+use policy::persist::Projects;
 
 use crate::notes::{FAN_MOVED_FROM, FAN_MOVED_TO, FAN_ONDIR, Fid, Note};
 
@@ -57,14 +58,10 @@ impl Renames {
     }
 
     /// What to tell of `tag`'s rename of the file `from` to `to`, if anything.
-    pub fn renamed(&mut self, projects: &Projects, tag: &AgentTag, from: &str, to: &str) -> Option<policy::bulk::Renamed> {
-        let session = policy::bulk::excluded_session(tag);
-        let project = match projects.counted_as(session, tag.outer.as_ref().map_or(tag.kind, |o| o.kind)) {
-            Project::Known { project, .. } => Some(project),
-            _ => None,
-        };
-        let ending = policy::bulk::added_ending(Platform::Linux, from, to, project)?;
-        self.given.renamed(session, from, ending, true)
+    /// Its birth is asked for only where the ending counts.
+    pub fn renamed(&mut self, projects: &Projects, tag: &AgentTag, from: &str, to: &str, born: impl FnOnce() -> Option<SystemTime>) -> Option<policy::bulk::Renamed> {
+        let ending = policy::bulk::ending_given(Platform::Linux, projects, tag, from, to, born)?;
+        self.given.renamed(policy::bulk::excluded_session(tag), from, ending, Instant::now())
     }
 }
 
@@ -74,7 +71,7 @@ mod tests {
     use crate::notes::FAN_CREATE;
     use model::{AgentKind, Outer, ProcessToken};
     use policy::bulk::{RENAMES, Renamed};
-    use std::time::SystemTime;
+    use std::time::Duration;
 
     fn fid(n: u8) -> Fid {
         Fid { fsid: [1; 8], kind: 1, handle: vec![n; 8] }
@@ -122,28 +119,30 @@ mod tests {
 
     /// Many of a project's files given one new ending are told of once in the
     /// agent's session, its scripts' with its own; a move from one language to
-    /// another, copies set aside and packed logs are not.
+    /// another, copies set aside and files the session made are not.
     #[test]
     fn many_files_given_one_new_ending_are_told_once() {
         let mut projects = Projects::default();
         projects.note_on(Platform::Linux, "700.1", "/srv/app", SystemTime::now());
         let (agent, script) = (tag(AgentKind::ClaudeCode, "700.1", None), tag(AgentKind::InstallScript, "701.1", Some("700.1")));
-        let run = |r: &mut Renames, dir: &str, from: &str, to: &str| -> Vec<(usize, Renamed)> {
+        let (before, since) = (SystemTime::UNIX_EPOCH, SystemTime::now() + Duration::from_secs(60));
+        let run = |r: &mut Renames, dir: &str, from: &str, to: &str, born| -> Vec<(usize, Renamed)> {
             (1..=200)
                 .filter_map(|i| {
                     let by = if i % 2 == 0 { &agent } else { &script };
-                    r.renamed(&projects, by, &format!("{dir}/f{i}{from}"), &format!("{dir}/f{i}{to}")).map(|t| (i, t))
+                    r.renamed(&projects, by, &format!("{dir}/f{i}{from}"), &format!("{dir}/f{i}{to}"), || Some(born)).map(|t| (i, t))
                 })
                 .collect()
         };
         for dir in ["/srv/app/src", "/home/dev/Documents"] {
             let mut r = Renames::default();
-            assert_eq!(run(&mut r, dir, ".rs", ".rs.locked"), [(RENAMES, Renamed { files: RENAMES, ending: "locked".into(), folder: dir.into() })]);
-            assert_eq!(run(&mut r, dir, ".rs", ".rs.other"), [], "once in a session");
+            assert_eq!(run(&mut r, dir, ".rs", ".rs.locked", since), [], "its own");
+            assert_eq!(run(&mut r, dir, ".rs", ".rs.locked", before), [(RENAMES, Renamed { files: RENAMES, ending: "locked".into(), folder: dir.into() })]);
+            assert_eq!(run(&mut r, dir, ".rs", ".rs.other", before), [], "once in a session");
         }
         let mut r = Renames::default();
-        for (dir, from, to) in [("/srv/app", ".js", ".ts"), ("/srv/app", ".rs", ".rs.bak"), ("/srv/app/log", ".log", ".log.gz"), ("/srv/app/node_modules/p", ".js", ".js.map"), ("/srv/other", ".rs", ".rs.locked")] {
-            assert_eq!(run(&mut r, dir, from, to), [], "{dir} {from} to {to}");
+        for (dir, from, to) in [("/srv/app", ".js", ".ts"), ("/srv/app", ".rs", ".rs.bak"), ("/srv/app/node_modules/p", ".js", ".js.map"), ("/srv/other", ".rs", ".rs.locked")] {
+            assert_eq!(run(&mut r, dir, from, to, before), [], "{dir} {from} to {to}");
         }
     }
 
@@ -161,7 +160,7 @@ mod tests {
         let asks = on_note.find("    if kept.is_none() {\n        renamed_noted(n, j, &note);\n    }\n").expect("asked");
         assert!(asks < on_note.find("if deleted && ").expect("the first end"));
         let told = body("fn renamed_noted(");
-        for part in ["n.renames.old_name(note)", "let Writer::Session(tag) = j.procs.writer(pid) else { return };", "n.renames.renamed(j.projects, &tag, &from, &to)", "r.args = vec![given.detail()];", "feed::block_shaped(&r, users, None, now_ms(), false)", "j.log.record(r);"] {
+        for part in ["n.renames.old_name(note)", "let Writer::Session(tag) = j.procs.writer(pid) else { return };", "renames.renamed(j.projects, &tag, &from, &to, || note.child.as_ref().and_then(|c| group.born(c)))", "feed::maker(j.procs, &opener::ProcFs, pid, Proc.alive(pid).map(|a| a.start), tag.root_token)", "r.args = vec![given.detail()];", "feed::block_shaped(&r, users, None, now_ms(), false)", "j.log.record(r);"] {
             assert!(told.contains(part), "{part}");
         }
     }

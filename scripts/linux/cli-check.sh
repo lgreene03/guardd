@@ -19,6 +19,9 @@
 #   - guard allow, revoke, pause and resume: one session let read one file
 #     and no more, by its own second stage as root, and nothing let write,
 #     nor a script or an SSH key read; both over when they should be;
+#   - R-014's one new ending: 30 of the account's files that an agent renames to
+#     one more ending, told once in the account's guard log, and 30 it renames
+#     from .js to .ts, not told;
 #   - the agents' hooks: each installed as root's, a session's own hook told
 #     why its call was refused and no more, and both removed;
 #   - guard status and guard coverage, and every command with no meaning on
@@ -842,6 +845,33 @@ else
 fi
 as_user gcli1 "$GUARD" coverage > "$OUT/coverage-reach-back.txt" 2>&1
 expect_line "with the flags gone, guard coverage shows other processes off again" "$OUT/coverage-reach-back.txt" "other processes" "Off (R-033): neither"
+
+# ---- many files given one new ending (R-014) ----
+echo "== many files given one new ending"
+# The account's files, made before each session starts, in a project of its own.
+# They stay for clean, which removes the account.
+# ending DIR FROM TO: 30 files of the account's in ~/app/DIR renamed by a session
+# of its stand-in agent, started in ~/app, from ending in FROM to ending in TO.
+ending() {
+	as_user gcli1 /bin/sh -c 'mkdir -p "$HOME/app/$1" && cd "$HOME/app/$1" && i=1 && while [ $i -le 30 ]; do echo made > "f$i$2"; i=$((i + 1)); done' sh "$1" "$2"
+	sleep 2
+	as_user gcli1 /bin/sh -c 'cd "$HOME/app" && exec "$1" -c "$2"' sh "$(agent_of gcli1)" "i=1; while [ \$i -le 30 ]; do mv $1/f\$i$2 $1/f\$i$3 || echo stopped at \$i; i=\$((i + 1)); done; echo ended" > "$OUT/ending-$1.out" 2>&1
+	sleep 3
+	as_user gcli1 "$GUARD" log > "$OUT/log-ending-$1.txt" 2>&1
+}
+ending letters .txt .txt.locked
+n=$(grep -c -F 'to add “.locked” to the names of 20 files in “~/app/letters” (files given one new ending, rule R-014)' "$OUT/log-ending-letters.txt")
+if [ "$(cat "$OUT/ending-letters.out")" = ended ] && [ "$n" = 1 ]; then
+	ok "30 files of a project given one new ending: let through, and told once in gcli1's guard log with the count, the ending and the folder"
+else
+	bad "30 files given one new ending, told $n times: $(tail -n 2 "$OUT/ending-letters.out" | tr '\n' ' '); $(grep -F R-014 "$OUT/log-ending-letters.txt" | head -n 2 | cut -c1-300)"
+fi
+ending converted .js .ts
+if [ "$(cat "$OUT/ending-converted.out")" = ended ] && has "$OUT/log-ending-converted.txt" "“~/app/letters”" && ! has "$OUT/log-ending-converted.txt" "app/converted"; then
+	ok "30 files of a project renamed from .js to .ts: let through and not told"
+else
+	bad "30 files renamed from .js to .ts: $(tail -n 2 "$OUT/ending-converted.out" | tr '\n' ' '); $(grep -F app/converted "$OUT/log-ending-converted.txt" | head -n 2 | cut -c1-300)"
+fi
 
 # ---- the network layer (R-023), telling ----
 # This check does not start guard-dns, so its own process never runs

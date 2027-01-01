@@ -5932,7 +5932,7 @@ fn many_files_of_the_project_given_one_new_ending_are_told_once_and_none_refused
         (1..=n)
             .filter_map(|i| {
                 let by = if i % 2 == 0 { agent.clone() } else { script_in("2.2", &format!("9.{i}")) };
-                let (d, told) = one_ending(l, allow, Some(&by), &format!("{dir}/f{i}{from}"), &format!("{dir}/f{i}{to}"));
+                let (d, told) = one_ending(l, allow, Some(&by), RenameEnd { path: &format!("{dir}/f{i}{from}"), born: BEFORE }, &format!("{dir}/f{i}{to}"));
                 assert_eq!(d, if told.is_some() { (policy::bulk::ONE_ENDING, true) } else { allow });
                 told.map(|t| (i, t))
             })
@@ -5948,22 +5948,24 @@ fn many_files_of_the_project_given_one_new_ending_are_told_once_and_none_refused
         assert_eq!(bulk_of(&l, "/Users/e2/Documents/a", BEFORE, &agent), (Verdict::Allow, None), "nothing counted");
     }
     let l = layers();
-    for (from, to) in [(".js", ".ts"), (".rs", ".rs.bak"), (".log", ".log.gz"), (".md.tmp", ".md")] {
+    for (from, to) in [(".js", ".ts"), (".rs", ".rs.bak"), (".md.tmp", ".md")] {
         assert_eq!(run(&l, 200, app, from, to), [], "{from} to {to}");
     }
     assert_eq!(run(&l, 200, &format!("{app}/node_modules/p"), ".js", ".js.map"), []);
-    // One refused was not made, and one another rule tells of is left to it.
+    // One refused was not made, one another rule tells of is left to it, and
+    // one the session made is its own.
     let refused = (policy::bulk::decide(policy::bulk::Count::Tripped), true);
     let other = (policy::Decision { would: Verdict::Log, rule: Some("R-036"), reason: "" }, true);
-    let one = |earlier, by: Option<&AgentTag>| one_ending(&l, earlier, by, &format!("{app}/a.rs"), &format!("{app}/a.rs.locked"));
-    for _ in 0..most {
-        assert_eq!(one(refused, Some(&agent)), (refused, None));
-        assert_eq!(one(allow, None), (allow, None), "no session");
+    let one = |n: usize, earlier, by: Option<&AgentTag>, born| one_ending(&l, earlier, by, RenameEnd { path: &format!("{app}/a{n}.rs"), born }, &format!("{app}/a{n}.rs.locked"));
+    let since = SystemTime::now() + Duration::from_secs(60);
+    for n in 0..most {
+        assert_eq!(one(n, refused, Some(&agent), BEFORE), (refused, None));
+        assert_eq!(one(n, other, Some(&agent), BEFORE), (other, None));
+        assert_eq!(one(n, allow, None, BEFORE), (allow, None), "no session");
+        assert_eq!(one(n, allow, Some(&agent), since), (allow, None), "its own");
     }
-    for _ in 0..most {
-        assert_eq!(one(other, Some(&agent)), (other, None));
-    }
-    assert_eq!(one(allow, Some(&agent)).1.map(|r| r.files), Some(most + 1));
+    let told: Vec<_> = (0..most).filter_map(|n| one(n, allow, Some(&agent), BEFORE).1.map(|r| (n + 1, r.files))).collect();
+    assert_eq!(told, [(most, most)]);
     // The handler asks it of a file's rename alone, last, and keeps what it says.
     let moved = body_of(include_str!("../es.rs"), "fn on_move(");
     let asks = moved.find("if event == EventKind::AuthRename && !is_dir {\n        ((decision, tell), renamed_many) = one_ending(").expect("asked");
