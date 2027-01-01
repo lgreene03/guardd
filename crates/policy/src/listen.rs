@@ -543,34 +543,60 @@ fn is_flask(l: &Listener<'_>) -> bool {
 }
 
 /// The risky pattern a listener matches, if any.
-fn risk(l: &Listener<'_>) -> Option<Risk> {
-    let port = l.local.port();
-    if !l.tcp {
-        return None;
+/// What a program's name and arguments say of the TCP ports it listens on,
+/// read once for all of them: the program chooses how many it has of each.
+#[derive(Clone, Copy, Debug)]
+pub struct Patterns {
+    /// The port Node.js's inspector was asked for, 0 for any.
+    inspector: Option<u16>,
+    /// The port of Chromium's switch, in any program built on it: Chrome,
+    /// Chromium, Edge, Brave and the like, and Electron apps. 0 asks for any.
+    debugging: Option<u16>,
+    /// Docker Desktop's backend, which holds the ports it publishes and
+    /// forwards; its signing identifier is unverified, so it is known by its
+    /// program's name.
+    docker: bool,
+    /// A pattern that holds whatever the port.
+    any_port: Option<Risk>,
+}
+
+impl Patterns {
+    /// Those of the program at `path`, started with `args` and running
+    /// `script` if it is an interpreter.
+    pub fn read(path: &str, args: &[String], script: Option<&str>) -> Self {
+        let local = SocketAddr::from(([0, 0, 0, 0], 0));
+        Self::of(&Listener { pid: 0, path, signing_id: None, team_id: None, platform: false, args, script, tcp: true, local })
     }
-    if is_node(l)
-        && let Some(p) = inspector_port(l.args)
-        && (p == 0 || p == port)
-    {
-        return Some(Risk::NodeInspector);
+
+    fn of(l: &Listener<'_>) -> Self {
+        Self {
+            inspector: if is_node(l) { inspector_port(l.args) } else { None },
+            debugging: option(l.args, "--remote-debugging-port", false).and_then(|p| p.parse().ok()),
+            docker: is(l, |n| n == "com.docker.backend" || n == "dockerd"),
+            any_port: risk_on_any_port(l),
+        }
     }
-    // Chromium's switch, in any program built on it: Chrome, Chromium,
-    // Edge, Brave and the like, and Electron apps. 0 asks for any port.
-    if let Some(p) = option(l.args, "--remote-debugging-port", false).and_then(|p| p.parse::<u16>().ok())
-        && (p == 0 || p == port)
-    {
-        return Some(Risk::ChromeDebugging);
+
+    fn at(&self, port: u16) -> Option<Risk> {
+        let asked = |p: Option<u16>| p.is_some_and(|p| p == 0 || p == port);
+        if asked(self.inspector) {
+            return Some(Risk::NodeInspector);
+        }
+        if asked(self.debugging) {
+            return Some(Risk::ChromeDebugging);
+        }
+        if self.docker {
+            return Some(match port {
+                2375 => Risk::DockerApi { tls: false },
+                2376 => Risk::DockerApi { tls: true },
+                _ => Risk::DockerPublished,
+            });
+        }
+        self.any_port
     }
-    // Docker Desktop's backend, which holds the ports it publishes and
-    // forwards; its signing identifier is unverified, so it is known by its
-    // program's name.
-    if is(l, |n| n == "com.docker.backend" || n == "dockerd") {
-        return Some(match port {
-            2375 => Risk::DockerApi { tls: false },
-            2376 => Risk::DockerApi { tls: true },
-            _ => Risk::DockerPublished,
-        });
-    }
+}
+
+fn risk_on_any_port(l: &Listener<'_>) -> Option<Risk> {
     if is_jupyter(l) {
         return Some(Risk::Jupyter { token_off: jupyter_token_off(l.args) });
     }
@@ -598,8 +624,8 @@ fn risk(l: &Listener<'_>) -> Option<Risk> {
     None
 }
 
-/// Classify one listener.
-pub fn classify(l: &Listener<'_>) -> Class {
+/// Classify one listener, whose program's name and arguments say `patterns`.
+pub fn classify(l: &Listener<'_>, patterns: &Patterns) -> Class {
     let origin = if l.pid == 1 {
         Origin::Launchd
     } else if l.platform {
@@ -616,7 +642,7 @@ pub fn classify(l: &Listener<'_>) -> Class {
     Class {
         origin,
         service,
-        risk: risk(l),
+        risk: l.tcp.then(|| patterns.at(l.local.port())).flatten(),
         exposed: beyond_loopback(l.local.ip()),
     }
 }
@@ -650,11 +676,8 @@ pub struct LinuxListener<'a> {
     pub pid: u32,
     /// The program, as `/proc/PID/exe` names its file.
     pub path: &'a str,
-    /// Its arguments, argv[0] first.
-    pub args: &'a [String],
-    /// The script an interpreter runs, as `lineage::script_argument` finds
-    /// it.
-    pub script: Option<&'a str>,
+    /// What its name and arguments say.
+    pub patterns: Patterns,
     /// TCP, or else UDP.
     pub tcp: bool,
     pub local: SocketAddr,
@@ -753,18 +776,11 @@ pub fn classify_linux(l: &LinuxListener<'_>) -> LinuxClass {
     // The Mac's patterns by the same arguments; and Docker Engine's proxy,
     // which holds a port it publishes (whether one runs for each port is
     // unverified).
-    let mac = Listener {
-        pid: l.pid,
-        path: l.path,
-        signing_id: None,
-        team_id: None,
-        platform: false,
-        args: l.args,
-        script: l.script,
-        tcp: l.tcp,
-        local: l.local,
+    let risk = if l.tcp {
+        l.patterns.at(l.local.port()).or_else(|| (name(l.path) == "docker-proxy").then_some(Risk::DockerPublished))
+    } else {
+        None
     };
-    let risk = risk(&mac).or_else(|| (l.tcp && name(l.path) == "docker-proxy").then_some(Risk::DockerPublished));
     LinuxClass { origin, service, risk, exposed: beyond_loopback(l.local.ip()) }
 }
 
@@ -1003,7 +1019,7 @@ mod tests {
     }
 
     fn class(r: &Row) -> Class {
-        classify(&Listener {
+        let l = Listener {
             pid: r.pid,
             path: r.path,
             signing_id: r.signing_id,
@@ -1013,7 +1029,8 @@ mod tests {
             script: r.script,
             tcp: r.tcp,
             local: r.local.parse().unwrap(),
-        })
+        };
+        classify(&l, &Patterns::read(r.path, &r.args, r.script))
     }
 
     const NODE: &str = "/opt/homebrew/Cellar/node/26.1.0/bin/node";
@@ -1313,8 +1330,7 @@ mod linux_tests {
         classify_linux(&LinuxListener {
             pid: r.pid,
             path: r.path,
-            args: &r.args,
-            script: r.script,
+            patterns: Patterns::read(r.path, &r.args, r.script),
             tcp: r.tcp,
             local: r.local.parse().unwrap(),
             root_alone: r.root_alone,
