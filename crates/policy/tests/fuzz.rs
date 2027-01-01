@@ -1485,6 +1485,12 @@ fn a_command_line_is_judged_whatever_it_holds() {
         "/usr/bin/truncate\0truncate\0-s\0+1G\0a",
         "/usr/bin/mount\0mount\0-o\0bind\0a\0/usr/bin/ps",
         "/usr/bin/cp\0cp\0index.html\0/var/www/html/",
+        "/usr/bin/chmod\0chmod\0u+s,o=u-w\0a",
+        "/usr/bin/install\0install\0-Dm4777\0a\0b",
+        "/usr/bin/touch\0touch\0-r\0a\0b",
+        "/usr/bin/kadmin\0kadmin\0-q\0addprinc x",
+        "/usr/bin/systemd-inhibit\0systemd-inhibit\0--what\0sleep",
+        "/usr/bin/pkill\0pkill\0-9\0falco",
     ]
     .iter()
     .map(|c| c.as_bytes().to_vec())
@@ -1501,7 +1507,7 @@ fn a_command_line_is_judged_whatever_it_holds() {
                 assert_eq!(kinds.iter().filter(|x| *x == k).count(), 1, "{k:?} once: {text:?}");
                 assert!(!matches!(k, Class::Decoded | Class::Unpacked | Class::Decrypted | Class::Carved | Class::HangupIgnored | Class::FetchedShell | Class::KernelName | Class::SelfRewriting), "{k:?} needs more than a command line: {text:?}");
             }
-            let _ = (commands::end_of(&ran), commands::from_temp(&ran), tools::class_of(&path), commands::looks_for_a_debugger(&ran), policy::mount::covers_a_program(&path));
+            let _ = (commands::end_of(&ran), commands::from_temp(&ran), tools::class_of(&path), commands::looks_for_a_debugger(&ran), commands::gives_away(&ran, history_off), policy::mount::covers_a_program(&path));
             assert!(commands::script_of_a_shell(&ran).is_none_or(|word| args.iter().any(|a| a == word)));
         }
         let _ = commands::history_off(bytes);

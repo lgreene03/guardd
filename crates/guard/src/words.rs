@@ -887,6 +887,15 @@ fn program_kind(b: &Block) -> &'static str {
         Some(Class::KernelSetting) => "which changes a kernel setting, or whether SELinux enforces its policy",
         Some(Class::SnapshotDeleted) => "which deletes a snapshot or a volume that files could be brought back from",
         Some(Class::LauncherNamed) => "which was given a flag that has it start another program",
+        Some(Class::Guesser) => "a program that guesses passwords at a sign-in",
+        Some(Class::SetIdGiven) => "which lets whoever runs a file have another account's rights, or some of root's",
+        Some(Class::OpenToAll) => "which lets every account on this machine write to a file",
+        Some(Class::AccessChanged) => "which changes who owns a file, its access list, or the mark that keeps it from being changed",
+        Some(Class::TimeSet) => "which gives a file a time other than now, so that it can look older or newer than it is",
+        Some(Class::HiddenMark) => "which marks a file so that the Finder does not show it",
+        Some(Class::DirectoryAccount) => "which asks a directory of accounts, such as a company's, to add or change one",
+        Some(Class::HiddenVolume) => "which mounts a volume where it is not easily seen, or makes an encrypted disk image",
+        Some(Class::SecurityStopped) => "which stops a security program, or keeps one from starting",
         None => "a program of a kind Guard tells you of",
     }
 }
@@ -3066,7 +3075,7 @@ fn program_act(b: &Block) -> Act {
         _ => policy::tools::class_of(&b.file).map_or("a program Guard watches for", |(_, name)| name),
     };
     let worry = match class {
-        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger) => Worry::Unusual,
+        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger | Class::Guesser | Class::SecurityStopped) => Worry::Unusual,
         _ => Worry::Unsaid,
     };
     Act::new(format!("running {name}"), format!("ran {name}"), "It was not run.").worry(worry)
@@ -7665,6 +7674,15 @@ pub(crate) mod tests {
             ("/usr/sbin/sysctl", "kernel-setting", "which changes a kernel setting, or whether SELinux enforces its policy"),
             ("/usr/bin/btrfs", "snapshot-deleted", "which deletes a snapshot or a volume that files could be brought back from"),
             ("/opt/x/x", "launcher-named", "which was given a flag that has it start another program"),
+            ("/usr/bin/x", "guesser", "a program that guesses passwords at a sign-in"),
+            ("/usr/bin/x", "set-id-given", "which lets whoever runs a file have another account's rights, or some of root's"),
+            ("/usr/bin/x", "open-to-all", "which lets every account on this machine write to a file"),
+            ("/usr/bin/x", "access-changed", "which changes who owns a file, its access list, or the mark that keeps it from being changed"),
+            ("/usr/bin/x", "time-set", "which gives a file a time other than now, so that it can look older or newer than it is"),
+            ("/usr/bin/x", "hidden-mark", "which marks a file so that the Finder does not show it"),
+            ("/usr/bin/x", "directory-account", "which asks a directory of accounts, such as a company's, to add or change one"),
+            ("/usr/bin/x", "hidden-volume", "which mounts a volume where it is not easily seen, or makes an encrypted disk image"),
+            ("/usr/bin/x", "security-stopped", "which stops a security program, or keeps one from starting"),
         ] {
             let b = ran(file, Some(class), AgentKind::InstallScript, Outcome::Told);
             let name = file.rsplit('/').next().unwrap();

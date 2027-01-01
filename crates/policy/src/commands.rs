@@ -19,9 +19,12 @@ use model::{AgentTag, ProcessKey};
 use crate::tools::{Class, MAX_PATH};
 use crate::Bounded;
 
+mod access;
 mod acts;
 mod asked_ps;
+mod services;
 
+pub use access::gives_away;
 pub use acts::{as_a_kernel_thread, looks_for_a_debugger, rewrites, rewrites_its_starter, script_of_a_shell};
 
 /// The most of one process's arguments looked at: this many bytes of them, the
@@ -118,7 +121,8 @@ fn ungnu(name: &str) -> &str {
 /// (`busybox`, `coreutils`) is the one it was started as, by its own name or by
 /// its first argument. So is one of `at`'s names, which are links on Linux and
 /// one file on macOS, where the kernel gives whichever was last looked up. A
-/// firewall's own command that is Python's script is the script.
+/// command of the system's own that is Python's script, or a shell's, is the
+/// script.
 fn program<'a>(r: &Ran<'a>) -> (&'a str, &'a [String]) {
     let name = ungnu(last(r.path));
     let args = looked_at(r.args);
@@ -128,8 +132,7 @@ fn program<'a>(r: &Ran<'a>) -> (&'a str, &'a [String]) {
     if at(name) && at(started) {
         return (started, rest);
     }
-    if is_python(name)
-        && let Some(script) = r.script.map(last).filter(|s| acts::firewall_script(s))
+    if let Some(script) = r.script.filter(|s| if is_python(name) { acts::firewall_script(last(s)) || services::python_script(last(s)) } else { is_shell(name) && services::shell_script(s) }).map(last)
         && let Some(at) = rest.iter().position(|a| last(a) == script)
     {
         return (script, &rest[at + 1..]);
@@ -269,6 +272,8 @@ pub fn by_arguments(path: &str) -> bool {
         || matches!(unversioned(name), "node" | "nodejs" | "deno" | "bun" | "perl" | "ruby" | "php")
         || matches!(unversioned(name), "grep" | "egrep" | "fgrep" | "rg" | "awk" | "gawk" | "mawk" | "sed")
         || acts::by_arguments(name)
+        || access::by_arguments(name)
+        || services::by_arguments(name)
         || acts::on_chromium(path)
 }
 
@@ -1161,7 +1166,8 @@ pub fn kinds_of(r: &Ran<'_>) -> Vec<Class> {
     let text = if shell { shell_text(args) } else { None };
     let written = text.map(runs_what_is_written).unwrap_or_default();
     let kept_off = || args.windows(2).any(|w| w[0] == "+o" && w[1] == "history");
-    [
+    let started = r.args.first().map_or("", |a| last(a));
+    let mut kinds: Vec<Class> = [
         (Class::FetchedPython, is_python(name) && runs_a_fetch(name, args)),
         (Class::FetchedJavaScript, matches!(unversioned(name), "node" | "nodejs") && runs_a_fetch(name, args)),
         (Class::Encoded, encoded(name, args)),
@@ -1174,8 +1180,15 @@ pub fn kinds_of(r: &Ran<'_>) -> Vec<Class> {
     .into_iter()
     .filter_map(|(class, is)| is.then_some(class))
     .chain(written)
-    .chain(acts::kinds(name, r.args.first().map_or("", |a| last(a)), args, text))
-    .collect()
+    .chain(acts::kinds(name, started, args, text))
+    .chain(access::kinds(name, args))
+    .chain(services::kinds(name, started, args))
+    .collect();
+    // One command to a service manager is told once, by what it does most.
+    if kinds.iter().any(|k| matches!(k, Class::SleepChanged | Class::SecurityStopped)) {
+        kinds.retain(|k| *k != Class::Unscheduled);
+    }
+    kinds
 }
 
 #[cfg(test)]
@@ -1192,6 +1205,18 @@ mod tests {
 
     fn end(path: &str, line: &[&str]) -> Option<End> {
         end_of(&Ran { path, args: &args(line), script: None, history_off: false })
+    }
+
+    /// Each of `yes`, a command by its own name, is of `class` alone, and each
+    /// of `no` is of no kind.
+    pub(super) fn each_is(class: Class, yes: &[&[&str]], no: &[&[&str]]) {
+        let of = |line: &[&str]| kinds(&format!("/usr/bin/{}", line[0]), line);
+        for line in yes {
+            assert_eq!(of(line), [class], "{line:?}");
+        }
+        for line in no {
+            assert_eq!(of(line), [], "{line:?}");
+        }
     }
 
     /// T1059.004, T1059.006, T1059.007 and T1140: what one end of a pipe
