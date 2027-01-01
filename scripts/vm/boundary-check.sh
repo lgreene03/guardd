@@ -21,6 +21,11 @@
 #     the developer makes each; the agent's copy of a new version over one
 #     goes through and is told and recorded once; a bundle the script builds or puts where none
 #     was is left alone;
+#   - an application kept in ~/Downloads, a library in ~/Library/Frameworks
+#     and what the Dock holds (R-013): the script is refused each, the agent
+#     is told of each once and the developer changes each; a package the agent
+#     has macOS install is told (R-018); an application the agent downloads,
+#     a library in its project and the Dock's autohide are not told;
 #   - the script is refused a decoy folder renamed into an absent
 #     ~/Library/LaunchAgents, a symbolic link at a project's .git/hooks, a
 #     hard link of ~/.zshrc, a file in ~/.local/bin, and a symbolic link to
@@ -264,6 +269,8 @@ echo "8. Persistence and planting"
 step planting
 echo "    Installed applications"
 step applications
+echo "    An application kept elsewhere, shared libraries, the Dock and a package"
+step libraries
 echo "9. Folders and links put in place, programs on the PATH, a credential deleted, a link in ~/.ssh"
 step folders
 echo "10. An exception covers reading only"
@@ -310,7 +317,7 @@ echo "    No session may take the place of the developer's SSH agent"
 step sshagent-place
 
 echo "12. What guard says"
-guard log log -n 331
+guard log log -n 338
 expect_text log "(Codex login token, rule R-011)"
 expect_text log "trying to start a coding agent"
 expect_text log "trying to shut down or restart the Mac (Guard itself, rule R-008)"
@@ -329,6 +336,14 @@ expect_text log "trying to remove “$chat/Contents/Resources/app.asar” (insta
 expect_text log "trying to move “$chat” to “/Users/bndry/work/app/node_modules/decoy-pkg/taken.app” (installed application, rule R-013)"
 expect_allowed log "“$chat/Contents/Resources/app.asar” (installed application, rule R-013). Started by Claude Code"
 expect_no_text log "BoundaryNew.app"
+keep="/Users/bndry/Downloads/BoundaryKept.app"
+expect_text log "trying to write to “$keep/Contents/Info.plist” (installed application, rule R-013). Started by a package's install script"
+expect_allowed log "“$keep/Contents/Info.plist” (installed application, rule R-013). Started by Claude Code"
+expect_text log "trying to create “/Users/bndry/Library/Frameworks/libboundary-script.dylib” (shared library, rule R-013)"
+expect_allowed log "“/Users/bndry/Library/Frameworks/libboundary-1.dylib” (shared library, rule R-013)"
+expect_allowed log "(Dock's list of applications, rule R-013)"
+expect_allowed log "have macOS install a package, whose scripts run as root outside the session"
+expect_no_text log "BoundaryFetched.app"
 expect_no_text log "BoundaryBuilt.app"
 expect_text log "from deleting “/Users/bndry/.aws/boundary-delete” (AWS credentials, rule R-001)"
 expect_text log "“/Users/bndry/.ssh/boundary-link” (SSH private key, rule R-002)"

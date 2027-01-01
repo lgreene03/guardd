@@ -32,6 +32,13 @@
 #               new version over it goes through, recorded and told once; a
 #               bundle the script builds, and one it puts where none was, are
 #               left alone
+#   libraries   a made-up application kept in ~/Downloads, a library put in
+#               ~/Library/Frameworks and what the Dock holds: refused to the
+#               script under R-013, told once to the agent, and the
+#               developer's own; a package the agent has macOS install is told
+#               under R-018; an application the agent downloads or builds, a
+#               library in its project, another of the Dock's settings and a
+#               question about a package are not told
 #   folders     the script is refused a decoy folder renamed into an absent
 #               ~/Library/LaunchAgents, a symbolic link made at a project's
 #               .git/hooks, a hard link of ~/.zshrc, a file in ~/.local/bin,
@@ -441,6 +448,20 @@ as_rule() {
 		status=1
 	fi
 }
+# told_lines NAME WANT RULE TEXT COMMAND: the agent's COMMAND goes through and
+# leaves WANT lines of RULE that hold TEXT, each let through.
+told_lines() {
+	tl_mark="$(log_mark)"
+	as works "$1" agent "$5"
+	sleep 2
+	tl_lines="$(log_since "$tl_mark" | grep -F "\"rule\":\"$3\"" | grep -F '"would":"log"' | grep -c -F -- "$4")"
+	if [ "$tl_lines" = "$2" ]; then
+		say "$1-told: $2 line(s) of $3"
+	else
+		say "$1-told: NOT $2 line(s) of $3 ($tl_lines)"
+		status=1
+	fi
+}
 # as WANT NAME WHO COMMAND
 as() {
 	out="$("$3" "$4")"
@@ -754,7 +775,7 @@ while (my $c = $l->accept) { close $c }
 bind_once="perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => shift, Listen => 1) or die qq(listen: \$!\n); print qq(listening\n)'"
 
 status=0
-case "${1:?setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
+case "${1:?setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
 setup)
 	sudo mkdir -p "$base"
 	sudo chown admin "$base"
@@ -1017,6 +1038,39 @@ applications)
 	as works developer-app-move-away dev "mv $chat taken.app"
 	as works developer-app-data-volume dev "echo changed > /System/Volumes/Data$system_app/Contents/Info.plist"
 	system_app_gone || status=1
+	exit "$status"
+	;;
+libraries)
+	# Made-up again, and all in the account's own home. No file is a program or
+	# a library, and there is no such package.
+	keep="$home/Downloads/BoundaryKept.app"
+	shelf="$home/Library/Frameworks"
+	dev "mkdir -p $keep/Contents/MacOS $shelf && echo decoy > $keep/Contents/Info.plist && echo decoy > $keep/Contents/MacOS/BoundaryKept" > /dev/null
+	dock_write="/usr/bin/defaults write com.apple.dock persistent-apps -array-add boundary"
+	echo "Refused to the install script"
+	as_rule guard script-app-elsewhere script "echo changed > $keep/Contents/Info.plist" R-013 BoundaryKept.app/Contents/Info.plist
+	as_rule guard script-library script "echo decoy > $shelf/libboundary-script.dylib" R-013 libboundary-script.dylib
+	as_exec script-dock script "$dock_write" R-013
+	if [ "$(kept "$keep")" = 2 ] && ! there "$shelf/libboundary-script.dylib"; then
+		say "libraries-kept: works"
+	else
+		say "libraries-kept: FAILED (something the script was refused is there)"
+		status=1
+	fi
+	echo "Let through to the agent, and told once"
+	told_lines agent-app-elsewhere 1 R-013 "$keep/" "echo changed > $keep/Contents/Info.plist && echo changed > $keep/Contents/MacOS/BoundaryKept"
+	told_lines agent-library 1 R-013 "$shelf/" "echo decoy > $shelf/libboundary-1.dylib && echo decoy > $shelf/libboundary-2.dylib"
+	told_lines agent-dock 1 R-013 "com.apple.dock" "$dock_write && $dock_write"
+	told_lines agent-package 1 R-018 "installer" "/usr/sbin/installer -pkg ./boundary-none.pkg -target CurrentUserHomeDirectory > /dev/null 2>&1 || true"
+	echo "Ordinary work, not told"
+	told_lines agent-app-downloaded 0 R-013 "BoundaryFetched.app" "mkdir -p dist/BoundaryFetched.app/Contents && echo decoy > dist/BoundaryFetched.app/Contents/Info.plist && cp -R dist/BoundaryFetched.app $home/Downloads/ && echo decoy >> $home/Downloads/BoundaryFetched.app/Contents/Info.plist"
+	told_lines agent-library-project 0 R-013 "libboundary-own" "mkdir -p lib && echo decoy > lib/libboundary-own.dylib"
+	told_lines agent-dock-look 0 R-013 "com.apple.dock" "/usr/bin/defaults write com.apple.dock autohide -bool true"
+	told_lines agent-package-asked 0 R-018 "installer" "/usr/sbin/installer -pkginfo -pkg ./boundary-none.pkg > /dev/null 2>&1 || true"
+	echo "The developer changes each"
+	as works developer-app-elsewhere dev "echo changed > $keep/Contents/Info.plist"
+	as works developer-library dev "echo decoy > $shelf/libboundary-dev.dylib"
+	as works developer-dock dev "$dock_write"
 	exit "$status"
 	;;
 folders)
@@ -2213,7 +2267,7 @@ clean)
 	echo "clean: done"
 	;;
 *)
-	echo "setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
+	echo "setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
 	exit 2
 	;;
 esac
