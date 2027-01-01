@@ -30,7 +30,9 @@ The registries are npm’s, PyPI’s and crates.io’s. An agent other than Clau
 
 A place is told once a session. For an agent, and for a script let through under `told`, twenty-six package hosts, GitHub and Docker Hub among them, are told once a week for each account instead; so is a port of this machine that an agent on Linux reaches or listens at (`crates/policy/src/often.rs`); every connection is still in the decision log.
 
-A port that makes a service plain is said with the place: “a mail server’s port”. The kinds are screen sharing, file transfer, mail and messaging, each from a short list of ports (`crates/policy/src/addressed.rs`). On Linux, where the forwarder knows the name looked up, so are pasted-text sites, webhook receivers and file-storage services, from a short list of names. The kind is a word about the port or the name, not about what was sent. A place with a kind is told in every session, even if its account was told of it that week, and each kind has one notification of its own in a session. A service at another port, or under a name not on the list, is told as any new place.
+A port that makes a service plain is said with the place: “a mail server’s port”. The kinds are screen sharing, file transfer, mail and messaging, each from a short list of ports (`crates/policy/src/addressed.rs`). On Linux, where the forwarder knows the name looked up, so are pasted-text sites, chat and webhook services and file-storage services, from a short list of names. The kind is a word about the port or the name, not about what was sent. Each kind has one notification of its own in a session.
+
+Many services share an address, and the name that counts is the last one looked up for it, by any session. An address is told once to a session, so one it reached first as `github.com` is not told again as a pasted-text site when it is then reached as `gist.github.com`. A service at another port, or under a name not on the list, is told as any new place. Google Storage’s own host and Azure’s blob storage are left off the list, since ordinary downloads come from them.
 
 ### How much is sent
 
