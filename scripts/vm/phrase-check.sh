@@ -47,7 +47,7 @@
 # Each case fails against the build before: that build has no phrase request,
 # no `guard phrase`, no file and no `--test-control-socket`, so the first ask
 # of each is an error or does not run, and the late arm's guardd by hand is
-# refused its flag and stops the check. Nothing here has been run in a VM.
+# refused its flag and stops the check.
 # Benign by construction: the phrase of this guest's own account, which holds
 # no credential; guardd run by hand is the installed one with one test flag.
 # Start the VM contained (scripts/vm/start-contained.sh). Run from the
@@ -57,10 +57,8 @@
 #   scripts/vm/phrase-check.sh golden-gate-base results/phrase-macos27
 set -eu
 
-# The passing cases a whole run has, at least: the cases written, counted from
-# the guest script and this one, with a margin for those that are a note where
-# a run shows nothing. Set to the passes of the first run in each VM that passes.
-FLOOR=60
+# The passing cases a whole run has, the host's own among them, on either macOS.
+FLOOR=97
 
 usage="usage: phrase-check.sh VM OUT"
 vm="${1:?$usage}"

@@ -73,7 +73,7 @@
 #   Phrase   the phrase (T1685.003): four words of Guard's own list, told the
 #            developer outside every session and refused a session, a script
 #            and root inside one, kept by an upgrade and changed by --rotate;
-#            at least 60 cases (phrase-check.sh)
+#            at least 97 cases (phrase-check.sh)
 #   Filter   guardd's channel for the network content filter (R-023), with a
 #            stand-in filter: an agent's ask told, a script's dropped or told
 #            by the layer's setting, the developer's allowed, a caller of

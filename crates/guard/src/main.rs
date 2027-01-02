@@ -19,6 +19,7 @@ use policy::Platform;
 
 const USAGE: &str = "\
 usage: guard status [--json] [--daemon a|b]
+       guard get [NAME] [--json]
        guard why [--json]
        guard log [-n COUNT] [--json [--words]]
        guard log --sessions [-n COUNT] [--json]
@@ -42,6 +43,10 @@ usage: guard status [--json] [--daemon a|b]
        guard --version
 
   status    whether Guard is running, what it enforces, the guards in force
+  get        the settings you may want to change, such as what happens when an
+             agent changes your shell history: what each is now, what that
+             means and which are not the usual ones. With NAME, that one, and
+             how to change it. Not shown inside a session
   why        after a command failed: what Guard refused you in the last ten
              minutes, the newest three, with how to go on from each, or the
              last refusal before that. Run it as root (sudo guard why), for
@@ -189,6 +194,7 @@ fn linux_command(args: &[String]) -> Result<(), String> {
 /// name.
 fn shared_command(command: Command, rest: &[String], platform: Platform) -> Result<(), String> {
     match command {
+        Command::Get { name, json } => get(name.as_deref(), json, platform),
         Command::Why { json } => why_cmd(json, platform),
         Command::Version => {
             println!("guard {}", env!("CARGO_PKG_VERSION"));
@@ -211,6 +217,19 @@ fn shared_command(command: Command, rest: &[String], platform: Platform) -> Resu
         }
         other => Err(format!("{other:?} does nothing on this system")),
     }
+}
+
+/// `guard get`, on both systems.
+fn get(name: Option<&str>, json: bool, platform: Platform) -> Result<(), String> {
+    use guard_cli::{settings, sshagent};
+    let st = status()?;
+    let v = settings::view(platform, &st, &settings::Record::read(platform), sshagent::caller_uid(), name)?;
+    if json {
+        println!("{}", serde_json::to_string(&v).map_err(|e| e.to_string())?);
+    } else {
+        print!("{}", settings::text(&v, name));
+    }
+    Ok(())
 }
 
 /// `guard self-test`, on both systems.

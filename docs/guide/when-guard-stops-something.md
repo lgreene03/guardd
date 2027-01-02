@@ -122,7 +122,7 @@ These commands ask for your password, or on a Mac perhaps your fingerprint, unle
 
 ## Turn one part off
 
-If one kind of alert is no use to you, change that part and leave the rest on. Parts that can be set to `off` or `told` are options of the installer, which you run again. For example, to be told of changes to shell history and logs instead of having them refused, on Linux:
+If one kind of alert is no use to you, change that part and leave the rest on. `guard get` shows how the main parts are set, and `guard get records`, for one of them, which option of the installer changes it. [Commands](commands.md#options-of-install) lists the other options. You run the installer again. For example, to be told of changes to shell history and logs instead of having them refused, on Linux:
 
 ```sh
 sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --traces told
@@ -130,7 +130,7 @@ sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --traces
 
 On macOS you add the option to the same install command you used before. The protection of credentials has no such switch, only exceptions and the pause.
 
-Your other settings stay as they are. [Commands](commands.md#options-of-install) lists the options. Installing again also restarts Guard, which on Linux ends every exception.
+Your other settings stay as they are. [Commands](commands.md#settings) lists the settings and their options. Installing again also restarts Guard, which on Linux ends every exception.
 
 ## If Guard itself is the trouble
 

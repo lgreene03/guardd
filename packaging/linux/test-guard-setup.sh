@@ -4778,6 +4778,18 @@ done << 'EOF'
 --no-ssh-protection#--ssh-protection#ssh_protection=yes
 --no-git-helper#--git-helper#git_helper=yes
 EOF
+# The table guard get is built with: each option records what it says, and an
+# install with none records each usual value.
+st_usual=$(ki_box; ki_run) st_n=0
+while IFS=$(printf '\t') read -r st_on st_name st_value st_is st_key st_stored st_opt st_says; do
+	[ "$st_on" = linux ] || continue
+	st_n=$((st_n + 1))
+	[ "$st_stored" != UID ] || st_stored=1000
+	want "$(ki_box; ki_run $st_opt | grep "^$st_key=")" "$st_key=$st_stored" "guard get's $st_name $st_value: $st_opt records it"
+	[ "$st_is" != usual ] || want "$(printf '%s\n' "$st_usual" | grep "^$st_key=")" "$st_key=$st_stored" "and an install with no option does"
+done < "$here/../../crates/guard/src/settings.tsv"
+want "$st_n" 24 "every value of the table on Linux was tried"
+want "$(ki_box; ki_run --analyse off | grep "^log_level=")" "log_level=decisions" "with the analyser off, the usual detail of the log is as the table says"
 want "$(ki_box; ki_run > /dev/null; grep "^Kept" "$un_dir/said"; ki_run > /dev/null; grep "^Kept" "$un_dir/said")" "" "usual settings alone: nothing is said of what was kept"
 want "$(ki_box; ki_run --traces told > /dev/null; grep "^Kept" "$un_dir/said"; ki_run --traces off > /dev/null; grep "^Kept" "$un_dir/said")" "" "nor of a setting the install itself is given"
 has "$(ki_box; ki_run --traces told > /dev/null; ki_run > /dev/null; cat "$un_dir/said")" "For the usual settings throughout, take Guard off, which deletes its logs and exceptions, then install it again." "and how to have the usual ones is said, with what it costs"

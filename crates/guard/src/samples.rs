@@ -402,6 +402,7 @@ fn stand_in(word: &str, after: Option<&str>) -> String {
     match (stands, after) {
         (false, _) => word,
         (_, Some("canaries")) => "off",
+        (_, Some("get")) => "records",
         (_, Some("--run")) => "20261109T193000Z",
         (_, Some("--session" | "resume")) => "812.3",
         (_, Some("pause" | "--for")) => "15m",
