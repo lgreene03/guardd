@@ -142,8 +142,17 @@ as_shipped() {
 		sudo chmod go-w "$as_d"
 		echo "$as_d: mode $as_before, now $(stat -c %a "$as_d")"
 	done
-	printf 'Package: git git-man\nPin: release o=LP-PPA-git-core\nPin-Priority: -1\n' | sudo tee /etc/apt/preferences.d/git-of-ubuntu
+	# A folder's default access list takes the place of the umask, so that what
+	# the checks make in it, a private key too, could be read by others.
 	quietly "$TMP/apt.log" sudo apt-get update
+	apt_install acl
+	for as_d in / /home /opt /usr /usr/local /usr/local/bin /etc /var /var/lib /tmp; do
+		as_acl=$(getfacl -cdp "$as_d" 2> /dev/null | tr '\n' ' ')
+		[ -n "${as_acl% }" ] || continue
+		sudo setfacl -k "$as_d"
+		echo "$as_d: its default access list, $as_acl, taken off"
+	done
+	printf 'Package: git git-man\nPin: release o=LP-PPA-git-core\nPin-Priority: -1\n' | sudo tee /etc/apt/preferences.d/git-of-ubuntu
 	apt_install lintian apport apport-core-dump-handler systemd-coredump-
 	sudo systemctl restart apport.service
 	echo "apport.service: $(systemctl is-enabled apport.service), $(systemctl is-active apport.service)"
