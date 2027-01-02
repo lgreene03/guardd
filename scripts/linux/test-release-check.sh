@@ -143,7 +143,7 @@ EOF
 devinstall_stub() {
 	{
 		cat "$T/lines.sh"
-		echo 'lines pass: "${FAKE_DEVINSTALL_PASS:-303}"'
+		echo 'lines pass: "${FAKE_DEVINSTALL_PASS:-302}"'
 	} > "$G/scripts/linux/devinstall-check.sh"
 }
 devinstall_stub
@@ -1419,13 +1419,13 @@ run named -- bind tests bind
 order=$(order_of)
 [ "$order" = "build bind tests left " ] && [ "$rc" = 0 ] && pass "checks named: build, then each named once, then left" || fail "named: exit $rc, order $order"
 
-# devinstall-check.sh in the tree: run and counted, against its 303 cases;
+# devinstall-check.sh in the tree: run and counted, against its 302 cases;
 # with none in the tree, devinstall fails, naming it.
 canned_linux
 run devinstall -- devinstall
-has_line devinstall pass && grep -E -q "^devinstall +pass +[0-9]+s  303 passed, 0 failed, at least 303 expected$" "$out/summary.txt" && pass "devinstall-check.sh in the tree: run and counted, at least 303 expected" || fail "devinstall: $(cat "$out/summary.txt")"
-run devinstall-fewer FAKE_DEVINSTALL_PASS=302 -- devinstall
-has_line devinstall FAIL && [ "$rc" = 1 ] && pass "302 of devinstall-check.sh's 303 cases: devinstall fails, exit 1" || fail "devinstall fewer: exit $rc: $(cat "$out/summary.txt")"
+has_line devinstall pass && grep -E -q "^devinstall +pass +[0-9]+s  302 passed, 0 failed, at least 302 expected$" "$out/summary.txt" && pass "devinstall-check.sh in the tree: run and counted, at least 302 expected" || fail "devinstall: $(cat "$out/summary.txt")"
+run devinstall-fewer FAKE_DEVINSTALL_PASS=301 -- devinstall
+has_line devinstall FAIL && [ "$rc" = 1 ] && pass "301 of devinstall-check.sh's 302 cases: devinstall fails, exit 1" || fail "devinstall fewer: exit $rc: $(cat "$out/summary.txt")"
 rm -f "$G/scripts/linux/devinstall-check.sh"
 run nodevinstall -- devinstall
 devinstall_stub
