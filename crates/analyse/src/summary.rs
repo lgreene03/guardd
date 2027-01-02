@@ -1070,7 +1070,8 @@ impl Windows {
     /// it changed is asked, at once, and one that finds something and has
     /// not alerted for this session within `detect::COOLDOWN_US` alerts.
     pub fn feed(&mut self, r: &Record) -> Fed {
-        let Some(tag) = session_tag(r) else {
+        // A session's end is no act of it, so it opens no window.
+        let Some(tag) = session_tag(r).filter(|_| r.event != EventKind::NotifySessionEnd) else {
             return Fed::default();
         };
         let key = SessionKey { run: r.run.clone(), session: tag.session.clone() };
@@ -1348,6 +1349,7 @@ pub(crate) mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: SCHEMA,
@@ -1482,6 +1484,19 @@ pub(crate) mod tests {
             w.close_all().remove(0).behaviour.changes_outside
         };
         assert_eq!((changed(11), changed(0)), (0, 1));
+    }
+
+    /// A session's end is no act of it: it opens no window and is not counted.
+    #[test]
+    fn a_sessions_end_is_not_counted() {
+        let a = tag(AgentKind::ClaudeCode, "7.1");
+        let end = rec(Some(a.clone()), 5, EventKind::NotifySessionEnd, Target::Process(proc("/bin/zsh")));
+        let mut w = Windows::default();
+        w.add(&end);
+        assert!(w.open.is_empty());
+        w.add(&open(&a, 1, "/Users/dev/a"));
+        w.add(&end);
+        assert_eq!(w.open.values().map(|w| w.counts.records).collect::<Vec<_>>(), [1]);
     }
 
     #[test]

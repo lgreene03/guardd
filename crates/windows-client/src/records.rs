@@ -84,6 +84,7 @@ pub fn make(run: &str, seq: u64, ts: u64, outcome: Outcome, judged: &Judged, tag
         tripwire: Vec::new(),
         mach_time: None,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
     })

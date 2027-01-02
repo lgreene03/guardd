@@ -245,6 +245,12 @@ pub enum EventKind {
     NotifyBtmLaunchItemAdd,
     /// A background task item removed (`es_event_btm_launch_item_remove_t`).
     NotifyBtmLaunchItemRemove,
+    /// A pause or an exception that came into force or stopped being in
+    /// force, as the daemon found it: of no session.
+    NotifyGuardChange,
+    /// The last process of a session ended: the process acted, and is the
+    /// target.
+    NotifySessionEnd,
     /// On Windows, a session's touch of a file, told after it was done. The
     /// Windows kinds are only ever told but for `AuthWinAccess`.
     NotifyWinFile,
@@ -286,6 +292,8 @@ impl EventKind {
                 | EventKind::NotifySignal
                 | EventKind::NotifyBtmLaunchItemAdd
                 | EventKind::NotifyBtmLaunchItemRemove
+                | EventKind::NotifyGuardChange
+                | EventKind::NotifySessionEnd
                 | EventKind::NotifyWinFile
                 | EventKind::NotifyWinRegistry
                 | EventKind::NotifyWinPipe
@@ -620,6 +628,44 @@ pub enum Target {
     /// On Windows, a service or a scheduled task: `kind` is `service` or
     /// `task`, `image` the program it runs as its change gave it.
     WinService { kind: String, name: String, image: String },
+    /// A pause or an exception, and what became of it.
+    GuardChange {
+        act: GuardAct,
+        guard: Guard,
+        /// The file an exception covers, where it was when it was given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// Or the host it covers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<String>,
+        /// Who an exception lets through, in words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+        /// The account that gave an exception, by user ID, where the guards
+        /// file names it. It names none for a pause, and who ended one early
+        /// is not known.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uid: Option<u32>,
+        /// When it ends, or was to end.
+        until: String,
+    },
+}
+
+/// What became of a pause or an exception.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuardAct {
+    /// Given, or its end moved.
+    Given,
+    /// Found in force as the daemon started, or as it could read the guards
+    /// file again.
+    InForce,
+    /// Ended before its time.
+    Ended,
+    /// No longer applied, since the daemon cannot read the guards file.
+    Unread,
+    /// Its time came.
+    RanOut,
 }
 
 /// Which developer guard let an agent session's open through: a scoped
@@ -732,6 +778,11 @@ pub struct Record {
     /// project, and from older logs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// For the exec that starts an install or build script's session: the
+    /// package its environment says it is of. The script can set that to
+    /// anything, so no rule reads it. Absent otherwise, and from older logs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_package: Option<ClaimedPackage>,
     /// For an open: whether its flags can change the file, writing,
     /// appending or truncating. Absent when false, for every other record,
     /// and from older logs, where it was not kept.
@@ -740,6 +791,14 @@ pub struct Record {
     /// For an open: whether its flags empty the file first. Implies `wrote`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trunc: bool,
+}
+
+/// A package by what a script's own environment says of it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct ClaimedPackage {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// What the probing tripwire did to a session that tripped it.
@@ -819,6 +878,12 @@ pub enum RecordError {
     /// A launch item's target goes only with a background task item's add or
     /// remove, and they only with it.
     LaunchItemMismatch,
+    /// A pause's or an exception's target goes only with a change of them, of
+    /// no session, and they only with it.
+    GuardChangeMismatch,
+    /// A session's end names the session and the process it ended with, and
+    /// no rule.
+    SessionEndMismatch,
     /// A decoy's touch always names a rule: R-030, or the one that decided.
     CanaryWithoutRule,
     /// The probing tripwire is recorded only on a session's refusal.
@@ -827,6 +892,9 @@ pub enum RecordError {
     RemovedAttributeMismatch,
     /// A project is recorded only on the exec that starts a session.
     ProjectOutsideSessionRootExec,
+    /// A claimed package is recorded only on the exec that starts an install
+    /// or build script's session.
+    ClaimedPackageOutsideScriptStart,
     /// Whether an open writes or truncates is recorded only on an open, and
     /// a truncating open writes.
     OpenFlagsOutsideOpen,
@@ -862,10 +930,13 @@ impl fmt::Display for RecordError {
             RecordError::LoginMismatch => write!(f, "a login's target goes only with a login or logout event, and they only with it"),
             RecordError::ServiceMismatch => write!(f, "a service's target goes only with an XPC connection or a driver opened, and they only with it"),
             RecordError::LaunchItemMismatch => write!(f, "a launch item's target goes only with a background task item's add or remove, and they only with it"),
+            RecordError::GuardChangeMismatch => write!(f, "a pause's or an exception's target goes only with a change of them, outside every session, and they only with it"),
+            RecordError::SessionEndMismatch => write!(f, "a session's end is recorded outside every session, with a rule or with no process"),
             RecordError::CanaryWithoutRule => write!(f, "a decoy's touch is recorded with no rule"),
             RecordError::TripwireOutsideSessionRefusal => write!(f, "the tripwire is recorded on something other than a session's refusal"),
             RecordError::RemovedAttributeMismatch => write!(f, "a removed extended attribute is recorded on something other than a file"),
             RecordError::ProjectOutsideSessionRootExec => write!(f, "a project is recorded on something other than the exec that starts a session"),
+            RecordError::ClaimedPackageOutsideScriptStart => write!(f, "a claimed package is recorded on something other than the exec that starts a script's session"),
             RecordError::OpenFlagsOutsideOpen => write!(f, "an open's writing or truncating is recorded on something other than an open, or a truncating open that does not write"),
             RecordError::WinMismatch => write!(f, "a Windows kind is recorded with a target that does not fit it, or a Windows target with another kind"),
         }
@@ -927,6 +998,13 @@ impl Record {
         if matches!(self.target, Target::LaunchItem { .. }) != self.event.is_launch_item() {
             return Err(RecordError::LaunchItemMismatch);
         }
+        let changed = self.event == EventKind::NotifyGuardChange;
+        if matches!(self.target, Target::GuardChange { .. }) != changed || (changed && (self.agent.is_some() || self.rule.is_some())) {
+            return Err(RecordError::GuardChangeMismatch);
+        }
+        if self.event == EventKind::NotifySessionEnd && (self.agent.is_none() || self.rule.is_some() || !matches!(self.target, Target::Process(_))) {
+            return Err(RecordError::SessionEndMismatch);
+        }
         if self.event == EventKind::NotifyDeleteextattr && !matches!(self.target, Target::File { .. }) {
             return Err(RecordError::RemovedAttributeMismatch);
         }
@@ -939,12 +1017,13 @@ impl Record {
         if !self.tripwire.is_empty() && (self.agent.is_none() || self.rule.is_none()) {
             return Err(RecordError::TripwireOutsideSessionRefusal);
         }
-        if self.project.is_some() {
-            let root_exec = matches!(self.event, EventKind::AuthExec | EventKind::NotifyExec)
-                && matches!((&self.agent, &self.target), (Some(tag), Target::Process(p)) if p.token == tag.root_token);
-            if !root_exec {
-                return Err(RecordError::ProjectOutsideSessionRootExec);
-            }
+        let root_exec = matches!(self.event, EventKind::AuthExec | EventKind::NotifyExec)
+            && matches!((&self.agent, &self.target), (Some(tag), Target::Process(p)) if p.token == tag.root_token);
+        if self.project.is_some() && !root_exec {
+            return Err(RecordError::ProjectOutsideSessionRootExec);
+        }
+        if self.claimed_package.is_some() && !(root_exec && self.agent.as_ref().is_some_and(|t| t.kind.is_script())) {
+            return Err(RecordError::ClaimedPackageOutsideScriptStart);
         }
         if ((self.wrote || self.trunc) && self.event != EventKind::AuthOpen) || (self.trunc && !self.wrote) {
             return Err(RecordError::OpenFlagsOutsideOpen);
@@ -1123,6 +1202,7 @@ mod tests {
             tripwire: Vec::new(),
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
         }
@@ -1181,6 +1261,29 @@ mod tests {
         let mut file = r;
         file.target = Target::File { path: "/x".into(), alias_of: None };
         assert_eq!(file.validate(), Err(RecordError::ProjectOutsideSessionRootExec));
+    }
+
+    /// The start of a script's session may name the package it claims, and
+    /// no other record: not an agent's start, nor a later exec.
+    #[test]
+    fn only_a_scripts_start_names_the_package_it_claims() {
+        let mut r = session_root_exec();
+        r.claimed_package = Some(ClaimedPackage { name: "left-pad".into(), version: Some("1.3.1".into()) });
+        assert_eq!(r.validate(), Err(RecordError::ClaimedPackageOutsideScriptStart), "an agent's start");
+        for kind in [AgentKind::InstallScript, AgentKind::BuildScript] {
+            r.agent.as_mut().unwrap().kind = kind;
+            assert_eq!(r.validate(), Ok(()));
+        }
+        let line = serde_json::to_string(&r).unwrap();
+        assert!(line.ends_with(r#","claimed_package":{"name":"left-pad","version":"1.3.1"}}"#), "{line}");
+        assert_eq!(serde_json::from_str::<Record>(&line).unwrap(), r);
+        let bare = Record { claimed_package: Some(ClaimedPackage { name: "left-pad".into(), version: None }), ..r.clone() };
+        assert!(serde_json::to_string(&bare).unwrap().ends_with(r#","claimed_package":{"name":"left-pad"}}"#));
+        let mut later = r.clone();
+        later.agent.as_mut().unwrap().root_token = ProcessToken::for_test(1, 1);
+        for wrong in [later, Record { event: EventKind::AuthOpen, ..r }] {
+            assert_eq!(wrong.validate(), Err(RecordError::ClaimedPackageOutsideScriptStart), "{wrong:?}");
+        }
     }
 
     /// An open says whether its flags write and whether they truncate, each
@@ -1445,6 +1548,50 @@ mod tests {
         }
         assert!(EventKind::NotifyBtmLaunchItemAdd.is_launch_item() && EventKind::NotifyBtmLaunchItemRemove.is_launch_item());
         assert!(!EventKind::NotifyXpcConnect.is_launch_item() && !EventKind::NotifyRemoteThreadCreate.is_launch_item());
+    }
+
+    /// A pause or an exception is recorded with a kind and a target of its
+    /// own, of no session and under no rule, and reads back as written.
+    #[test]
+    fn a_pause_and_an_exception_go_only_with_their_event() {
+        let mut r = sample(Mode::Enforce, Verdict::Allow, Answer::Allow);
+        r.event = EventKind::NotifyGuardChange;
+        r.target = Target::GuardChange { act: GuardAct::Given, guard: Guard::Pause, path: None, host: None, to: None, uid: Some(501), until: "2026-11-16T12:00:00.000000Z".into() };
+        r.agent = None;
+        assert_eq!(r.validate(), Ok(()));
+        assert!(!r.event.is_auth());
+        let line = serde_json::to_string(&r).unwrap();
+        assert!(line.contains(r#""event":"notify_guard_change""#), "{line}");
+        assert!(line.contains(r#""target":{"type":"guard_change","act":"given","guard":"pause","uid":501,"until":"2026-11-16T12:00:00.000000Z"}"#), "{line}");
+        assert_eq!(serde_json::from_str::<Record>(&line).unwrap(), r);
+        for (act, name) in [(GuardAct::InForce, "in_force"), (GuardAct::Ended, "ended"), (GuardAct::Unread, "unread"), (GuardAct::RanOut, "ran_out")] {
+            assert_eq!(serde_json::to_string(&act).unwrap(), format!("\"{name}\""));
+        }
+        let tagged = Record { agent: session_root_exec().agent, ..r.clone() };
+        let ruled = Record { rule: Some("R-001".into()), ..r.clone() };
+        let another_kind = Record { event: EventKind::AuthOpen, ..r.clone() };
+        let another_target = Record { target: session_root_exec().target, ..r };
+        for wrong in [tagged, ruled, another_kind, another_target] {
+            assert_eq!(wrong.validate(), Err(RecordError::GuardChangeMismatch), "{wrong:?}");
+        }
+    }
+
+    /// A session's end is of the session, by the process it ended with, and
+    /// under no rule.
+    #[test]
+    fn a_sessions_end_names_the_session_and_a_process() {
+        let r = Record { event: EventKind::NotifySessionEnd, rule: None, credential_env: Vec::new(), npm_lifecycle_event: None, build_env: None, project: None, ..session_root_exec() };
+        assert_eq!(r.validate(), Ok(()));
+        assert!(!r.event.is_auth());
+        let line = serde_json::to_string(&r).unwrap();
+        assert!(line.contains(r#""event":"notify_session_end""#), "{line}");
+        assert_eq!(serde_json::from_str::<Record>(&line).unwrap(), r);
+        let of_none = Record { agent: None, ..r.clone() };
+        let ruled = Record { rule: Some("R-001".into()), ..r.clone() };
+        let of_a_file = Record { target: Target::File { path: "/a".into(), alias_of: None }, ..r };
+        for wrong in [of_none, ruled, of_a_file] {
+            assert_eq!(wrong.validate(), Err(RecordError::SessionEndMismatch), "{wrong:?}");
+        }
     }
 
     /// A service's target goes only with an XPC connection and a launch

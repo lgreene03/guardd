@@ -100,7 +100,7 @@
 #   Records  a session's change to a command history, a mailbox or a mail rule
 #            refused (R-044), each beside the developer's own, let through and
 #            told with the setting told, and not judged with it off; at least
-#            69 cases (records-check.sh)
+#            75 cases (records-check.sh)
 #   Connections a session's connections told from its sockets, with no filter
 #            (R-023), each beside the developer's own, and none with the
 #            setting off; at least 40 cases (connections-check.sh)

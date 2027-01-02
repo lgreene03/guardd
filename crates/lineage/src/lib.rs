@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use model::{AgentKind, AgentTag, Outer, ProcessKey, ProcessToken};
+use model::{AgentKind, AgentTag, ClaimedPackage, Outer, ProcessKey, ProcessToken};
 
 pub mod win;
 
@@ -503,6 +503,42 @@ pub const MARKER_VARIABLES: [&str; 6] = [
     DENO_LIFECYCLE_VARIABLE,
 ];
 
+/// Whether the program at `path` is named as Cargo names a build script
+/// ([`Matcher::CargoBuildScript`]).
+fn cargo_build_script(path: &str) -> bool {
+    path.rsplit('/').next().is_some_and(|n| n.starts_with("build-script-") || n.starts_with("build_script_"))
+}
+
+/// The variables that name a script's package and its version: those npm,
+/// pnpm and Yarn set for an install script, and Cargo's for a build script.
+pub const PACKAGE_VARIABLES: [&str; 4] = ["npm_package_name", "npm_package_version", "CARGO_PKG_NAME", "CARGO_PKG_VERSION"];
+
+/// The most bytes kept of a claimed name, npm's own limit, and of a version.
+const CLAIMED_NAME: usize = 214;
+const CLAIMED_VERSION: usize = 64;
+
+/// The package that the environment of `program`, which starts a session of
+/// `kind`, says it is of, for the decision log alone: the script can set it
+/// to anything, so nothing is decided by it. What is not printable ASCII,
+/// or is a space, which no package's name or version holds, is a `?`. None for a Python or
+/// Ruby build, whose environment names no package of its own.
+pub fn claimed_package<'a>(kind: AgentKind, program: &str, environ: impl IntoIterator<Item = &'a [u8]>) -> Option<ClaimedPackage> {
+    let [npm_name, npm_version, cargo_name, cargo_version] = PACKAGE_VARIABLES;
+    let (name, version) = match kind {
+        AgentKind::InstallScript => (npm_name, npm_version),
+        AgentKind::BuildScript if cargo_build_script(program) => (cargo_name, cargo_version),
+        _ => return None,
+    };
+    let (mut said_name, mut said_version) = (None, None);
+    for entry in environ {
+        let value = |of: &str| entry.strip_prefix(of.as_bytes()).and_then(|rest| rest.strip_prefix(b"=")).filter(|v| !v.is_empty());
+        said_name = said_name.or(value(name));
+        said_version = said_version.or(value(version));
+    }
+    let text = |v: &[u8], most: usize| -> String { v.iter().take(most).map(|b| if matches!(b, b'!'..=b'~') { char::from(*b) } else { '?' }).collect() };
+    Some(ClaimedPackage { name: text(said_name?, CLAIMED_NAME), version: said_version.map(|v| text(v, CLAIMED_VERSION)) })
+}
+
 /// What separates the names in [`Exec::build_env`], and in a record's
 /// `build_env`, when an environment holds more than one marker. No name in
 /// [`MARKER_VARIABLES`] holds it.
@@ -571,9 +607,7 @@ impl Matcher {
                 e.npm_lifecycle_event.is_some_and(|ev| NPM_INSTALL_EVENTS.contains(&ev))
                     || e.has_marker(DENO_LIFECYCLE_VARIABLE)
             }
-            Matcher::CargoBuildScript => {
-                e.path.rsplit('/').next().is_some_and(|n| n.starts_with("build-script-") || n.starts_with("build_script_"))
-            }
+            Matcher::CargoBuildScript => cargo_build_script(e.path),
             Matcher::PythonBuild => PYTHON_BUILD_VARIABLES.iter().any(|v| e.has_marker(v)),
             Matcher::RubyBuild => e.script.is_some_and(gem_build),
             // npm, Homebrew and Bun put a link on the PATH, and Linux gives
@@ -2519,10 +2553,13 @@ impl Tracker {
     }
 
     /// A process ended. Its pending exec, if any, ends with it; if that exec
-    /// had happened unseen, the image it replaced goes too.
-    pub fn on_exit(&mut self, image: ProcessKey) {
+    /// had happened unseen, the image it replaced goes too. Gives the tag of
+    /// the session that ends with it, where it was the session's last.
+    pub fn on_exit(&mut self, image: ProcessKey) -> Option<AgentTag> {
+        let tag = self.lookup(image).flatten();
         self.keep(Change::Exit(image));
         self.exit(image);
+        tag.filter(|t| self.session_tag(&t.session).is_none())
     }
 
     fn exit(&mut self, image: ProcessKey) {
@@ -2776,8 +2813,9 @@ impl Tracker {
 
     /// The tag of a process held in the session named `session` now, the
     /// session's own and no session inside it: None for a name lineage holds
-    /// no process of. Read for a request about one session by name, which
-    /// is rare, so it reads the table once rather than keeping an index.
+    /// no process of. Read for a request about one session by name, and as a
+    /// session's process ends: one look through the table, which is some
+    /// microseconds at 2,000 processes, and no index to keep.
     pub fn session_tag(&self, session: &str) -> Option<AgentTag> {
         self.procs.values().flatten().find(|t| t.session == session).cloned()
     }
@@ -3308,6 +3346,25 @@ mod tests {
         let mut want: Vec<&str> = PYTHON_BUILD_VARIABLES.to_vec();
         want.push(DENO_LIFECYCLE_VARIABLE);
         assert_eq!(MARKER_VARIABLES.to_vec(), want);
+    }
+
+    /// The package a script claims is read from its own package manager's
+    /// variables alone, cut and cleaned, and never for another session.
+    #[test]
+    fn a_script_claims_a_package_by_its_package_managers_variables() {
+        let env: [&[u8]; 6] = [b"HOME=/h", b"npm_package_name=@scope/left-pad", b"npm_package_version=1.3.1", b"CARGO_PKG_NAME=libz-sys", b"CARGO_PKG_VERSION=1.1.9", b"npm_package_name=second"];
+        let of = |kind, program: &str, env: &[&[u8]]| claimed_package(kind, program, env.iter().copied()).map(|c| (c.name, c.version));
+        let cargo = "/w/target/debug/build/libz-sys-1a/build-script-build";
+        assert_eq!(of(AgentKind::InstallScript, "/bin/sh", &env), Some(("@scope/left-pad".into(), Some("1.3.1".into()))));
+        assert_eq!(of(AgentKind::BuildScript, cargo, &env), Some(("libz-sys".into(), Some("1.1.9".into()))));
+        assert_eq!(of(AgentKind::BuildScript, "/usr/bin/python3", &env), None, "a Python build inside an npm script");
+        assert_eq!(of(AgentKind::ClaudeCode, "/bin/sh", &env), None);
+        assert_eq!(of(AgentKind::InstallScript, "/bin/sh", &[b"npm_package_name=", b"npm_package_version=1", b"npm_package_names=x"]), None);
+        assert_eq!(of(AgentKind::InstallScript, "/bin/sh", &[b"npm_package_name=a"]), Some(("a".into(), None)));
+        let odd = [b"npm_package_name=a\nb \x1b[2J\xe2\x80\xae".to_vec(), [b"npm_package_version=".to_vec(), vec![b'9'; 5000]].concat()];
+        let odd: Vec<&[u8]> = odd.iter().map(Vec::as_slice).collect();
+        let (name, version) = of(AgentKind::InstallScript, "/bin/sh", &odd).unwrap();
+        assert_eq!((name.as_str(), version.unwrap().len()), ("a?b??[2J???", CLAIMED_VERSION));
     }
 
     /// A nested build's environment can hold both kinds of marker. Each
@@ -6513,6 +6570,23 @@ mod tests {
         let shell = t(300, 1);
         assert_eq!(tr.on_fork(shell, t(200, 2)), Some(tag.clone()));
         (tr, tag, shell)
+    }
+
+    /// A session ends with its last process, whichever that is; a script's
+    /// inside it ends by itself, and a process of no session ends none.
+    #[test]
+    fn a_session_ends_with_its_last_process() {
+        let (mut tr, tag, shell) = session_with_shell();
+        tr.rules.push(RootRule { kind: AgentKind::InstallScript, matcher: Matcher::NpmInstallScript });
+        tr.on_fork(t(400, 1), t(100, 1));
+        assert_eq!(tr.on_exit(t(400, 1).key), None, "of no session");
+        tr.on_fork(t(301, 1), shell);
+        let script = tr.on_exec(&Exec { npm_lifecycle_event: Some("postinstall"), ..exec(t(301, 2), Some(t(301, 1)), Some(shell), "/bin/sh") }).expect("a script's session");
+        assert_ne!(script.session, tag.session);
+        assert_eq!(tr.on_exit(t(200, 2).key), None, "its root, its shell still running");
+        assert_eq!(tr.on_exit(t(301, 2).key), Some(script));
+        assert_eq!(tr.on_exit(shell.key), Some(tag));
+        assert_eq!(tr.on_exit(shell.key), None, "told once");
     }
 
     /// A pid alone finds its latest image, in a session or in none, and one

@@ -80,7 +80,9 @@ impl Ev {
                     tr.on_exec(&e);
                 }
             }
-            Ev::Exit(key) => tr.on_exit(key),
+            Ev::Exit(key) => {
+                tr.on_exit(key);
+            }
         }
     }
 

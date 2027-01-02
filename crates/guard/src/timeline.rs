@@ -53,7 +53,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use control::protocol::{Block, Caller, Outcome};
-use model::{AgentKind, AgentTag, Answer, EventKind, Guard, Outer, Record, Target, Verdict};
+use model::{AgentKind, AgentTag, Answer, ClaimedPackage, EventKind, Guard, Outer, Record, Target, Verdict};
 use serde::Serialize;
 
 /// The decision log, where the installer's configuration puts it.
@@ -589,6 +589,9 @@ pub struct Start {
     /// For an install script: the step its package manager ran it for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub npm_lifecycle_event: Option<String>,
+    /// For a script: the package it says it is of, unchecked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claimed_package: Option<ClaimedPackage>,
     /// For a build script: the package marker variables, by name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub build_env: Option<String>,
@@ -670,6 +673,39 @@ pub struct Unmatched {
     /// The newest refusal before that time, in the files read.
     pub before: Option<Recorded>,
     pub read: LogRead,
+}
+
+/// A pause or an exception given, ended or run out, from the decision log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub unix_ms: u64,
+    /// A `Target::GuardChange`.
+    pub change: Target,
+}
+
+/// The newest `keep` pauses and exceptions given, ended or run out since
+/// `since_ms`, oldest first, and how many older ones since then are left out.
+/// Only a line that names their event is parsed, so a full log is read quickly.
+pub fn guard_changes_since(since_ms: u64, keep: usize, source: &Source<'_>) -> (Vec<Change>, usize, LogRead) {
+    let mut left_out = 0;
+    let mut found: std::collections::VecDeque<Change> = Default::default();
+    let read = read_rotated(&source.decisions, source.open, since_ms, &mut |text| {
+        if !std::str::from_utf8(text).is_ok_and(|t| t.contains("\"notify_guard_change\"")) {
+            return true;
+        }
+        let Some((r, unix_ms)) = record(text) else { return false };
+        if r.event == EventKind::NotifyGuardChange && unix_ms >= since_ms {
+            if found.len() == keep {
+                left_out += 1;
+                found.pop_front();
+            }
+            found.push_back(Change { unix_ms, change: r.target });
+        }
+        true
+    });
+    let mut found: Vec<Change> = found.into();
+    found.sort_by_key(|c| c.unix_ms);
+    (found, left_out, read)
 }
 
 /// What `guardd` records and tells no one of, or tells once, since it seldom
@@ -985,6 +1021,7 @@ impl Timeline {
                 program,
                 pid,
                 npm_lifecycle_event: r.npm_lifecycle_event.clone(),
+                claimed_package: r.claimed_package.clone(),
                 build_env: r.build_env.clone(),
                 credential_env: r.credential_env.clone(),
             }));
@@ -1657,6 +1694,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -1714,6 +1752,55 @@ mod tests {
         assert_eq!(all.iter().map(|r| (r.session.as_str(), r.kind.is_some())).collect::<Vec<_>>(), [("950.1", true), ("", false), ("700.9", true), ("800.2", true)]);
         let none = unmatched_since(at(10), 3, &[], &no_logs());
         assert_eq!((none.refused, none.read.files), (0, 0));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A pause and an exception given and ended are found by their event,
+    /// the newest kept, oldest first; what a session names after the event is
+    /// not taken for one.
+    #[test]
+    fn the_decision_logs_pauses_and_exceptions_are_found() {
+        let d = dir("changes");
+        let at = |secs: u64| (1_794_259_000 + secs) * 1000;
+        let change = |seq, secs, act| {
+            let mut r = exec(seq, secs, None, process(1, 1, "/bin/ls"));
+            (r.event, r.would) = (EventKind::NotifyGuardChange, Verdict::Allow);
+            r.target = Target::GuardChange { act, guard: Guard::Pause, path: None, host: None, to: None, uid: Some(501), until: "2026-11-10T12:00:00.000000Z".into() };
+            r
+        };
+        use model::GuardAct;
+        let named = exec(2, 6, Some(agent()), process(810, 4, "/tmp/\"notify_guard_change\""));
+        let records = [change(1, 5, GuardAct::InForce), named, change(4, 21, GuardAct::Ended), change(3, 20, GuardAct::Given)];
+        let lines: Vec<String> = records.iter().map(|r| serde_json::to_string(r).unwrap()).collect();
+        let path = d.join("decisions.jsonl");
+        std::fs::write(&path, format!("{}\n{{\"event\":\"notify_guard_change\"}}\n", lines.join("\n"))).unwrap();
+        let source = Source { decisions: path, findings: d.join("none"), open: &plain };
+        let acts = |since, keep| guard_changes_since(since, keep, &source).0.into_iter().map(|c| (c.unix_ms, c.change)).collect::<Vec<_>>();
+        let of = |r: &Record, secs| (at(secs), r.target.clone());
+        assert_eq!(acts(0, 9), [of(&records[0], 5), of(&records[3], 20), of(&records[2], 21)]);
+        assert_eq!(acts(at(10), 9).len(), 2);
+        assert_eq!(acts(0, 2).len(), 2);
+        let (_, left_out, read) = guard_changes_since(0, 2, &source);
+        assert_eq!((left_out, read.bad_lines), (1, 1));
+        // Not of a session, so no session's timeline and no listing holds one.
+        assert!(sessions(9, &root(), &Given::whole(&[]), &source).sessions.iter().all(|s| s.session == "800.2"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A session's end is the last that is known of it, and no act of it.
+    #[test]
+    fn a_sessions_end_is_no_entry_and_no_program() {
+        let d = dir("ended");
+        let mut end = exec(2, 30, Some(agent()), process(810, 4, "/bin/zsh"));
+        end.event = EventKind::NotifySessionEnd;
+        let lines: Vec<String> = [exec(1, 5, Some(agent()), process(810, 4, "/bin/zsh")), end].iter().map(|r| serde_json::to_string(r).unwrap()).collect();
+        let path = d.join("decisions.jsonl");
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        let source = Source { decisions: path, findings: d.join("none"), open: &plain };
+        let listed = sessions(9, &root(), &Given::whole(&[]), &source).sessions;
+        assert_eq!(listed.iter().map(|s| (s.programs, s.last_ms)).collect::<Vec<_>>(), [(1, (1_794_259_000 + 30) * 1000)]);
+        let t = session("800.2", None, MAX_ENTRIES, &root(), &Given::whole(&[]), &source);
+        assert_eq!((kinds(&t).len(), t.decision_log.map(|r| r.bad_lines)), (1, Some(0)));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1824,6 +1911,7 @@ mod tests {
         let ran = exec(2, 10, Some(agent()), process(810, 4, "/bin/zsh"));
         let mut script_start = exec(3, 20, Some(script()), process(950, 1, "/opt/homebrew/bin/node"));
         script_start.npm_lifecycle_event = Some("postinstall".into());
+        script_start.claimed_package = Some(ClaimedPackage { name: "left-pad".into(), version: Some("1.3.1".into()) });
         let script_ran = exec(4, 21, Some(script()), process(951, 1, "/bin/sh"));
         let developer = exec(5, 22, None, process(990, 1, "/bin/ls"));
         let others = exec(6, 23, Some(other()), process(700, 9, "/opt/codex"));
@@ -1961,6 +2049,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -2112,6 +2201,7 @@ mod tests {
         assert_eq!((s.program.as_str(), s.credential_env.as_slice()), ("/Users/e2/.local/bin/claude", &["GITHUB_TOKEN".to_owned()][..]));
         let Entry::Start(s) = &t.entries[5] else { panic!() };
         assert_eq!(s.npm_lifecycle_event.as_deref(), Some("postinstall"));
+        assert_eq!(s.claimed_package.as_ref().map(|c| c.name.as_str()), Some("left-pad"));
         // Garbage, a failing record, a line not UTF-8, an overlong line and
         // a torn last line: each skipped and counted, none fatal.
         let read = t.decision_log.expect("root reads the log");
