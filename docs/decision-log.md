@@ -13,7 +13,7 @@ Guard writes one JSON object on a line for each decision it records. This page d
 
 Older files are `decisions.jsonl.1`, the newest of them, up to `.5`. On Linux without `--decision-log`, as in the CI action, each record goes to standard output, and so to the journal.
 
-`guard log --session ID`, run as root, reads the log for you. The history of blocks that `guard log` shows is a file of its own, `blocks.jsonl`.
+`guard log --session ID`, run as root, reads the log for you. The history of blocks that `guard log` shows is a file of its own, `blocks.jsonl`. Run as root outside every session, it adds from this log each pause and exception since the oldest block it shows, and `--json` leaves them out.
 
 ## The record
 
@@ -51,6 +51,7 @@ These are left out when they have nothing to say:
 | `canary` | For a touch of a decoy credential, the decoy’s identifier. `late` is with it where the answer was given from the path alone |
 | `tripwire` | For a refusal that tripped the tripwire: each session it tripped, and what was done |
 | `project` | At the start of a session, its project folder |
+| `claimed_package` | At the start of a package’s script, the `name` and, where set, the `version` that its environment gives for the package: what npm, pnpm and Yarn set for an install script, and Cargo for a build script. **The script can set them to anything**, so no rule uses them. They are cut to 214 and 64 bytes, and a space or a character that is not plain ASCII is a `?` |
 | `wrote`, `trunc` | On macOS, whether an open could change the file, or emptied it |
 | `mach_time` | On macOS at level `all`, the kernel’s time for the event |
 
@@ -77,11 +78,14 @@ These are left out when they have nothing to say:
 | `signal` | `process` and `signal`. 0 stands for a suspend, a resume or a request for its task port |
 | `service` | `name` and `domain`, for a connection to a system service |
 | `login` | `success`, `result`, `source`, `source_kind`, `user`, and on Linux `service` and `session` |
+| `guard_change` | `act`, `guard`, `path` or `host`, `to`, `uid` and `until`, for a pause or an exception (below) |
 
 ### Events
 
 An `event` that starts with `auth_` was decided before it happened, and one that starts with `notify_` was only reported. They are named for Endpoint Security’s events, such as `auth_exec`, `auth_open`, `auth_rename`, `auth_unlink`, `auth_signal`, `auth_uipc_connect`, `notify_signal`, `notify_fork` and `notify_openssh_login`, and Linux uses the same names. Guard adds a few of its own:
 
+- `notify_guard_change`: a pause or an exception was given, ended, ran out or stopped applying;
+- `notify_session_end`: the last process of a session ended. On Linux that process’s `path` is empty;
 - `notify_sent`: a session sent more than a limit;
 - `notify_bulk_change`: on Linux, a session changed many files within an hour;
 - `notify_remote_login` and `notify_remote_logout`: on Linux, a login over the network and its end;
@@ -89,21 +93,38 @@ An `event` that starts with `auth_` was decided before it happened, and one that
 
 `EventKind` in the model lists them all.
 
+### Pauses and exceptions
+
+The service looks at what is in force each second and writes a record of each change, with the time it found it. In the target:
+
+- `act` is `given`, `ended` where it stopped applying before its time, `ran_out`, `unread` where that was because the service could not read the guards file, or `in_force` for what the service found as it started or could read the file again;
+- `guard` is `pause` or `exception`;
+- `path` is the file an exception opens, or `host` the server, and `to` says in words who may use it. A path is cut to 1,024 bytes and the words to 256;
+- `uid` is the account that gave an exception. A pause has none, since the guards file does not name one;
+- `until` is when it ends, or was to end.
+
+```json
+"event":"notify_guard_change","target":{"type":"guard_change","act":"given","guard":"pause","until":"2026-11-18T21:47:05.000000Z"}
+```
+
+The log does not say who ended one early. One that ends while the service is not running has no record of its end. An exception that Guard does not apply, such as one for an SSH key, has no record. A pause given again with a later end is a new `given`.
+
 ## Levels
 
 `--log-level` sets what is kept:
 
 | Level | Keeps |
 |---|---|
-| `decisions` | Each record with a rule, each refusal, and each act that an exception or a pause let through |
-| `sessions` | Those, and each program that a session runs |
+| `decisions` | Each record with a rule, each refusal, each act that an exception or a pause let through, and each pause and exception itself |
+| `sessions` | Those, each program that a session runs, and each session’s end |
 | `all` | Those, and the files a session opens, makes, moves and removes, in home folders and some system places. On macOS also every program started on the Mac and every connection of a session’s |
 
 The default is `decisions`. A new install with the analyser on uses `sessions` on Linux and `all` on macOS. A record with a rule is made whoever acts, so your own reading of a credential file is in the log at every level.
 
 On Linux:
 
-- a session’s programs and new files are recorded at most 100 a second each;
+- each session’s start and end are recorded at every level;
+- a session’s programs and new files are recorded at most 100 a second each, with the starts and ends of sessions counted among the programs. The journal says how many were left out;
 - renames and removals that no rule decides are not recorded;
 - files on a temporary or network file system are not seen, unless a home or `/` is on it.
 
@@ -112,6 +133,8 @@ On Linux:
 - **Follow the file by its identity, not its name.** At the size limit the log is renamed to `.1`, the older ones move up by one, and a new file is made. For a moment no file is at the path.
 - **The last line may not be whole yet.** After a crash, the next run starts on a new line.
 - **`seq` counts up within a run.** Lines can be a little out of order, so sort before looking for gaps. The number starts from 0 again at each start of the service, even where the configuration gives every run the same name.
+- **A session’s end can be missing,** such as where the service was not running when it ended, lost events from the system, or left the record out by its limit. So a session without one may still have ended. A session has not ended while a program it left behind still runs, and a script’s session inside an agent’s ends by itself.
+- **On Linux an end carries the time it was written,** a moment after the process ended, and a record of something the session did before then can follow it.
 - **A session’s name can come back:** after a reboot on macOS, and after each restart of the service on Linux. Take it together with `run`. One session’s records can be in several runs, since a restart finds running sessions again.
 - **Pass over a key you do not know.** New keys may be added within schema 1, and an old record reads as before. Guard’s own readers count a line with an unknown `event` as a bad one.
 

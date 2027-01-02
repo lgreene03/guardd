@@ -4,7 +4,7 @@
 use std::time::SystemTime;
 
 use lineage::{Exec, RootRule};
-use model::{AgentTag, Answer, EventKind, Mode, ProcessInfo, ProcessToken, Record, Target};
+use model::{AgentTag, Answer, ClaimedPackage, EventKind, Mode, ProcessInfo, ProcessToken, Record, Target};
 use policy::privilege::Run;
 use policy::{Code, Consumer, Credential, Decision, Platform, Protected};
 
@@ -1189,6 +1189,7 @@ pub fn record(run: &str, seq: u64, mode: Mode, a: Asked) -> Record {
         late: false,
         mach_time: None,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
         schema: model::SCHEMA,
@@ -1955,11 +1956,29 @@ pub fn level_target(level: LogLevel, tag: Option<&AgentTag>, exec: bool, path: O
 pub const KEPT: Decision = Decision { would: model::Verdict::Log, rule: None, reason: "a session event the decision log level keeps" };
 
 /// The record of a session starting: its root's exec, with the folder it
-/// started in as the daemon noted it, where it noted one.
-pub fn started(run: &str, seq: u64, mode: Mode, a: Asked, project: Option<&str>) -> Record {
+/// started in as the daemon noted it, where it noted one, and the package a
+/// script claims.
+pub fn started(run: &str, seq: u64, mode: Mode, a: Asked, project: Option<&str>, claimed: Option<ClaimedPackage>) -> Record {
     let mut r = record(run, seq, mode, a);
+    r.claimed_package = claimed;
     r.project = project.map(|p| crate::feed::cap_text(p.to_owned(), crate::feed::MAX_TEXT));
     r
+}
+
+/// The record of a session's end, by its last process, whose program is not
+/// known once it has ended.
+pub fn ended(run: &str, seq: u64, mode: Mode, last: ProcessToken, session: AgentTag) -> Record {
+    let target = Target::Process(ProcessInfo { pid: last.key.pid, token: last, path: String::new(), signing_id: None, team_id: None, code: None });
+    let decision = Decision { would: model::Verdict::Log, rule: None, reason: "a session ends" };
+    record(run, seq, mode, Asked { event: EventKind::NotifySessionEnd, pid: last.key.pid, token: last, parent: None, exe: String::new(), target, tag: Some(session), decision, latency_us: 0 })
+}
+
+/// The record of a pause or an exception given, ended or run out, found at
+/// `at` by the daemon's own process.
+pub fn guard_change(run: &str, seq: u64, mode: Mode, (at, target): ::control::guards::Change, daemon: ProcessToken, exe: String) -> Record {
+    let decision = Decision { would: model::Verdict::Allow, rule: None, reason: "a pause or an exception changed" };
+    let a = Asked { event: EventKind::NotifyGuardChange, pid: daemon.key.pid, token: daemon, parent: None, exe, target, tag: None, decision, latency_us: 0 };
+    Record { ts: model::rfc3339_utc(at), ..record(run, seq, mode, a) }
 }
 
 /// What the decision log keeps of a file a session creates, at `all` alone:
@@ -2100,10 +2119,11 @@ impl ProgramSecond {
     }
 }
 
-/// How many of the programs each session runs are recorded in a second. What
-/// is past it is dropped and counted, as [`CreateBudget`] does. A script's
-/// session is counted as the one it was started in. An agent started in a
-/// remote login has a count of its own, as its tag names no session further out.
+/// How many of the programs each session runs, and of the starts and ends of
+/// sessions within it, are recorded in a second. What is past it is dropped
+/// and counted, as [`CreateBudget`] does. A script's session is counted as the
+/// one it was started in. An agent started in a remote login has a count of
+/// its own, as its tag names no session further out.
 #[derive(Default)]
 pub struct ProgramBudget {
     slots: HashMap<String, ProgramSecond>,
@@ -2116,6 +2136,17 @@ pub struct ProgramBudget {
 
 impl ProgramBudget {
     pub fn admit(&mut self, tag: &AgentTag, path: &str, now: Instant) -> bool {
+        self.room(tag, Some(path), now)
+    }
+
+    /// Whether the start or the end of the session `tag` may be recorded. Each
+    /// takes the room of a repeat, so a loop of scripts leaves the room that a
+    /// loop of programs does.
+    pub fn admit_session(&mut self, tag: &AgentTag, now: Instant) -> bool {
+        self.room(tag, None, now)
+    }
+
+    fn room(&mut self, tag: &AgentTag, path: Option<&str>, now: Instant) -> bool {
         let session = tag.outer.as_ref().map_or(&tag.session, |o| &o.session);
         if !self.slots.contains_key(session) {
             if self.order.len() >= CREATE_SESSIONS
@@ -2129,15 +2160,18 @@ impl ProgramBudget {
         if now.saturating_duration_since(slot.from) >= CREATE_WINDOW {
             *slot = ProgramSecond::new(now);
         }
-        let before = slot.of.get(path).copied().unwrap_or(0);
-        if slot.all >= PROGRAMS_PER_SECOND || before >= REPEATS_PER_SECOND || (before > 0 && slot.repeats >= ALL_REPEATS_PER_SECOND) {
+        let before = path.map_or(0, |p| slot.of.get(p).copied().unwrap_or(0));
+        let repeat = path.is_none() || before > 0;
+        if slot.all >= PROGRAMS_PER_SECOND || before >= REPEATS_PER_SECOND || (repeat && slot.repeats >= ALL_REPEATS_PER_SECOND) {
             self.dropped += 1;
             self.last.clone_from(session);
             return false;
         }
         slot.all += 1;
-        slot.repeats += u32::from(before > 0);
-        slot.of.insert(path.to_owned(), before + 1);
+        slot.repeats += u32::from(repeat);
+        if let Some(p) = path {
+            slot.of.insert(p.to_owned(), before + 1);
+        }
         true
     }
 
@@ -2155,7 +2189,7 @@ impl ProgramBudget {
 /// The words in which the programs not recorded are said.
 pub fn programs_dropped_line(count: u64, session: &str) -> String {
     format!(
-        "decision log: {count} programs that sessions ran were not recorded since this was last said, the last of them session {session}'s, since a session ran more than {PROGRAMS_PER_SECOND} in a second, one of them more than {REPEATS_PER_SECOND} times, or programs it had run already more than {ALL_REPEATS_PER_SECOND} times; each was judged as ever; said at most once a minute"
+        "decision log: {count} programs that sessions ran, or starts and ends of sessions, were not recorded since this was last said, the last of them session {session}'s, since a session ran more than {PROGRAMS_PER_SECOND} in a second, one of them more than {REPEATS_PER_SECOND} times, or programs it had run already and sessions within it more than {ALL_REPEATS_PER_SECOND} times; each was judged as ever; said at most once a minute"
     )
 }
 
@@ -4226,16 +4260,41 @@ mod tests {
             decision: Decision { would: Verdict::Log, rule: None, reason: "a session starts" },
             latency_us: 0,
         };
-        let with = started("run", 7, Mode::Enforce, asked(), Some("/home/dev/app"));
+        let with = started("run", 7, Mode::Enforce, asked(), Some("/home/dev/app"), None);
         assert_eq!(with.project.as_deref(), Some("/home/dev/app"));
         assert_eq!(with.validate(), Ok(()));
         assert!(serde_json::to_string(&with).unwrap().ends_with(r#","project":"/home/dev/app"}"#));
-        let without = started("run", 7, Mode::Enforce, asked(), None);
+        let without = started("run", 7, Mode::Enforce, asked(), None, None);
         assert_eq!(without.project, None);
         assert!(!serde_json::to_string(&without).unwrap().contains("project"));
         let long = format!("/home/dev/{}", "é".repeat(crate::feed::MAX_TEXT));
-        let cut = started("run", 7, Mode::Enforce, asked(), Some(&long)).project.unwrap();
+        let cut = started("run", 7, Mode::Enforce, asked(), Some(&long), None).project.unwrap();
         assert!(cut.len() <= crate::feed::MAX_TEXT && long.starts_with(&cut), "{}", cut.len());
+        let script = AgentTag { kind: AgentKind::InstallScript, ..t.clone() };
+        let claimed = ClaimedPackage { name: "left-pad".into(), version: Some("1.3.1".into()) };
+        let r = started("run", 7, Mode::Enforce, Asked { tag: Some(script), ..asked() }, None, Some(claimed.clone()));
+        assert_eq!((r.validate(), r.claimed_package), (Ok(()), Some(claimed)));
+    }
+
+    /// A session's end names the session and its last process, and the record
+    /// is one the model accepts.
+    #[test]
+    fn a_sessions_end_is_recorded_by_its_last_process() {
+        let t = session(AgentKind::ClaudeCode);
+        let r = ended("run", 9, Mode::Enforce, crate::procs::token(210, 4), t.clone());
+        assert_eq!(r.validate(), Ok(()));
+        assert_eq!((r.event, r.seq, r.actor.pid, r.agent), (EventKind::NotifySessionEnd, 9, 210, Some(t)));
+    }
+
+    /// A pause is recorded with the time it was found, by the daemon, of no
+    /// session, and the record is one the model accepts.
+    #[test]
+    fn a_pause_is_recorded_by_the_daemon_with_its_own_time() {
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
+        let change = Target::GuardChange { act: model::GuardAct::Given, guard: model::Guard::Pause, path: None, host: None, to: None, uid: Some(1000), until: model::rfc3339_utc_from_unix_secs(1_790_000_600) };
+        let r = guard_change("run", 7, Mode::Enforce, (at, change.clone()), crate::procs::token(77, 0), "/usr/sbin/guardd-linux".into());
+        assert_eq!(r.validate(), Ok(()));
+        assert_eq!((r.ts, r.seq, r.actor.pid, r.agent, r.target), (model::rfc3339_utc(at), 7, 77, None, change));
     }
 
     /// The daemon records a session's start through `started`, with the
@@ -4244,12 +4303,21 @@ mod tests {
     #[test]
     fn the_daemon_records_a_sessions_start_with_the_project_it_noted() {
         let daemon = include_str!("daemon.rs");
-        let at = daemon.find("for (pid, tag, path, at) in started {").expect("the loop over session starts");
+        let at = daemon.find("for (pid, tag, path, at, claimed) in started {").expect("the loop over session starts");
         let body = &daemon[at..at + daemon[at..].find("\n    }\n").expect("its end")];
         let noted = body.find("note_project(projects, pid, &tag, at);").expect("the project is noted");
         let read = body.find("let project = projects.of(&tag.session).map(str::to_owned);").expect("and read for the record");
-        let made = body.find("log.record(decide::started(run, *seq, mode, asked, project.as_deref()));").expect("and kept in it");
+        let made = body.find("log.record(decide::started(run, *seq, mode, asked, project.as_deref(), claimed));").expect("and kept in it");
         assert!(noted < read && read < made, "{noted} {read} {made}");
+        // One left out of the log is known to every rule that one kept is.
+        let limit = body.find("if !programs.admit_session(&tag, Instant::now()) {").expect("held to the budget");
+        for used in ["asked.started(", "n.folders.started(", "note_top(projects, n, &tag);", "note_project("] {
+            assert!(body.find(used).expect(used) < limit, "{used}");
+        }
+        assert!(limit < body.find("*seq += 1;").expect("numbered"), "and leaves no gap in the numbers");
+        let ends = daemon.find("for (last, session) in std::mem::take(&mut procs.sessions_ended) {").expect("the loop over session ends");
+        assert!(at < ends, "a start is written before its end");
+        assert!(daemon[ends..ends + 200].contains("if programs.admit_session(&session, Instant::now()) {"), "an end too");
     }
 
     /// Which files are in a home folder: below `/home/NAME/` or `/root/`,
@@ -4531,6 +4599,20 @@ mod tests {
         let looped = (0..1_000).filter(|i| b.admit(&t, &format!("/tmp/{}", i % 10), t0)).count();
         assert_eq!(looped, 10 + ALL_REPEATS_PER_SECOND as usize);
         assert_eq!((0..90).filter(|i| b.admit(&t, &format!("/usr/bin/{i}"), t0)).count(), 40);
+    }
+
+    /// A loop of scripts, each a session that starts and ends, has half a
+    /// second's room in the session it runs in, and leaves the rest.
+    #[test]
+    fn a_loop_of_scripts_leaves_room_for_the_programs_of_its_session() {
+        let (t0, t, mut b) = (Instant::now(), session(AgentKind::ClaudeCode), ProgramBudget::default());
+        let script = |n: usize| AgentTag { session: format!("{n}.1"), outer: Some(model::Outer { kind: t.kind, session: t.session.clone(), outside: None }), ..session(AgentKind::InstallScript) };
+        assert!(b.admit_session(&t, t0), "the agent's own start");
+        let kept = (0..1_000).filter(|n| b.admit_session(&script(n / 2), t0)).count();
+        assert_eq!(kept, ALL_REPEATS_PER_SECOND as usize - 1);
+        assert_eq!((0..90).filter(|i| b.admit(&t, &format!("/usr/bin/{i}"), t0)).count(), 50);
+        assert_eq!(b.say_drops(t0), Some((951 + 40, t.session.clone())));
+        assert!(b.admit_session(&t, t0 + CREATE_WINDOW), "the agent's own end, in the next second");
     }
 
     /// Sessions started in one have its count, and those counted are bounded.

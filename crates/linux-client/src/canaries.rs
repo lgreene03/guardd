@@ -252,7 +252,7 @@ fn file_of(rec: &Record) -> String {
         Target::File { path, .. } | Target::Socket { path, .. } => path.clone(),
         Target::Move { source, .. } => source.clone(),
         Target::Process(p) | Target::Signal { process: p, .. } => p.path.clone(),
-        Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } | Target::WinRegistry { .. } | Target::WinService { .. } => String::new(),
+        Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } | Target::WinRegistry { .. } | Target::WinService { .. } | Target::GuardChange { .. } => String::new(),
     }
 }
 
@@ -276,6 +276,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,

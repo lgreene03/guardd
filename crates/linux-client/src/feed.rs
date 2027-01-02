@@ -827,6 +827,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,

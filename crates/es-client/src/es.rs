@@ -392,6 +392,8 @@ struct Ctx {
     /// file by its own thread (`guards::spawn`). Empty without `--guards`,
     /// and whenever the file is missing or refused.
     guards: Arc<Mutex<GuardState>>,
+    /// Each that came into force or stopped being in force, not recorded yet.
+    guard_changes: guards::Changes,
     /// AUTH timing and the fail-closed path.
     timing: Timing,
     /// Test only: opens under this prefix wait this long before their
@@ -1571,6 +1573,7 @@ pub fn run(config: Config) -> ExitCode {
         feed,
         login_places: Mutex::default(),
         guards: guard_state,
+        guard_changes: reloader.as_ref().map(guards::Reloader::changes).unwrap_or_default(),
         timing: Timing {
             off: config.no_fail_closed,
             ..Timing::new()
@@ -1737,6 +1740,7 @@ pub fn run(config: Config) -> ExitCode {
     if let Some(r) = reloader {
         r.finish();
     }
+    record_guard_changes(&ctx);
     if let Some(r) = canary_reloader {
         r.finish();
     }
@@ -2263,6 +2267,7 @@ fn wait(ctx: &Ctx, client: &mut Client<'_>, mut protector: Option<&mut Client<'_
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err("the signal thread ended".to_owned()),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        record_guard_changes(ctx);
         exit_if_stuck(ctx);
         if let Some(why) = lock(&ctx.gone).clone() {
             return Err(format!("the Endpoint Security client is gone: {why}"));
@@ -2582,7 +2587,11 @@ fn handle(ctx: &Ctx, client: RawClient, msg: &Message, entry: Instant) {
         }
         Some(Event::NotifyExit(_)) => {
             let token = model_token(&msg.process().audit_token());
-            lock(&ctx.tracker).on_exit(token.key);
+            let ended = lock(&ctx.tracker).on_exit(token.key);
+            if let Some(session) = ended {
+                let stamp = stamp_of(ctx, msg, model::rfc3339_utc(SystemTime::now()));
+                write(ctx, record::build_session_end(stamp, msg.version(), process_info(&msg.process()), session, record::micros(entry.elapsed())));
+            }
             if let Some(ran) = &ctx.ran {
                 lock(ran).ended(token.key, sockets::flows::continuous(msg.raw_mach_time()));
             }
@@ -3509,6 +3518,10 @@ fn on_exec(
     } else {
         Vec::new()
     };
+    let claimed_package = agent
+        .as_ref()
+        .filter(|t| t.root_token == token)
+        .and_then(|t| lineage::claimed_package(t.kind, &path, exec.envs().map(std::ffi::OsStr::as_encoded_bytes)));
     if !credential_env.is_empty() {
         say(
             ctx,
@@ -3555,6 +3568,7 @@ fn on_exec(
         rec.args = crate::saved::kept();
     }
     rec.project = project;
+    rec.claimed_package = claimed_package;
     let mut told = match (&ctx.layers.commands, ran) {
         (Some(c), Some(seen)) => lock(c).tells(&rec, seen),
         _ => Vec::new(),
@@ -9601,6 +9615,17 @@ fn write(ctx: &Ctx, mut rec: model::Record) {
         lock(&ctx.seen).note(rec.seq, &tag.session);
     }
     ctx.writer.log(rec);
+}
+
+/// Record each pause and exception given, ended or run out since the last
+/// call, with the time it was found.
+fn record_guard_changes(ctx: &Ctx) {
+    for (at, change) in guards::take(&ctx.guard_changes) {
+        let token = i32::try_from(ctx.own_pid).ok().and_then(|p| AuditToken::from_pid(p).ok()).map(|t| model_token(&t)).unwrap_or_default();
+        let path = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        let guardd = model::ProcessInfo { pid: ctx.own_pid, token, path, signing_id: None, team_id: None, code: None };
+        write(ctx, record::build_guard_change(stamp(ctx, model::rfc3339_utc(at)), guardd, change));
+    }
 }
 
 /// Queue a line for stdout without blocking; drop it if the queue is full.

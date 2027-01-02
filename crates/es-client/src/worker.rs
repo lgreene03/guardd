@@ -340,7 +340,9 @@ mod tests {
                         Change::Exec { pid, from, to, parent } => {
                             tr.on_exec(&exec(pid, from, to, parent, "/bin/sh"));
                         }
-                        Change::Exit { pid, version } => tr.on_exit(token(pid, version).key),
+                        Change::Exit { pid, version } => {
+                            tr.on_exit(token(pid, version).key);
+                        }
                     }
                     drop(tr);
                     applied.lock().unwrap().push(job.change);

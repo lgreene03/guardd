@@ -97,6 +97,8 @@ pub fn event_name(e: EventKind) -> Option<&'static str> {
         | EventKind::NotifySignal
         | EventKind::NotifyBtmLaunchItemAdd
         | EventKind::NotifyBtmLaunchItemRemove
+        | EventKind::NotifyGuardChange
+        | EventKind::NotifySessionEnd
         | EventKind::NotifyWinFile
         | EventKind::NotifyWinRegistry
         | EventKind::NotifyWinPipe
@@ -271,6 +273,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: SCHEMA,
@@ -388,6 +391,8 @@ mod tests {
             EventKind::NotifySignal,
             EventKind::NotifyBtmLaunchItemAdd,
             EventKind::NotifyBtmLaunchItemRemove,
+            EventKind::NotifyGuardChange,
+            EventKind::NotifySessionEnd,
         ] {
             assert!(!kind.is_auth() && event_name(kind).is_none(), "{kind:?}");
         }

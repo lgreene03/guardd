@@ -31,12 +31,16 @@ Guard’s folder on macOS is `/Library/Application Support/Guard`. Except for th
 Each line holds the time, the program that acted, its session if it is in one, the file or address, the rule and the answer. [The decision log](decision-log.md) describes the format. The level decides which lines are kept:
 
 - **`decisions`** keeps each act that a rule had a part in. That includes your own programs opening a file Guard protects, or putting something in place that starts by itself, although nothing is refused.
-- **`sessions`** adds each program that a session starts. A new Linux install with the analyser on uses it.
+- **`sessions`** adds each program that a session starts, and when the session ended. A new Linux install with the analyser on uses it.
 - **`all`** adds the files a session opens, and more. **On macOS it also records every program started on the Mac, your own among them, and installing with `--analyse` sets it unless you choose a level.** On Linux, what you run outside every session is recorded only where a rule decides it.
 
 **A record can hold a secret.** For some refusals Guard keeps the arguments a program was given: at most 32, and 4 KiB in all. It leaves out what can be nothing but a secret: a password in a URL, a token in a known format, or the value of a setting named as a credential. A secret in another form stays, as does one with a character that a command or a path could hold. The record of blocks keeps the same arguments. Treat both as private.
 
 At the start of an agent’s session on macOS, Guard also records the names of the credential variables in its environment, never their values.
+
+At the start of a package’s install or build script, Guard records the name and version the script’s environment gives for the package, where the log keeps that start.
+
+At every level Guard records each pause and exception: when it was given, ended, ran out or stopped applying, and when it ends. For an exception it also records the account that gave it, the file or server, and whom it covers.
 
 ### In the other records
 
@@ -48,7 +52,7 @@ At the start of an agent’s session on macOS, Guard also records the names of t
 ## Who can read it
 
 - **You** see your own account’s alerts, through `guard log`, the notifier and the menu. The service decides whose they are from the caller’s identity in the kernel, not from what it says.
-- **A session** is shown its own refusals alone. It is never shown the analyser’s alerts, nor that a file was a decoy.
+- **A session** is shown its own refusals alone. It is never shown the analyser’s alerts, nor that a file was a decoy. `guard log` does not show it the records of pauses and exceptions, though it can learn of a pause from `guard status` and from what its own acts met. On Linux without `--decision-log`, records go to the journal, which a session can read where its account can.
 - **Another account** sees none of yours.
 - **Root** can read everything, and so can anyone who can become root.
 
