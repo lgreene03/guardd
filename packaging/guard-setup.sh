@@ -4,7 +4,8 @@
 #
 #   guard-setup install (--from DIR [--expect-sums HEX] | --release DIR)
 #                       [--allow-older] [--handover auto|off]
-#                       [--root SPEC]... [--consumer SPEC]... [--broker-cdhash HEX]
+#                       [--root SPEC... | --no-root] [--consumer SPEC... | --no-consumer]
+#                       [--broker-cdhash HEX]
 #                       [--bind-tools | --no-bind-tools]
 #                       [--filter-cdhash HEX]
 #                       [--log-max-bytes N] [--log-keep K] [--run ID]
@@ -24,12 +25,12 @@
 #                       [--traces off|told|refused]
 #                       [--tripwire off|told|paused|stopped [--tripwire-threshold N] [--tripwire-window-s SECONDS]]
 #                       [--grant-full-disk-access-in-vm]
-#                       [--no-ssh-agent | --ssh-agent-upstream PATH]
+#                       [--ssh-agent | --no-ssh-agent] [--ssh-agent-upstream PATH]
 #                       [--developer USER] [--canaries | --no-canaries]
 #                       [--analyse | --no-analyse]
 #                       [--analyse-detector DETECTOR=off|shadow|told|hold]...
 #                       [--analyser-action off|told|paused [--analyser-hold DETECTOR]...
-#                        [--analyser-per-day N]] [--broker]
+#                        [--analyser-per-day N]] [--broker | --no-broker]
 #   guard-setup uninstall [--receipt-dir DIR] [--export-history DIR | --no-export]
 #                         [--owner UID] [--from-app]
 #   guard-setup bind-tools [--gh] [--yes]
@@ -43,7 +44,13 @@
 # obtained some other way, checks the origin too. A Developer ID check for
 # signed releases is planned, not made. Run again, install ends in the same
 # state. Over an earlier install it is an upgrade: the guards file, the
-# decision logs and the block history stay as they are. Every file goes
+# decision logs and the block history stay as they are, and so does every
+# setting it is not given, those that are not the usual ones named at its end.
+# --broker-cdhash, --filter-cdhash and --run alone are for the one run. To
+# have the default of every setting, uninstall and install. Turning a part off
+# drops what only it uses: --network off, --tripwire off, --content-sessions
+# off and --analyser-action off drop the options that go with each, and
+# --no-analyse the analyser's configuration. Every file goes
 # into position before anything running is stopped, so a failure that far
 # changes nothing and leaves the earlier version untouched; the earlier
 # version is then kept aside until the new guardd not only answers but
@@ -86,22 +93,26 @@
 # refused too; none there means nothing is installed to go below.
 # --allow-older, for root, installs it all the same and says so. It does
 # not lower a signed release's sequence.
-# --root and --consumer add to the built-in rules, in guardd's forms.
+# --root and --consumer add to the built-in rules, in guardd's forms. An
+# upgrade keeps what they added; either given replaces the whole list it added,
+# and --no-root and --no-consumer clear it. kubectl, the Docker CLI and
+# Homebrew's gh are looked for anew each time, so a --consumer that names one
+# is for the one run.
 # --broker installs the credential broker, off unless given: guard-broker,
 # root's own LaunchDaemon, local.guard.broker, started once guardd answers,
 # and guard-cred, the helper git and AWS tools run. Each one's code
 # directory hash is read from the checked copy about to be placed:
 # guard-broker's goes into guardd's broker_cdhash, so its answer socket
 # admits that program alone and R-008 lets it read the broker store,
-# and guard-cred's into guard-broker's own configuration, broker.json. Not
-# kept across an upgrade unless given again: one without it stops the job
+# and guard-cred's into guard-broker's own configuration, broker.json. An
+# upgrade keeps it, each hash read anew. --no-broker stops the job
 # and removes both programs, the job's files and broker.json, and writes no
 # broker_cdhash, so guardd refuses every asker, and guard-broker the store.
 # The store and the grants file stay until uninstall.
 # --broker-cdhash HEX, 40 hex digits, never all zero, is for tests alone:
 # guardd admits as guard-broker the program with that hash instead of the
 # one read, or with no --broker at all, and the install says so. Not kept
-# across an upgrade either.
+# across an upgrade.
 # --filter-cdhash HEX, 40 hex digits, never all zero, needs --network told or
 # on: guardd's channel for the content filter then admits, beside its
 # identifier, only a filter with that code directory hash, so that another ad
@@ -147,8 +158,8 @@
 # --network told or on, which also makes guardd serve the filter's channel,
 # local.guard.network, in its configuration and its launchd job, and off
 # writes neither; the filter that would enforce it is not part of this
-# install either way. An upgrade keeps the installed switches unless one of
-# the three is given.
+# install either way. An upgrade keeps each installed switch that is not
+# given.
 # --other-process says what guardd does with a session's request for the
 # task control port of a process outside it, or to suspend one: refuse it,
 # which is the default, let it through and tell it (told), or leave it alone
@@ -211,8 +222,8 @@
 # given: a session refused --tripwire-threshold different things (5 unless
 # given) within --tripwire-window-s seconds (600 unless given) is told to
 # the developer, or with paused its processes stopped until guard tripwire
-# resume, or with stopped ended; off counts nothing. An upgrade keeps it
-# unless one of the three is given.
+# resume, or with stopped ended; off counts nothing. An upgrade keeps each of
+# the three that is not given.
 # --bind-tools lets Homebrew's gh, whose build has no team, read its own login
 # (R-004) from a session, as its kubectl and Docker CLI read theirs whether it
 # is given or not: by the code directory hash of the build found, so that no
@@ -225,19 +236,19 @@
 # hash and asks before it writes anything, unless --yes is given.
 # Run it after an upgrade of your own, since Homebrew's folders are writable
 # from a session.
-# Guard's SSH agent is on unless --no-ssh-agent says otherwise: two jobs
-# in /Library/LaunchAgents,
-# Guard's proxy, whose socket is each login's SSH_AUTH_SOCK, and the keys'
-# agent behind it, Apple's own ssh-agent -l under Guard's label; Apple's job
-# turned off in the developer's login domain, the list of their disabled
-# jobs kept as found; both jobs loaded into their running login; and
-# guardd's configuration naming them, so that a session's ssh reaches the
-# keys only through the proxy, which refuses its forwarding. The developer
-# is the account --developer names, else the one the installed
-# configuration names, else whoever ran sudo; with none, the agent is left
-# off and install says how to turn it on. --ssh-agent-upstream PATH has the
-# proxy front another agent for the developer, one R-007 knows by its path,
-# such as 1Password's, instead of Apple's. No sudo is needed day to day.
+# Guard's SSH agent is on unless --no-ssh-agent turns it off, which an upgrade
+# keeps until --ssh-agent: two jobs in /Library/LaunchAgents, Guard's proxy,
+# whose socket is each login's SSH_AUTH_SOCK, and the keys' agent behind it,
+# Apple's own ssh-agent -l under Guard's label; Apple's job turned off in the
+# developer's login domain, the list of their disabled jobs kept as found;
+# both jobs loaded into their running login; and guardd's configuration naming
+# them, so that a session's ssh reaches the keys only through the proxy, which
+# refuses its forwarding. The developer is the account --developer names, else
+# the one the installed configuration names, else whoever ran sudo; with none,
+# the agent is left off and install says how to turn it on.
+# --ssh-agent-upstream PATH has the proxy front another agent for the
+# developer, one R-007 knows by its path, such as 1Password's, instead of
+# Apple's. No sudo is needed day to day.
 # Decoy credentials are offered and left off unless
 # --canaries asks for them: the guard command then plants them as the
 # developer, each a new file nothing legitimate reads, records them in
@@ -259,6 +270,7 @@
 # moves and connects of a session, which the log writes at all alone, and at
 # decisions it sees little more than the blocks the developer is already told
 # of (more records, so a larger log: rotated and bounded as the log always is).
+# An upgrade keeps the log's level, unless it turns the analyser on or off.
 # --no-analyse stops it and removes its configuration and plist. An upgrade
 # keeps it as it is unless --analyse or --no-analyse is given.
 # --analyse-detector DETECTOR=STATE, once for each detector, sets that
@@ -270,16 +282,15 @@
 # credential_sweep, the detector of what programs outside every session open,
 # which is off or shadow and in the configuration only where given, since an
 # older analyser refuses a name it does not know. It needs the analyser on,
-# --analyse or one installed. Given, it replaces the configuration's
-# detectors, but that credential_sweep, once off, stays off until it is named;
-# the rest of that file is left as it is, except push, the field
-# that has the analyser send each told and hold alert to guardd and which
-# the analyser has false unless set. With a detector told or hold the
+# --analyse or one installed. Given, it sets that detector and keeps the
+# configuration's others; the rest of that file is left as it is, except push,
+# the field that has the analyser send each told and hold alert to guardd and
+# which the analyser has false unless set. With a detector told or hold the
 # installer writes push true; a new file with none has no push, and a kept
 # one has push set false, so that lowering every detector stops the sending.
 # A kept configuration given no detector option is left as it is, push too.
 # --analyser-action says what guardd does with the analyser's request that a
-# session be paused: off, which is the default and writes nothing, told or
+# session be paused: off, which is the default, told or
 # paused, each needing --analyser-hold DETECTOR for at least one detector,
 # once for each, the only detectors whose requests guardd takes. It writes
 # guardd's analyser object, as guardd checks it: --analyser-hold with the
@@ -900,6 +911,14 @@ analyser_detectors="discovery_burst log_and_folder_sweep staging archive_encode 
 # (control::alert::OUTSIDE_DETECTOR), which is off or shadow: guardd takes no
 # alert of it, and no session can be held for it.
 outside_detector=credential_sweep
+# Each detector the analyser's own configuration gives a state, DETECTOR=STATE
+# a line.
+installed_analyse_states() {
+	for ias_d in $analyser_detectors $outside_detector; do
+		ias_v="$(installed_value "detectors.$ias_d" string "$analyse_config")"
+		case "$ias_v" in off | shadow | told | hold) echo "$ias_d=$ias_v" ;; esac
+	done
+}
 analyser_detector() {
 	for ad_d in $analyser_detectors; do
 		[ "$ad_d" != "$1" ] || return 0
@@ -1125,6 +1144,93 @@ installed_handlers() {
 		echo "$ih_line"
 		ih_n=$((ih_n + 1))
 	done
+}
+# The last of Guard's own entries in the configuration's roots and consumers,
+# which --root's and --consumer's follow: a new one goes before it.
+own_last() {
+	case "$1" in
+	roots) echo "self_test:path:$bin/guard-probe" ;;
+	consumers) echo terraform:team:D38WU7D763:terraform ;;
+	esac
+}
+# The installed configuration's entries added to Guard's own in the list KEY,
+# one a line. The tools find_consumers looks for anew at each install are not
+# among them.
+installed_added() {
+	[ -f "$config" ] || return 0
+	ia_n=0
+	ia_past=no
+	while ia_line="$(plutil -extract "$1.$ia_n" raw -expect string -o - "$config" 2> /dev/null)"; do
+		case "$1:$ia_line" in consumers:kubectl:* | consumers:docker:* | consumers:gh:cdhash:*) ia_n=$((ia_n + 1)) && continue ;; esac
+		[ "$ia_past" = no ] || printf '%s\n' "$ia_line"
+		[ "$ia_line" != "$(own_last "$1")" ] || ia_past=yes
+		ia_n=$((ia_n + 1))
+	done
+}
+# Each setting the installed configuration holds that a first install would
+# not make, as the option that gives it, a line each. Absent, a setting is its
+# usual one, but for the network layer, which is off.
+unusual_settings() {
+	[ -f "$config" ] || return 0
+	us_level=decisions
+	[ ! -f "$analyse_config" ] || us_level=all
+	while IFS=: read -r us_key us_type us_usual us_opt; do
+		us_v="$(installed_value "$us_key" "$us_type")"
+		[ "$us_key" != network.network ] || us_v="${us_v:-off}"
+		[ -n "$us_v" ] && [ "$us_v" != "$us_usual" ] || continue
+		case "$us_type:$us_v:$us_opt" in
+		bool:true:*) echo "--$us_opt" ;;
+		bool:*) ;;
+		*) echo "--$us_opt $us_v" ;;
+		esac
+	done <<EOF
+log_max_bytes:integer:52428800:log-max-bytes
+log_keep:integer:5:log-keep
+log_level:string:$us_level:log-level
+forward_blocks:bool:false:forward-blocks
+footholds.remote:string:told:remote-sessions
+footholds.exposed:string:told:exposed-sessions
+footholds.content:string:off:content-sessions
+network.network:string:told:network
+network.agents_refused:bool:false:network-agents refused
+network.remote:string:told:network-remote
+other_process:string:refused:other-process
+other_process_read:string:refused:other-process-read
+volumes.setting:string:told:volumes
+session_root:string:refused:session-root
+path_lookalike:string:refused:path-lookalike
+session_tools:string:told:session-tools
+disguise:string:told:disguise
+traces:string:refused:traces
+tripwire.setting:string:told:tripwire
+tripwire.threshold:integer:5:tripwire-threshold
+tripwire.window_s:integer:600:tripwire-window-s
+analyser.action:string:off:analyser-action
+analyser.per_day:integer:3:analyser-per-day
+ssh_agent.off:bool:false:no-ssh-agent
+ssh_agent.accounts.0.upstream:string::ssh-agent-upstream
+EOF
+	installed_handlers | sed 's/^/--handler /'
+	installed_analyser_detectors | sed 's/^/--analyser-hold /'
+	installed_volume_own | sed 's/^/--volume-own /'
+	installed_added roots | sed 's/^/--root /'
+	installed_added consumers | sed 's/^/--consumer /'
+	! gh_bound || echo "--bind-tools"
+	[ ! -f "$broker_plist" ] || echo "--broker"
+	if [ -f "$analyse_config" ]; then
+		echo "--analyse"
+		installed_analyse_states | sed -e '/=shadow$/d' -e 's/^/--analyse-detector /'
+	fi
+}
+# What an install says at its end of those BEFORE holds, from
+# unusual_settings, that are so still.
+unusual_kept() {
+	uk_all="$(unusual_settings | while IFS= read -r uk_line; do
+		! printf '%s\n' "$1" | grep -q -x -F -e "$uk_line" || printf '%s, ' "$uk_line"
+	done)"
+	[ -n "$uk_all" ] || return 0
+	echo "   kept from before, and not the usual setting: $(clean "${uk_all%, }")"
+	echo "   for the usual settings throughout, uninstall Guard, which deletes its logs, then install it again"
 }
 # Whether the guardd being installed takes LINE as a content handler's
 # line, as its configuration would, saying why not if not (guardd
@@ -3112,10 +3218,11 @@ cdhash_of() {
 }
 
 # guardd's configuration, from cmd_install's settings, with the remote
-# switch REMOTE. Remote and exposed are written off too, so that an upgrade
-# keeps an off given; but a remote switch still to be written last is left
-# out, as guardd reads off, so that a failure before then is not kept as a
-# choice. Content is written only when on. Stages
+# switch REMOTE. Every setting is written, its default too, so that an install
+# later, whose default may be another, keeps it; but a remote switch still to
+# be written last is left out, as guardd reads off, so that a failure before
+# then is not kept as a choice, and so is what guardd refuses beside a part
+# turned off. Stages
 # $config.new only; a caller still running the earlier version (as
 # remote_last is, every time it calls this) commits it at once with
 # commit_write; cmd_install's own first call stays staged until the rest
@@ -3127,17 +3234,14 @@ write_config() {
 	off:*) ;;
 	*) wc_footholds="\"remote\": \"$1\", " ;;
 	esac
-	if [ "$content" != off ]; then
-		wc_footholds="$wc_footholds\"content\": \"$content\", \"handlers\": $(printf '%s\n' "$handlers" | json_lines), "
-	fi
+	wc_footholds="$wc_footholds\"content\": \"$content\", "
+	[ "$content" = off ] || wc_footholds="$wc_footholds\"handlers\": $(printf '%s\n' "$handlers" | json_lines), "
 	wc_footholds_field=",
   \"footholds\": {$wc_footholds\"exposed\": \"$exposed\"}"
-	# The network layer's switches, written only when not off, agents
-	# told and a remote login told, so that with every one at its
-	# default the configuration is as it always was.
-	wc_network_field=""
-	case "${net:-off}:${net_agents:-told}:${net_remote:-told}" in
-	off:told:told) ;;
+	# The network layer's switches.
+	case "${net:-off}" in
+	off) wc_network_field=",
+  \"network\": {\"network\": \"off\"}" ;;
 	*)
 		wc_agents_refused=false
 		[ "${net_agents:-told}" != refused ] || wc_agents_refused=true
@@ -3158,83 +3262,56 @@ write_config() {
   \"network_filter_cdhash\": \"$filter_cdhash\""
 		;;
 	esac
-	# Another process's task ports (R-033), written only when not its default,
-	# both refused, so that with it the configuration is as
-	# it was.
-	wc_other_field=""
-	case "${other:-refused}:${other_read:-${other:-refused}}" in
-	refused:refused) ;;
-	*) wc_other_field=",
-  \"other_process\": \"${other:-refused}\", \"other_process_read\": \"${other_read:-${other:-refused}}\"" ;;
-	esac
-	# The volumes, written only when not their default, told with none named
-	# as the developer's own, so that with the default the configuration is
-	# as it was.
-	wc_volumes_field=""
-	if [ "${vol:-told}" != told ] || [ -n "$vol_own" ]; then
-		wc_volumes_field=",
+	# Another process's task ports (R-033).
+	wc_other_field=",
+  \"other_process\": \"${other:-refused}\", \"other_process_read\": \"${other_read:-${other:-refused}}\""
+	# The volumes, with those named as the developer's own.
+	wc_volumes_field=",
   \"volumes\": {\"setting\": \"${vol:-told}\", \"own\": $(printf '%s\n' "$vol_own" | json_strings)}"
-	fi
-	# A session's run of sudo and the rest that would make it root (R-042),
-	# written only when not its default, refused.
-	wc_root_field=""
-	case "${session_root:-refused}" in
-	refused) ;;
-	*) wc_root_field=",
-  \"session_root\": \"${session_root:-refused}\"" ;;
-	esac
-	# A file named like Guard's command put on the PATH (R-038), written only
-	# when not its default, refused, so that with it the configuration is as
-	# it was.
-	wc_lookalike_field=""
-	[ "${lookalike:-refused}" = refused ] || wc_lookalike_field=",
-  \"path_lookalike\": \"$lookalike\""
-	# What a session runs (R-103), written only when not its default, told.
-	wc_tools_field=""
-	[ "${tools:-told}" = told ] || wc_tools_field=",
-  \"session_tools\": \"$tools\""
-	# A change to a record of what happened (R-044), the same.
-	wc_traces_field=""
-	[ "${traces:-refused}" = refused ] || wc_traces_field=",
-  \"traces\": \"$traces\""
-	# A disguised name or program (R-045), written only when not its default.
-	wc_disguise_field=""
-	[ "${disguise:-told}" = told ] || wc_disguise_field=",
-  \"disguise\": \"$disguise\""
-	# The tripwire, written only when not its default, told past 5 within
-	# 600 s, so that with its default the configuration is as it was.
-	wc_trip_field=""
-	case "${trip:-told}:${trip_n:-5}:${trip_s:-600}" in
-	told:5:600) ;;
-	off:*) wc_trip_field=",
+	# A session's run of sudo and the rest that would make it root (R-042).
+	wc_root_field=",
+  \"session_root\": \"${session_root:-refused}\""
+	# A file named like Guard's command put on the PATH (R-038).
+	wc_lookalike_field=",
+  \"path_lookalike\": \"${lookalike:-refused}\""
+	# What a session runs (R-103).
+	wc_tools_field=",
+  \"session_tools\": \"${tools:-told}\""
+	# A change to a record of what happened (R-044).
+	wc_traces_field=",
+  \"traces\": \"${traces:-refused}\""
+	# A disguised name or program (R-045).
+	wc_disguise_field=",
+  \"disguise\": \"${disguise:-told}\""
+	# The tripwire.
+	case "${trip:-told}" in
+	off) wc_trip_field=",
   \"tripwire\": {\"setting\": \"off\"}" ;;
 	*) wc_trip_field=",
-  \"tripwire\": {\"setting\": \"$trip\", \"threshold\": $trip_n, \"window_s\": $trip_s}" ;;
+  \"tripwire\": {\"setting\": \"${trip:-told}\", \"threshold\": ${trip_n:-5}, \"window_s\": ${trip_s:-600}}" ;;
 	esac
-	# The analyser's hold, written only when not off, so that with it off the
-	# configuration is as it was; the number a day only when not its default.
-	wc_analyser_field=""
+	# The analyser's hold.
 	case "${an_action:-off}" in
-	off) ;;
-	*)
-		wc_per_day=""
-		[ "${an_per_day:-3}" = 3 ] || wc_per_day=", \"per_day\": $an_per_day"
-		wc_analyser_field=",
-  \"analyser\": {\"action\": \"$an_action\", \"detectors\": $(printf '%s\n' "$an_hold" | json_lines)$wc_per_day}"
-		;;
+	off) wc_analyser_field=",
+  \"analyser\": {\"action\": \"off\"}" ;;
+	*) wc_analyser_field=",
+  \"analyser\": {\"action\": \"$an_action\", \"detectors\": $(printf '%s\n' "$an_hold" | json_lines), \"per_day\": ${an_per_day:-3}}" ;;
 	esac
+	# Guard's SSH agent: left out where it is wanted and could not be made, so
+	# that the next install tries again.
 	wc_agent_field=""
+	[ "${agent_wanted:-yes}" != no ] || wc_agent_field=",
+  \"ssh_agent\": {\"off\": true}"
 	if [ "${agent_on:-no}" = yes ]; then
 		wc_upstream=""
 		[ -z "$agent_upstream" ] || wc_upstream=", \"upstream\": \"$agent_upstream\""
 		wc_agent_field=",
   \"ssh_agent\": {\"accounts\": [{\"uid\": $agent_dev$wc_upstream}], \"socket\": \"$agent_socket\"}"
 	fi
-	# guard-broker's own expected cdhash: written only when --broker reads it
-	# or --broker-cdhash gives it this run, never kept from an earlier
-	# install, as --consumer is not; dropping it on an upgrade fails closed,
-	# since guardd's own answer socket refuses every asker with none
-	# configured, and R-008 refuses guard-broker the store.
+	# guard-broker's own expected cdhash: read from the program installed, or
+	# given by --broker-cdhash, never kept from an earlier install; without
+	# one guardd's answer socket refuses every asker, and R-008 refuses
+	# guard-broker the store.
 	wc_broker_field=""
 	[ -z "$broker_cdhash" ] || wc_broker_field=",
   \"broker_cdhash\": \"$broker_cdhash\""
@@ -3628,18 +3705,22 @@ analyse_delivers() {
 	esac
 	return 1
 }
-# The detectors map of an analyser configuration already there, replaced by
-# analyse_detectors_json's when --analyser-hold or --analyse-detector gave
-# one, and the rest of the file kept except push, which follows the map: true
-# when a detector is told or hold, false when none is. The detector of what runs
-# outside sessions, once off, stays off until it is named. Set on a copy, checked,
-# then renamed over it. A file the owner broke is left as it is, and said.
+# The detectors map of an analyser configuration already there, set by
+# analyse_detectors_json when --analyser-hold or --analyse-detector gave
+# one, each detector neither names kept, but one held that a new list of those
+# held leaves out. The rest of the file is kept except push, which follows the
+# map: true when a detector is told or hold, false when none is. Set on a copy,
+# checked, then renamed over it. A file the owner broke is left as it is, and
+# said.
 analyse_set_detectors() {
 	[ "$an_hold_given" = yes ] || [ -n "$an_states" ] || return 0
-	if [ -z "$(analyse_state_given "$outside_detector")" ] && [ "$(plutil -extract "detectors.$outside_detector" raw -expect string -o - "$analyse_config" 2> /dev/null)" = off ]; then
-		an_states="$an_states$outside_detector=off
+	for asd_line in $(installed_analyse_states); do
+		[ -z "$(analyse_state_given "${asd_line%%=*}")" ] || continue
+		! printf '%s\n' "$an_hold" | grep -q -x -e "${asd_line%%=*}" || continue
+		case "$asd_line:$an_hold_given$an_action_given" in *=hold:yes* | *=hold:*off) continue ;; esac
+		an_states="$an_states$asd_line
 "
-	fi
+	done
 	asd_json="$(analyse_detectors_json)"
 	asd_push=false
 	if analyse_delivers "$asd_json"; then asd_push=true; fi
@@ -3745,7 +3826,7 @@ analyse_step() {
 	fi
 }
 
-# guard-broker, off unless --broker asks, whatever was installed before.
+# guard-broker, off unless --broker asks, and then until --no-broker.
 # With it, the job's files and broker.json, naming guard-cred by the hash
 # read in step 1; without it, those and both programs removed, the job
 # already stopped by stop_all. Its own store and grants file are the
@@ -3794,7 +3875,7 @@ broker_place() {
 		fi
 	done
 	[ -n "$bp_gone" ] || return 0
-	echo "6b. guard-broker, off, since --broker was not given again"
+	echo "6b. guard-broker, off"
 	echo "   removed$bp_gone"
 	[ ! -f "$broker_grants" ] || echo "   kept $broker_grants until uninstall"
 }
@@ -3829,6 +3910,9 @@ finish_install_steps() {
 	remote_last
 }
 
+# An option and its --no- opposite, NAME, given in one command.
+opposite() { die "--$1 and --no-$1 ask for opposite things"; }
+
 cmd_install() {
 	# Set by staging alone: never a program root runs, named by the caller.
 	src=""
@@ -3845,13 +3929,15 @@ cmd_install() {
 	# The content filter's own expected cdhash: given this run, or not
 	# written, never kept from an earlier install.
 	filter_cdhash=""
-	# The credential broker: installed only when asked, every time. The two
+	# The credential broker: as asked, else as installed. The two
 	# hashes are read from its programs as staged.
-	broker=no
+	broker=""
 	broker_read=""
 	helper_cdhash=""
-	max=52428800
-	keep=5
+	no_root=no
+	no_consumer=no
+	max=""
+	keep=""
 	# The decision log keeps guardd's decisions only, unless the
 	# analyser is on, which needs sessions to see more than blocks; the test
 	# suites that score whole runs ask for all (guardd's record::LogLevel).
@@ -3914,9 +4000,10 @@ cmd_install() {
 	grant=no
 	version=unknown
 	was="an unknown version"
-	# Guard's SSH agent, on unless --no-ssh-agent; decided once the payload
-	# is checked, before anything is stopped.
-	agent_wanted=yes
+	# Guard's SSH agent, on unless --no-ssh-agent turned it off; decided once
+	# the payload is checked, before anything is stopped.
+	agent_wanted=""
+	agent_kept=no
 	agent_who=""
 	agent_upstream_given=""
 	agent_on=no
@@ -3931,9 +4018,8 @@ cmd_install() {
 	analyse=""
 	# What guardd does with the analyser's request that a session be paused
 	# (guardd's analyser), off unless asked for, and the states of the
-	# analyser's detectors, NAME=STATE a line. Each option given replaces
-	# what is installed; with none given, an upgrade keeps what the
-	# installed configuration says.
+	# analyser's detectors, NAME=STATE a line; each not given is kept as
+	# installed.
 	an_action=""
 	an_hold=""
 	an_per_day=""
@@ -3952,8 +4038,12 @@ cmd_install() {
 "; shift 2 ;;
 		--bind-tools) bind_tools=yes; shift ;;
 		--no-bind-tools) bind_tools=no; shift ;;
-		--broker) broker=yes; shift ;;
-		--no-ssh-agent) agent_wanted=no; shift ;;
+		--broker) [ "$broker" != no ] || opposite broker; broker=yes; shift ;;
+		--no-broker) [ "$broker" != yes ] || opposite broker; broker=no; shift ;;
+		--ssh-agent) [ "$agent_wanted" != no ] || opposite ssh-agent; agent_wanted=yes; shift ;;
+		--no-ssh-agent) [ "$agent_wanted" != yes ] || opposite ssh-agent; agent_wanted=no; shift ;;
+		--no-root) no_root=yes; shift ;;
+		--no-consumer) no_consumer=yes; shift ;;
 		--ssh-agent-upstream) agent_upstream_given="${2:?--ssh-agent-upstream PATH}"; safe "$agent_upstream_given" --ssh-agent-upstream; shift 2 ;;
 		--developer) agent_who="${2:?--developer USER}"; safe "$agent_who" --developer; shift 2 ;;
 		--remote-sessions) remote="${2:?--remote-sessions off, told or refused}"; shift 2 ;;
@@ -4036,30 +4126,55 @@ cmd_install() {
 	[ -z "$from" ] || [ -z "$release" ] || die "install takes --from or --release, not both"
 	[ -n "$from" ] || [ -n "$release" ] || die "install needs --from DIR or --release DIR"
 	[ -z "$expect_sums" ] || [ -z "$release" ] || die "--expect-sums checks a payload's origin; a release's is its own signature, so the two are not combined"
-	[ "$agent_wanted" = yes ] || [ -z "$agent_upstream_given" ] || die "--no-ssh-agent and --ssh-agent-upstream ask for opposite things"
+	[ "$agent_wanted" != no ] || [ -z "$agent_upstream_given" ] || die "--no-ssh-agent and --ssh-agent-upstream ask for opposite things"
+	[ "$no_root" = no ] || [ -z "$extra_roots" ] || die "--no-root clears the list, so --root may not be given with it"
+	[ "$no_consumer" = no ] || [ -z "$extra_consumers" ] || die "--no-consumer clears the list, so --consumer may not be given with it"
 	case "$max$keep" in *[!0-9]*) die "--log-max-bytes and --log-keep take numbers" ;; esac
-	# The analyser switch: as given, or else kept as it is, read from
-	# whether its configuration already exists, as canaries reads its
-	# register. Resolved before the log level default, below, since the
-	# analyser being on raises it.
-	analyse_kept=no
-	if [ -z "$analyse" ]; then
-		if [ -f "$analyse_config" ]; then analyse=on; else analyse=off; fi
-		analyse_kept=yes
-	fi
-	# decisions by default, all while the analyser is on, unless --log-level
-	# says otherwise either way.
-	if [ -z "$level" ]; then
-		level=decisions
-		[ "$analyse" != on ] || level=all
-	fi
-	case "$level" in decisions | sessions | all) ;; *) die "--log-level is decisions, sessions or all" ;; esac
+	case "$level" in '' | decisions | sessions | all) ;; *) die "--log-level is decisions, sessions or all" ;; esac
 	if [ "$grant" = yes ] && ! sip_off; then
 		die "--grant-full-disk-access-in-vm is only for test VMs with System Integrity Protection off; grant it in System Settings instead"
 	fi
 	# A setting that cannot be read would be taken for one never made.
 	[ ! -f "$config" ] || valid_json "$config" \
 		|| die "$config is damaged, so the settings in it cannot be kept. Nothing was changed. Put the file back from a backup, or remove Guard and install it again with the settings you want"
+	unusual_before="$(unusual_settings 2> /dev/null)"
+	max="${max:-$(installed_value log_max_bytes integer)}"
+	max="${max:-52428800}"
+	keep="${keep:-$(installed_value log_keep integer)}"
+	keep="${keep:-5}"
+	case "$max$keep" in *[!0-9]*) die "$config holds a log size or number that is not one; give --log-max-bytes and --log-keep" ;; esac
+	[ -n "$extra_roots" ] || [ "$no_root" = yes ] || extra_roots="$(installed_added roots)"
+	[ -n "$extra_consumers" ] || [ "$no_consumer" = yes ] || extra_consumers="$(installed_added consumers)"
+	if [ -z "$broker" ]; then
+		broker=no
+		[ ! -f "$broker_plist" ] || broker=yes
+	fi
+	if [ -z "$agent_wanted" ]; then
+		agent_wanted=yes
+		if [ "$(installed_value ssh_agent.off bool)" = true ]; then
+			[ -z "$agent_upstream_given" ] || die "--ssh-agent-upstream names the agent behind Guard's SSH agent, which was turned off; give --ssh-agent too"
+			agent_wanted=no
+			agent_kept=yes
+		fi
+	fi
+	# The analyser switch: as given, or else kept as it is, read from
+	# whether its configuration already exists, as canaries reads its
+	# register. Resolved before the log level, below.
+	analyse_was=off
+	[ ! -f "$analyse_config" ] || analyse_was=on
+	analyse_kept=no
+	if [ -z "$analyse" ]; then
+		analyse="$analyse_was"
+		analyse_kept=yes
+	fi
+	# As installed while the analyser stays as it was, else decisions, or all
+	# with the analyser on.
+	[ -n "$level" ] || [ "$analyse" != "$analyse_was" ] || level="$(installed_value log_level string)"
+	if [ -z "$level" ]; then
+		level=decisions
+		[ "$analyse" != on ] || level=all
+	fi
+	case "$level" in decisions | sessions | all) ;; *) die "$config holds the log level $level, which is not decisions, sessions or all; give --log-level" ;; esac
 	forward_kept=no
 	if [ -z "$forward" ]; then
 		forward="$(installed_forward)"
@@ -4100,16 +4215,11 @@ cmd_install() {
 	exposed="$fc_v"
 	exposed_how="$fc_how"
 	case "$exposed" in off | told | refused) ;; *) die "--exposed-sessions is off, told or refused" ;; esac
-	# The network switches as given, or as installed where nothing is
-	# given.
+	# The network switches, each as given, or as installed.
 	net_kept=no
-	if [ -z "$net$net_agents$net_remote" ]; then
+	if [ -z "$net" ]; then
 		net="$(installed_network network string)"
 		net_kept=yes
-		case "$(installed_network agents_refused bool)" in
-		true) net_agents=refused ;;
-		esac
-		net_remote="$(installed_network remote string)"
 		if [ -z "$net" ] && [ ! -f "$config" ]; then
 			net=told
 			net_kept=no
@@ -4122,6 +4232,11 @@ cmd_install() {
 	fi
 	if [ "$net" = off ] && [ -n "$net_agents$net_remote" ]; then
 		die "--network-agents and --network-remote say how the network layer judges; --network needs told or on too"
+	fi
+	# guardd takes neither with the layer off, so turning it off drops both.
+	if [ "$net" != off ]; then
+		[ -n "$net_agents" ] || [ "$(installed_network agents_refused bool)" != true ] || net_agents=refused
+		net_remote="${net_remote:-$(installed_network remote string)}"
 	fi
 	net_agents="${net_agents:-told}"
 	case "$net_agents" in told | refused) ;; *) die "--network-agents is told or refused" ;; esac
@@ -4207,18 +4322,17 @@ cmd_install() {
 	fi
 	disguise="${disguise:-told}"
 	case "$disguise" in off | told) ;; *) die "--disguise is off or told" ;; esac
-	# The tripwire as given, or as installed where nothing is given.
-	if [ -z "$trip$trip_n$trip_s" ]; then
-		trip="$(installed_tripwire setting string)"
-		trip_n="$(installed_tripwire threshold integer)"
-		trip_s="$(installed_tripwire window_s integer)"
-	fi
+	# The tripwire, each of its three as given, or as installed; guardd takes
+	# no count with it off, so turning it off drops both.
+	trip="${trip:-$(installed_tripwire setting string)}"
 	trip="${trip:-told}"
 	case "$trip" in off | told | paused | stopped) ;; *) die "--tripwire is off, told, paused or stopped" ;; esac
 	if [ "$trip" = off ] && [ -n "$trip_n$trip_s" ]; then
 		die "--tripwire-threshold and --tripwire-window-s set the tripwire's count; with --tripwire off nothing is counted"
 	fi
+	trip_n="${trip_n:-$(installed_tripwire threshold integer)}"
 	trip_n="${trip_n:-5}"
+	trip_s="${trip_s:-$(installed_tripwire window_s integer)}"
 	trip_s="${trip_s:-600}"
 	# No leading zero, which the configuration's JSON
 	# cannot hold, so the install never stops guardd to write one.
@@ -4470,7 +4584,7 @@ EOF
 		"openclaw:script:/node_modules/openclaw/openclaw.mjs" \
 		"openclaw:script:/node_modules/openclaw/dist/index.js" \
 		"openclaw:script:/node_modules/openclaw/dist/entry.js" \
-		install_script:npm build_script:cargo build_script:python build_script:ruby "self_test:path:$bin/guard-probe" "$extra_roots" | json_lines)"
+		install_script:npm build_script:cargo build_script:python build_script:ruby "$(own_last roots)" "$extra_roots" | awk '!seen[$0]++' | json_strings)"
 	# kubectl, the Docker CLI and, where asked, gh, bound only from where
 	# find_consumers says.
 	bind_gh="${bind_tools:-no}"
@@ -4483,6 +4597,9 @@ EOF
 	case "$only_gh/$found_consumers" in
 	?*/*gh:cdhash:*) echo "   Homebrew's gh stays bound, as it was installed; --no-bind-tools unbinds it" ;;
 	esac
+	for co_was in $(installed_consumers | grep -e '^kubectl:' -e '^docker:'); do
+		printf '%s\n' "$found_consumers$extra_consumers" | grep -q -x -F -e "$co_was" || echo "   NOTE: $(clean "$co_was") is no longer bound, since that build is not found now; --consumer $(clean "$co_was") binds it"
+	done
 	# ssh is bound for the SSH agent alone: from a session it may connect
 	# to the developer's agent (R-007) and link its multiplexing sockets in
 	# ~/.ssh, but no tool opens an SSH key from a session, ssh included,
@@ -4496,7 +4613,7 @@ EOF
 	consumers="$(printf '%s\n' \
 		ssh:platform:com.apple.ssh git:platform:com.apple.git gh:team:VEKTX9H2N7:gh \
 		aws:team:94KV3E626L:7d7ae5-aws netrc:platform:com.apple.curl netrc:platform:com.apple.git-remote-http \
-		terraform:team:D38WU7D763:terraform "$found_consumers" "$extra_consumers" | json_lines)"
+		"$(own_last consumers)" "$found_consumers" "$extra_consumers" | awk '!seen[$0]++' | json_strings)"
 	run_field=""
 	[ -z "$run" ] || run_field=",
   \"run\": \"$run\""
@@ -4580,6 +4697,8 @@ EOF
 		echo "   Guard's SSH agent, for uid $agent_dev: from its sessions guardd refuses every SSH agent socket behind Guard's proxy, ssh included, and the proxy refuses a session's forwarding"
 	elif [ -n "$agent_why" ]; then
 		echo "   NOTE: Guard's SSH agent is not installed: $agent_why"
+	elif [ "$agent_kept" = yes ]; then
+		echo "   Guard's SSH agent is off, kept from the installed configuration; --ssh-agent turns it on"
 	else
 		echo "   Guard's SSH agent is off, as --no-ssh-agent asks"
 	fi
@@ -4875,6 +4994,7 @@ EOF
 				exit 1
 			}
 			echo "   every Guard confirmation and password prompt starts with your phrase, four words only you can see: run guard phrase from your own terminal; one that does not is not Guard's"
+			unusual_kept "$unusual_before"
 			say "Guard $version is installed and running as pid $(daemon_pid)"
 			return 0
 		fi
@@ -4893,6 +5013,7 @@ EOF
 				: > "$previous/unknown-exit"
 			fi
 			finish_install_steps || echo "   NOTE: guardd did not answer with the remote switch on, so it is off, unchanged by whether it enforces"
+			unusual_kept "$unusual_before"
 			say "Guard $version is installed and running as pid $(daemon_pid), but whether it enforces could not be shown"
 			exit 6
 		fi

@@ -2323,19 +2323,18 @@ else
 fi
 # Remote logins and listeners' children are told unless asked otherwise, on a
 # fresh install and over one from before that default, which wrote no switch
-# that was off; content handlers' children stay off. On a fresh one the
-# network layer's line comes after theirs.
-told_both='  "footholds": {"remote": "told", "exposed": "told"}'
+# that was off; content handlers' children stay off.
+told_both='  "footholds": {"remote": "told", "content": "off", "exposed": "told"},'
 fresh_root
 rm "$fr/Guard/guardd.json"
 s1="$(fake_install)"
-line1="$(grep -c -xF "$told_both," "$fr/Guard/guardd.json")"
+line1="$(grep -c -xF "$told_both" "$fr/Guard/guardd.json")"
 said1="$(grep -c -F "the default, as none is installed; --" "$here/out")"
 fresh_root
 s2="$(fake_install)"
 line2="$(grep -c -xF "$told_both" "$fr/Guard/guardd.json")"
 said2="$(grep -c -F "the default, as none is installed; --" "$here/out")"
-if [ "$s1$s2" = 00 ] && [ "$line1$line2$said1$said2" = 1122 ] && ! grep -q content "$fr/Guard/guardd.json" \
+if [ "$s1$s2" = 00 ] && [ "$line1$line2$said1$said2" = 1122 ] \
 	&& plutil -convert xml1 -o /dev/null "$fr/Guard/guardd.json" > /dev/null 2>&1; then
 	ok "a fresh install and an upgrade from before the default turn remote and exposed on, told, leave content off, and say so"
 else
@@ -2344,9 +2343,9 @@ fi
 # An off given for either is written, so an upgrade keeps it as given.
 fresh_root
 s1="$(fake_install --remote-sessions off --exposed-sessions off)"
-line1="$(grep -c -xF '  "footholds": {"remote": "off", "exposed": "off"}' "$fr/Guard/guardd.json")"
+line1="$(grep -c -xF '  "footholds": {"remote": "off", "content": "off", "exposed": "off"},' "$fr/Guard/guardd.json")"
 s2="$(fake_install)"
-line2="$(grep -c -xF '  "footholds": {"remote": "off", "exposed": "off"}' "$fr/Guard/guardd.json")"
+line2="$(grep -c -xF '  "footholds": {"remote": "off", "content": "off", "exposed": "off"},' "$fr/Guard/guardd.json")"
 said="$(grep -c -E "^   kept from the installed configuration; --(remote|exposed)-sessions told turns it on$" "$here/out")"
 if [ "$s1$s2" = 00 ] && [ "$line1$line2$said" = 112 ] && ! grep -q '^12\.' "$here/out" \
 	&& plutil -convert xml1 -o /dev/null "$fr/Guard/guardd.json" > /dev/null 2>&1; then
@@ -2358,7 +2357,7 @@ fi
 # so the next install takes the default again rather than keeping a failure.
 fresh_root
 s1="$(REMOTE_UNANSWERED=yes fake_install)"
-line1="$(grep -c -xF '  "footholds": {"exposed": "told"}' "$fr/Guard/guardd.json")"
+line1="$(grep -c -xF '  "footholds": {"content": "off", "exposed": "told"},' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "but with the remote switch off: guardd did not answer with it on" "$here/out")"
 s2="$(fake_install)"
 line2="$(grep -c -xF "$told_both" "$fr/Guard/guardd.json")"
@@ -2392,11 +2391,11 @@ fi
 # Each flag still sets its switch either way over an installed one.
 fresh_root
 s1="$(fake_install --remote-sessions refused --exposed-sessions refused)"
-line1="$(grep -c -xF '  "footholds": {"remote": "refused", "exposed": "refused"}' "$fr/Guard/guardd.json")"
+line1="$(grep -c -xF '  "footholds": {"remote": "refused", "content": "off", "exposed": "refused"},' "$fr/Guard/guardd.json")"
 s2="$(fake_install --remote-sessions off)"
-line2="$(grep -c -xF '  "footholds": {"remote": "off", "exposed": "refused"}' "$fr/Guard/guardd.json")"
+line2="$(grep -c -xF '  "footholds": {"remote": "off", "content": "off", "exposed": "refused"},' "$fr/Guard/guardd.json")"
 s3="$(fake_install --remote-sessions told --exposed-sessions off)"
-line3="$(grep -c -xF '  "footholds": {"remote": "told", "exposed": "off"}' "$fr/Guard/guardd.json")"
+line3="$(grep -c -xF '  "footholds": {"remote": "told", "content": "off", "exposed": "off"},' "$fr/Guard/guardd.json")"
 if [ "$s1$s2$s3" = 000 ] && [ "$line1$line2$line3" = 111 ]; then
 	ok "--remote-sessions and --exposed-sessions each still turn their switch on or off over an installed one"
 else
@@ -2405,7 +2404,7 @@ fi
 for setting in told refused; do
 	fresh_root
 	s="$(fake_install --remote-sessions "$setting")"
-	if [ "$s" = 0 ] && grep -qxF "  \"footholds\": {\"remote\": \"$setting\", \"exposed\": \"told\"}" "$fr/Guard/guardd.json" \
+	if [ "$s" = 0 ] && grep -qxF "  \"footholds\": {\"remote\": \"$setting\", \"content\": \"off\", \"exposed\": \"told\"}," "$fr/Guard/guardd.json" \
 		&& plutil -convert xml1 -o /dev/null "$fr/Guard/guardd.json" > /dev/null 2>&1 \
 		&& grep -qF "what an SSH login runs is a session of its own, $setting" "$here/out"; then
 		ok "--remote-sessions $setting writes the switch into a configuration that is valid JSON, and says so"
@@ -2420,7 +2419,7 @@ s1="$(fake_install)"
 kept="$(grep -c -xF "$told_both" "$fr/Guard/guardd.json")"
 said="$(grep -c -F "kept from the installed configuration; --remote-sessions off turns it off" "$here/out")"
 s2="$(fake_install --remote-sessions off)"
-if [ "$s1$s2" = 00 ] && [ "$kept$said" = 11 ] && grep -qxF '  "footholds": {"remote": "off", "exposed": "told"}' "$fr/Guard/guardd.json"; then
+if [ "$s1$s2" = 00 ] && [ "$kept$said" = 11 ] && grep -qxF '  "footholds": {"remote": "off", "content": "off", "exposed": "told"},' "$fr/Guard/guardd.json"; then
 	ok "an upgrade keeps the remote switch as installed, and --remote-sessions off turns it off"
 else
 	bad "an upgrade over the remote switch: status $s1 $s2, kept $kept, said $said, $(cat "$fr/Guard/guardd.json" "$here/out")"
@@ -2442,7 +2441,7 @@ else
 fi
 fresh_root
 s="$(fake_install --content-sessions told --handler stand-in=own:platform:com.apple.caffeinate --handler stand-in=child:platform:com.apple.time)"
-if [ "$s" = 0 ] && grep -qxF '  "footholds": {"remote": "told", "content": "told", "handlers": ["stand-in=own:platform:com.apple.caffeinate", "stand-in=child:platform:com.apple.time"], "exposed": "told"}' "$fr/Guard/guardd.json" \
+if [ "$s" = 0 ] && grep -qxF '  "footholds": {"remote": "told", "content": "told", "handlers": ["stand-in=own:platform:com.apple.caffeinate", "stand-in=child:platform:com.apple.time"], "exposed": "told"},' "$fr/Guard/guardd.json" \
 	&& plutil -convert xml1 -o /dev/null "$fr/Guard/guardd.json" > /dev/null 2>&1 \
 	&& grep -qF "what a named content handler starts is a session of its own, told" "$here/out"; then
 	ok "--content-sessions told and two --handler lines write both into a configuration that is valid JSON, and say so"
@@ -2451,10 +2450,10 @@ else
 fi
 # An upgrade keeps the content switch and its handlers, beside the remote one.
 s1="$(fake_install --remote-sessions refused)"
-both='  "footholds": {"remote": "refused", "content": "told", "handlers": ["stand-in=own:platform:com.apple.caffeinate", "stand-in=child:platform:com.apple.time"], "exposed": "told"}'
+both='  "footholds": {"remote": "refused", "content": "told", "handlers": ["stand-in=own:platform:com.apple.caffeinate", "stand-in=child:platform:com.apple.time"], "exposed": "told"},'
 kept="$(grep -c -xF "$both" "$fr/Guard/guardd.json")"
 s2="$(fake_install --content-sessions off)"
-if [ "$s1$s2" = 00 ] && [ "$kept" = 1 ] && grep -qxF '  "footholds": {"remote": "refused", "exposed": "told"}' "$fr/Guard/guardd.json"; then
+if [ "$s1$s2" = 00 ] && [ "$kept" = 1 ] && grep -qxF '  "footholds": {"remote": "refused", "content": "off", "exposed": "told"},' "$fr/Guard/guardd.json"; then
 	ok "an upgrade keeps the content switch and its handlers, and --content-sessions off drops both"
 else
 	bad "an upgrade over the content switch: status $s1 $s2, kept $kept, $(cat "$fr/Guard/guardd.json" "$here/out")"
@@ -2466,31 +2465,32 @@ said="$(grep -c -F "what a program listening beyond loopback starts is a session
 s2="$(fake_install)"
 line2="$(grep -c -xF "$told_both" "$fr/Guard/guardd.json")"
 s3="$(fake_install --exposed-sessions off)"
-if [ "$s1$s2$s3" = 000 ] && [ "$line1$said$line2" = 111 ] && grep -qxF '  "footholds": {"remote": "told", "exposed": "off"}' "$fr/Guard/guardd.json"; then
+if [ "$s1$s2$s3" = 000 ] && [ "$line1$said$line2" = 111 ] && grep -qxF '  "footholds": {"remote": "told", "content": "off", "exposed": "off"},' "$fr/Guard/guardd.json"; then
 	ok "--exposed-sessions told writes the switch, an upgrade keeps it, and off turns it off"
 else
 	bad "--exposed-sessions: status $s1 $s2 $s3, lines $line1 $said $line2, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 # The probing tripwire: told past 5 within 600 s is its
-# default and writes nothing; any other setting is written whole, kept by an
-# upgrade, and told again turns it back to the default.
+# default; each setting is written whole, the default too, and kept by an
+# upgrade, its count with it when the setting alone is given.
 s1="$(fake_install)"
-none="$(grep -c tripwire "$fr/Guard/guardd.json")"
+def="$(grep -c -xF '  "tripwire": {"setting": "told", "threshold": 5, "window_s": 600},' "$fr/Guard/guardd.json")"
 s2="$(fake_install --tripwire paused --tripwire-threshold 3 --tripwire-window-s 60)"
-line1="$(grep -c -xF '  "tripwire": {"setting": "paused", "threshold": 3, "window_s": 60}' "$fr/Guard/guardd.json")"
+line1="$(grep -c -xF '  "tripwire": {"setting": "paused", "threshold": 3, "window_s": 60},' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "the probing tripwire: paused, past 3 different refusals of a session within 60 s" "$here/out")"
 s3="$(fake_install)"
-line2="$(grep -c -xF '  "tripwire": {"setting": "paused", "threshold": 3, "window_s": 60}' "$fr/Guard/guardd.json")"
+line2="$(grep -c -xF '  "tripwire": {"setting": "paused", "threshold": 3, "window_s": 60},' "$fr/Guard/guardd.json")"
 s4="$(fake_install --tripwire told)"
-if [ "$s1$s2$s3$s4" = 0000 ] && [ "$none" = 0 ] && [ "$line1$said$line2" = 111 ] && ! grep -q tripwire "$fr/Guard/guardd.json"; then
-	ok "--tripwire paused writes the setting whole, an upgrade keeps it, and told, the default, writes nothing"
+if [ "$s1$s2$s3$s4" = 0000 ] && [ "$def" = 1 ] && [ "$line1$said$line2" = 111 ] \
+	&& grep -qxF '  "tripwire": {"setting": "told", "threshold": 3, "window_s": 60},' "$fr/Guard/guardd.json"; then
+	ok "--tripwire paused writes the setting whole, an upgrade keeps it, told alone keeps its count, and the default is written too"
 else
-	bad "--tripwire: status $s1 $s2 $s3 $s4, none $none, lines $line1 $said $line2, $(cat "$fr/Guard/guardd.json" "$here/out")"
+	bad "--tripwire: status $s1 $s2 $s3 $s4, default $def, lines $line1 $said $line2, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 s1="$(fake_install --tripwire off)"
-off="$(grep -c -xF '  "tripwire": {"setting": "off"}' "$fr/Guard/guardd.json")"
+off="$(grep -c -xF '  "tripwire": {"setting": "off"},' "$fr/Guard/guardd.json")"
 # A leading zero, which the configuration's JSON
 # cannot hold, is refused before anything is stopped.
 for bad in "--tripwire refused" "--tripwire-threshold 65" "--tripwire-threshold 0" "--tripwire-window-s 0" "--tripwire-window-s 86401" "--tripwire-threshold x" "--tripwire off --tripwire-threshold 3" "--tripwire-threshold 05" "--tripwire-window-s 0600"; do
@@ -2608,27 +2608,26 @@ else
 	bad "the twelve detectors: control names $rust_twelve, the installer $sh_twelve, the test $dt_twelve"
 fi
 
-# Absent is the action off: nothing is written, and the action off written
-# says so and writes nothing either.
+# The action is off unless asked for, and off is written as off either way.
 fresh_root
 s1="$(fake_install)"
-none1="$(grep -c analyser "$fr/Guard/guardd.json")"
+off1="$(grep -c -xF '  "analyser": {"action": "off"}' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "the analyser's hold: off, so guardd takes no request of the analyser's that a session be paused" "$here/out")"
 s2="$(fake_install --analyser-action off)"
-none2="$(grep -c analyser "$fr/Guard/guardd.json")"
+off2="$(grep -c -xF '  "analyser": {"action": "off"}' "$fr/Guard/guardd.json")"
 st="$(fake_status)"
-if [ "$s1$s2" = 00 ] && [ "$none1$none2$said" = 001 ] && daemon_takes "$fr/Guard/guardd.json" \
+if [ "$s1$s2" = 00 ] && [ "$off1$off2$said" = 111 ] && daemon_takes "$fr/Guard/guardd.json" \
 	&& printf '%s\n' "$st" | grep -qxF "analyser hold: off, so guardd takes no request of the analyser's that a session be paused; the analyser is not installed, so it may be run by hand only"; then
-	ok "with no analyser option the action is off, nothing is written, and status says so and that the analyser is not installed"
+	ok "with no analyser option the action is off and written so, and status says so and that the analyser is not installed"
 else
-	bad "the analyser's hold absent: status $s1 $s2, written $none1$none2, said $said, $(cat "$fr/Guard/guardd.json"), status said: $(printf '%s\n' "$st" | grep 'analyser hold')"
+	bad "the analyser's hold absent: status $s1 $s2, written $off1$off2, said $said, $(cat "$fr/Guard/guardd.json"), status said: $(printf '%s\n' "$st" | grep 'analyser hold')"
 fi
 
-# The object is written whole, the number a day only when it is not 3, and
-# what is written is what guardd takes; no analyser option makes no analyser.
+# The object is written whole, and what is written is what guardd takes; no
+# analyser option makes no analyser.
 fresh_root
 s1="$(fake_install --analyser-action paused --analyser-hold staging --analyser-hold masquerade)"
-line1="$(grep -c -xF '  "analyser": {"action": "paused", "detectors": ["staging", "masquerade"]}' "$fr/Guard/guardd.json")"
+line1="$(grep -c -xF '  "analyser": {"action": "paused", "detectors": ["staging", "masquerade"], "per_day": 3}' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "the analyser's hold: paused, for staging, masquerade, at most 3 a day" "$here/out")"
 takes1="$(daemon_takes "$fr/Guard/guardd.json" && echo yes)"
 st="$(fake_status)"
@@ -2639,13 +2638,13 @@ line3="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["database_r
 s4="$(fake_install --analyser-per-day 1)"
 line4="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["database_reads"], "per_day": 1}' "$fr/Guard/guardd.json")"
 s5="$(fake_install --analyser-per-day 3)"
-line5="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["database_reads"]}' "$fr/Guard/guardd.json")"
+line5="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["database_reads"], "per_day": 3}' "$fr/Guard/guardd.json")"
 st5="$(fake_status)"
 if [ "$s1$s2$s3$s4$s5" = 00000 ] && [ "$line1$said$line2$line3$line4$line5" = 111111 ] && [ "$takes1" = yes ] && daemon_takes "$fr/Guard/guardd.json" \
 	&& [ ! -e "$fr/Guard/analyse.json" ] \
 	&& printf '%s\n' "$st" | grep -qxF "analyser hold: paused, for staging, masquerade, at most 3 a day; the analyser is not installed, so it may be run by hand only" \
 	&& printf '%s\n' "$st5" | grep -qxF "analyser hold: told, for database_reads, at most 3 a day; the analyser is not installed, so it may be run by hand only"; then
-	ok "--analyser-action, --analyser-hold and --analyser-per-day write the object whole, 3 a day is not written, and guardd takes what is written"
+	ok "--analyser-action, --analyser-hold and --analyser-per-day write the object whole, 3 a day too, and guardd takes what is written"
 else
 	bad "the analyser object: status $s1$s2$s3$s4$s5, lines $line1$said$line2$line3$line4$line5, takes $takes1, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
@@ -2667,12 +2666,12 @@ l4="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["archive_encod
 s5="$(fake_install --analyser-per-day 9)"
 l5="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["archive_encode"], "per_day": 9}' "$fr/Guard/guardd.json")"
 s6="$(fake_install --analyser-action off)"
-l6="$(grep -c analyser "$fr/Guard/guardd.json")"
+l6="$(grep -c -xF '  "analyser": {"action": "off"}' "$fr/Guard/guardd.json")"
 s7="$(fake_install)"
-l7="$(grep -c analyser "$fr/Guard/guardd.json")"
+l7="$(grep -c -xF '  "analyser": {"action": "off"}' "$fr/Guard/guardd.json")"
 s8="$(fake_install --analyser-action told --analyser-hold staging)"
-l8="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["staging"]}' "$fr/Guard/guardd.json")"
-if [ "$s1$s2$s3$s4$s5$s6$s7$s8" = 00000000 ] && [ "$l1$l2$kept$l3$l4$l5$l6$l7$l8" = 111111001 ] && daemon_takes "$fr/Guard/guardd.json" \
+l8="$(grep -c -xF '  "analyser": {"action": "told", "detectors": ["staging"], "per_day": 3}' "$fr/Guard/guardd.json")"
+if [ "$s1$s2$s3$s4$s5$s6$s7$s8" = 00000000 ] && [ "$l1$l2$kept$l3$l4$l5$l6$l7$l8" = 111111111 ] && daemon_takes "$fr/Guard/guardd.json" \
 	&& printf '%s\n' "$st" | grep -qxF "analyser hold: paused, for staging, masquerade, at most 5 a day; the analyser is not installed, so it may be run by hand only"; then
 	ok "an upgrade keeps the action, the list and the number a day as installed; each given replaces its own, and the action off drops them all"
 else
@@ -2816,7 +2815,7 @@ fi
 # says so before anything is stopped, and giving the option replaces it.
 fresh_root
 s0="$(fake_install)"
-plutil -insert analyser -json '{"action":"bogus"}' "$fr/Guard/guardd.json"
+plutil -replace analyser -json '{"action":"bogus"}' "$fr/Guard/guardd.json"
 rf_fail=""
 try "the installed configuration's analyser action is bogus, not off, told or paused; give --analyser-action to replace it"
 st="$(fake_status)"
@@ -2877,8 +2876,8 @@ else
 	bad "a kept hold into a new analyser configuration: status $s1$s2, $absent, $(cat "$fr/Guard/analyse.json" 2> /dev/null)"
 fi
 
-# An analyser configuration already there is the owner's: only its detectors
-# are replaced, and only when the hold or a state is given; a plain upgrade
+# An analyser configuration already there is the owner's: only the detectors
+# the hold or a state names are set; a plain upgrade
 # leaves every byte; one that does not parse is left as it is, and said.
 fresh_root
 s0="$(fake_install --analyse)"
@@ -2896,9 +2895,9 @@ sum3="$(cksum < "$fr/Guard/analyse.json")"
 s4="$(fake_install --analyse-detector staging=told)"
 states4="$(detector_state "$fr/Guard/analyse.json" database_reads) $(detector_state "$fr/Guard/analyse.json" staging) $(detector_state "$fr/Guard/analyse.json" masquerade)"
 leftover="$(cd "$fr/Guard" && find . -name '*.new' | head -n 1)"
-if [ "$s0$s1$s2$s3$s4" = 00000 ] && [ "$mine" = "30 true off" ] && [ "$states1" = "hold shadow shadow" ] && [ "$sum1" = "$sum2" ] && [ "$sum1" = "$sum3" ] \
-	&& [ "$states4" = "hold told shadow" ] && [ "$mode" = 644 ] && [ -z "$leftover" ] && analyse_takes "$fr/Guard/analyse.json"; then
-	ok "an analyser configuration already there has only its detectors replaced, when the hold or a state is given, and a plain upgrade leaves it byte for byte"
+if [ "$s0$s1$s2$s3$s4" = 00000 ] && [ "$mine" = "30 true off" ] && [ "$states1" = "hold told off" ] && [ "$sum1" = "$sum2" ] && [ "$sum1" = "$sum3" ] \
+	&& [ "$states4" = "hold told told" ] && [ "$mode" = 644 ] && [ -z "$leftover" ] && analyse_takes "$fr/Guard/analyse.json"; then
+	ok "an analyser configuration already there has only the detectors given set, the others and the rest kept, and a plain upgrade leaves it byte for byte"
 else
 	bad "an existing analyser configuration: status $s0$s1$s2$s3$s4, mine $mine, states $states1 / $states4, $sum1 $sum2 $sum3, mode $mode, left $leftover, $(cat "$fr/Guard/analyse.json")"
 fi
@@ -3227,18 +3226,19 @@ else
 	bad "an unsigned guard: status $s, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
-# The network layer's switches: off writes nothing;
+# The network layer's switches: off is written alone;
 # --network on with --network-agents and --network-remote writes all
 # three whole, kept by an upgrade, and off turns it off again.
 # The switches' line is read as text: with the filter's service named it is
 # followed by a comma.
+net_off='  "network": {"network": "off"},'
 s1="$(fake_install --network on --network-agents refused --network-remote refused)"
 line1="$(grep -c -F '  "network": {"network": "on", "agents_refused": true, "remote": "refused"}' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "where a session's connections and sends go is recorded, on" "$here/out")"
 s2="$(fake_install)"
 line2="$(grep -c -F '  "network": {"network": "on", "agents_refused": true, "remote": "refused"}' "$fr/Guard/guardd.json")"
 s3="$(fake_install --network off)"
-if [ "$s1$s2$s3" = 000 ] && [ "$line1$said$line2" = 111 ] && ! grep -q '"network"' "$fr/Guard/guardd.json"; then
+if [ "$s1$s2$s3" = 000 ] && [ "$line1$said$line2" = 111 ] && grep -qxF "$net_off" "$fr/Guard/guardd.json"; then
 	ok "--network on writes the switches whole, an upgrade keeps them, and off turns it off"
 else
 	bad "--network: status $s1 $s2 $s3, lines $line1 $said $line2, $(cat "$fr/Guard/guardd.json" "$here/out")"
@@ -3259,7 +3259,7 @@ fresh_root
 # With no configuration there already the layer is told; over one that holds
 # no switches it stays off, as it was.
 s1="$(fake_install)"
-kept="$(grep -c '"network"' "$fr/Guard/guardd.json")"
+kept="$(grep -c -xF "$net_off" "$fr/Guard/guardd.json")"
 fresh_root
 unlink "$fr/Guard/guardd.json"
 s2="$(fake_install)"
@@ -3267,7 +3267,7 @@ line="$(grep -c -F '  "network": {"network": "told", "agents_refused": false, "r
 fresh_root
 unlink "$fr/Guard/guardd.json"
 s3="$(fake_install --network off)"
-if [ "$s1$s2$s3" = 000 ] && [ "$kept" = 0 ] && [ "$line" = 1 ] && ! grep -q '"network"' "$fr/Guard/guardd.json"; then
+if [ "$s1$s2$s3" = 000 ] && [ "$kept" = 1 ] && [ "$line" = 1 ] && grep -qxF "$net_off" "$fr/Guard/guardd.json"; then
 	ok "a fresh install tells of connections, one over a configuration without the switches does not, and --network off is kept to"
 else
 	bad "--network by default: status $s1 $s2 $s3, kept $kept, line $line, $(cat "$fr/Guard/guardd.json" "$here/out")"
@@ -3360,34 +3360,35 @@ else
 fi
 fresh_root
 # Another process's task ports (R-033): both refused is
-# the default and writes nothing; any other pair is written whole, kept by an
-# upgrade, and the default given again writes nothing.
+# the default; each pair is written whole, the default too, and kept by an
+# upgrade.
+op_def='  "other_process": "refused", "other_process_read": "refused",'
 s1="$(fake_install)"
-none="$(grep -c other_process "$fr/Guard/guardd.json")"
+def="$(grep -c -xF "$op_def" "$fr/Guard/guardd.json")"
 said="$(grep -c -F "a session's request for another process's task control port, or to suspend it: refused; for its task read port: refused" "$here/out")"
 s2="$(fake_install --other-process told)"
-told="$(grep -c -xF '  "other_process": "told", "other_process_read": "told"' "$fr/Guard/guardd.json")"
+told="$(grep -c -xF '  "other_process": "told", "other_process_read": "told",' "$fr/Guard/guardd.json")"
 s3="$(fake_install)"
-kept="$(grep -c -xF '  "other_process": "told", "other_process_read": "told"' "$fr/Guard/guardd.json")"
+kept="$(grep -c -xF '  "other_process": "told", "other_process_read": "told",' "$fr/Guard/guardd.json")"
 keptsaid="$(grep -c -F "kept from the installed configuration; --other-process refused --other-process-read refused gives the default" "$here/out")"
 s4="$(fake_install --other-process refused --other-process-read told)"
-both="$(grep -c -xF '  "other_process": "refused", "other_process_read": "told"' "$fr/Guard/guardd.json")"
+both="$(grep -c -xF '  "other_process": "refused", "other_process_read": "told",' "$fr/Guard/guardd.json")"
 s5="$(fake_install --other-process-read off)"
-off_read="$(grep -c -xF '  "other_process": "refused", "other_process_read": "off"' "$fr/Guard/guardd.json")"
+off_read="$(grep -c -xF '  "other_process": "refused", "other_process_read": "off",' "$fr/Guard/guardd.json")"
 s6="$(fake_install --other-process off)"
-off_all="$(grep -c -xF '  "other_process": "off", "other_process_read": "off"' "$fr/Guard/guardd.json")"
+off_all="$(grep -c -xF '  "other_process": "off", "other_process_read": "off",' "$fr/Guard/guardd.json")"
 s7="$(fake_install --other-process refused --other-process-read refused)"
-if [ "$s1$s2$s3$s4$s5$s6$s7" = 0000000 ] && [ "$none$said$told$kept$keptsaid$both$off_read$off_all" = 01111111 ] && ! grep -q other_process "$fr/Guard/guardd.json"; then
-	ok "--other-process and --other-process-read write the pair whole, an upgrade keeps it, and the default written again writes nothing"
+if [ "$s1$s2$s3$s4$s5$s6$s7" = 0000000 ] && [ "$def$said$told$kept$keptsaid$both$off_read$off_all" = 11111111 ] && grep -qxF "$op_def" "$fr/Guard/guardd.json"; then
+	ok "--other-process and --other-process-read write the pair whole, the default too, and an upgrade keeps it"
 else
-	bad "--other-process: status $s1$s2$s3$s4$s5$s6$s7, lines $none$said$told$kept$keptsaid$both$off_read$off_all, $(cat "$fr/Guard/guardd.json" "$here/out")"
+	bad "--other-process: status $s1$s2$s3$s4$s5$s6$s7, lines $def$said$told$kept$keptsaid$both$off_read$off_all, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 # Stating one setting keeps the other as installed, never resets it to its
 # default: a read port told stays told when only the rest is restated;
 # a read port kept is held to the rest where that is loosened; a rest kept
 # is held when only the read port is given.
-other_pair() { sed -n 's/^  "other_process": "\([a-z]*\)", "other_process_read": "\([a-z]*\)"$/\1 \2/p' "$fr/Guard/guardd.json"; }
+other_pair() { sed -n 's/^  "other_process": "\([a-z]*\)", "other_process_read": "\([a-z]*\)",$/\1 \2/p' "$fr/Guard/guardd.json"; }
 s1="$(fake_install --other-process refused --other-process-read told)"
 s2="$(fake_install --other-process refused)"
 keep_read="$(other_pair)"
@@ -3419,27 +3420,28 @@ else
 	bad "--other-process refusals: $obad, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
-# The volumes: told with none named is the default and writes nothing;
+# The volumes: told with none named is the default, written too;
 # --volumes and --volume-own write the setting and the list whole, an upgrade
 # keeps each unless it is given again, and told with none turns it back.
 s1="$(fake_install --volumes refused --volume-own '/Volumes/My Disk' --volume-own /Volumes/Backup)"
-line1="$(grep -c -xF '  "volumes": {"setting": "refused", "own": ["/Volumes/My Disk", "/Volumes/Backup"]}' "$fr/Guard/guardd.json")"
+line1="$(grep -c -xF '  "volumes": {"setting": "refused", "own": ["/Volumes/My Disk", "/Volumes/Backup"]},' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "is refused once per session and volume" "$here/out")"
 s2="$(fake_install)"
-line2="$(grep -c -xF '  "volumes": {"setting": "refused", "own": ["/Volumes/My Disk", "/Volumes/Backup"]}' "$fr/Guard/guardd.json")"
+line2="$(grep -c -xF '  "volumes": {"setting": "refused", "own": ["/Volumes/My Disk", "/Volumes/Backup"]},' "$fr/Guard/guardd.json")"
 s3="$(fake_install --volumes told --volume-own /Volumes/Other)"
-line3="$(grep -c -xF '  "volumes": {"setting": "told", "own": ["/Volumes/Other"]}' "$fr/Guard/guardd.json")"
+line3="$(grep -c -xF '  "volumes": {"setting": "told", "own": ["/Volumes/Other"]},' "$fr/Guard/guardd.json")"
 s4="$(fake_install --volumes off)"
-line4="$(grep -c -xF '  "volumes": {"setting": "off", "own": ["/Volumes/Other"]}' "$fr/Guard/guardd.json")"
+line4="$(grep -c -xF '  "volumes": {"setting": "off", "own": ["/Volumes/Other"]},' "$fr/Guard/guardd.json")"
 if [ "$s1$s2$s3$s4" = 0000 ] && [ "$line1$said$line2$line3$line4" = 11111 ]; then
 	ok "--volumes and --volume-own are written whole, an upgrade keeps each, and each is replaced when given again"
 else
 	bad "--volumes: status $s1 $s2 $s3 $s4, lines $line1 $said $line2 $line3 $line4, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
+vol_def='  "volumes": {"setting": "told", "own": []},'
 fresh_root
 s1="$(fake_install --volumes told)"
-if [ "$s1" = 0 ] && ! grep -q '"volumes"' "$fr/Guard/guardd.json"; then
-	ok "told, the default, with no volume named, writes nothing"
+if [ "$s1" = 0 ] && grep -qxF "$vol_def" "$fr/Guard/guardd.json"; then
+	ok "told, the default, with no volume named, is written too"
 else
 	bad "--volumes told: status $s1, $(cat "$fr/Guard/guardd.json")"
 fi
@@ -3486,7 +3488,7 @@ same=""
 [ "$b3" = "$mp3" ] && same="${same}3"
 [ "$k3" = "$mp3" ] && same="${same}k"
 gone=no
-grep -q '"volumes"' "$gj" || gone=yes
+! grep -qxF "$vol_def" "$gj" || gone=yes
 if [ "$s1$s2$s3" = 000 ] && [ "$same" = 123k ] && [ "$gone" = yes ]; then
 	ok "a mount point with an apostrophe, brackets, letters of any language, a quotation mark or a backslash is written whole and kept, and --no-volume-own clears the list"
 else
@@ -3495,7 +3497,7 @@ fi
 fresh_root
 s1="$(fake_install --volumes refused --volume-own /Volumes/Keep)"
 s2="$(fake_install --no-volume-own)"
-if [ "$s1$s2" = 00 ] && grep -qxF '  "volumes": {"setting": "refused", "own": []}' "$gj"; then
+if [ "$s1$s2" = 00 ] && grep -qxF '  "volumes": {"setting": "refused", "own": []},' "$gj"; then
 	ok "--no-volume-own empties the list and keeps the setting"
 else
 	bad "--no-volume-own: status $s1 $s2, $(cat "$gj")"
@@ -3581,33 +3583,32 @@ else
 fi
 fresh_root
 # A session's run of sudo and the rest that would make it root (R-042):
-# refused is the default and writes nothing; told and off are written, kept by
-# an upgrade, and the default given again writes nothing; a bad value is
-# refused; and each setting is said.
+# refused is the default; each setting is written, the default too, and kept
+# by an upgrade; a bad value is refused; and each setting is said.
 s1="$(fake_install)"
-none="$(grep -c session_root "$fr/Guard/guardd.json")"
+def="$(grep -c -xF '  "session_root": "refused",' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "a session's run of sudo, su, login or the system's authorisation helpers, or of a set-ID program Apple did not sign: refused (refused by default" "$here/out")"
 nokept="$(grep -c -F "kept from the installed configuration; --session-root" "$here/out")"
 s2="$(fake_install --session-root told)"
-told="$(grep -c -xF '  "session_root": "told"' "$fr/Guard/guardd.json")"
+told="$(grep -c -xF '  "session_root": "told",' "$fr/Guard/guardd.json")"
 toldsaid="$(grep -c -F "Apple did not sign: told (refused by default" "$here/out")"
 s3="$(fake_install)"
-kept="$(grep -c -xF '  "session_root": "told"' "$fr/Guard/guardd.json")"
+kept="$(grep -c -xF '  "session_root": "told",' "$fr/Guard/guardd.json")"
 keptsaid="$(grep -c -F "kept from the installed configuration; --session-root refused gives the default" "$here/out")"
 s4="$(fake_install --session-root off)"
-off="$(grep -c -xF '  "session_root": "off"' "$fr/Guard/guardd.json")"
+off="$(grep -c -xF '  "session_root": "off",' "$fr/Guard/guardd.json")"
 s5="$(fake_install --session-root refused)"
 nokept_given="$(grep -c -F "kept from the installed configuration; --session-root" "$here/out")"
-if [ "$s1$s2$s3$s4$s5" = 00000 ] && [ "$none$said$told$toldsaid$kept$keptsaid$off$nokept$nokept_given" = 011111100 ] && ! grep -q session_root "$fr/Guard/guardd.json"; then
-	ok "--session-root writes told and off, an upgrade keeps it, and the default given again writes nothing"
+if [ "$s1$s2$s3$s4$s5" = 00000 ] && [ "$def$said$told$toldsaid$kept$keptsaid$off$nokept$nokept_given" = 111111100 ] && grep -qxF '  "session_root": "refused",' "$fr/Guard/guardd.json"; then
+	ok "--session-root writes each setting, the default too, and an upgrade keeps it"
 else
-	bad "--session-root: status $s1$s2$s3$s4$s5, lines $none$said$told$toldsaid$kept$keptsaid$off$nokept$nokept_given, $(cat "$fr/Guard/guardd.json" "$here/out")"
+	bad "--session-root: status $s1$s2$s3$s4$s5, lines $def$said$told$toldsaid$kept$keptsaid$off$nokept$nokept_given, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 s1="$(fake_install --session-root told --other-process told)"
-both="$(grep -c -xF '  "session_root": "told"' "$fr/Guard/guardd.json")$(grep -c -F '  "other_process": "told", "other_process_read": "told"' "$fr/Guard/guardd.json")"
+both="$(grep -c -xF '  "session_root": "told",' "$fr/Guard/guardd.json")$(grep -c -F '  "other_process": "told", "other_process_read": "told"' "$fr/Guard/guardd.json")"
 s2="$(fake_install --other-process refused)"
-keep="$(grep -c -xF '  "session_root": "told"' "$fr/Guard/guardd.json")"
+keep="$(grep -c -xF '  "session_root": "told",' "$fr/Guard/guardd.json")"
 if [ "$s1$s2" = 00 ] && [ "$both" = 11 ] && [ "$keep" = 1 ]; then
 	ok "--session-root and --other-process are written and kept apart"
 else
@@ -3627,26 +3628,25 @@ else
 fi
 fresh_root
 # A file named like Guard's command put on the PATH (R-038): refused is the
-# default and writes nothing; told and off are written, kept by an upgrade,
-# and the default given again writes nothing.
+# default; each setting is written, the default too, and kept by an upgrade.
 s1="$(fake_install)"
-none="$(grep -c path_lookalike "$fr/Guard/guardd.json")"
+def="$(grep -c -xF '  "path_lookalike": "refused",' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "a session's putting a file named like Guard's command, guard among them, in a folder on the PATH that R-013 names: refused (refused by default" "$here/out")"
 s2="$(fake_install --path-lookalike told)"
-told="$(grep -c -xF '  "path_lookalike": "told"' "$fr/Guard/guardd.json")"
+told="$(grep -c -xF '  "path_lookalike": "told",' "$fr/Guard/guardd.json")"
 told_said="$(grep -c -F "that R-013 names: told (refused by default" "$here/out")"
 s3="$(fake_install)"
-kept="$(grep -c -xF '  "path_lookalike": "told"' "$fr/Guard/guardd.json")"
+kept="$(grep -c -xF '  "path_lookalike": "told",' "$fr/Guard/guardd.json")"
 keptsaid="$(grep -c -F "kept from the installed configuration; --path-lookalike refused gives the default" "$here/out")"
 s4="$(fake_install --path-lookalike off)"
-off="$(grep -c -xF '  "path_lookalike": "off"' "$fr/Guard/guardd.json")"
+off="$(grep -c -xF '  "path_lookalike": "off",' "$fr/Guard/guardd.json")"
 s5="$(fake_install --other-process told)"
-off_kept="$(grep -c -xF '  "path_lookalike": "off"' "$fr/Guard/guardd.json")"
+off_kept="$(grep -c -xF '  "path_lookalike": "off",' "$fr/Guard/guardd.json")"
 s6="$(fake_install --path-lookalike refused)"
-if [ "$s1$s2$s3$s4$s5$s6" = 000000 ] && [ "$none$said$told$told_said$kept$keptsaid$off$off_kept" = 01111111 ] && ! grep -q path_lookalike "$fr/Guard/guardd.json"; then
-	ok "--path-lookalike writes told and off, an upgrade keeps it, and the default written again writes nothing"
+if [ "$s1$s2$s3$s4$s5$s6" = 000000 ] && [ "$def$said$told$told_said$kept$keptsaid$off$off_kept" = 11111111 ] && grep -qxF '  "path_lookalike": "refused",' "$fr/Guard/guardd.json"; then
+	ok "--path-lookalike writes each setting, the default too, and an upgrade keeps it"
 else
-	bad "--path-lookalike: status $s1$s2$s3$s4$s5$s6, lines $none$said$told$told_said$kept$keptsaid$off$off_kept, $(cat "$fr/Guard/guardd.json" "$here/out")"
+	bad "--path-lookalike: status $s1$s2$s3$s4$s5$s6, lines $def$said$told$told_said$kept$keptsaid$off$off_kept, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 lbad=""
@@ -3661,22 +3661,22 @@ else
 	bad "--path-lookalike refusals: $lbad, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
-# What a session runs (R-103): told is the default and writes nothing; off is
-# written, kept by an upgrade, and the default given again writes nothing.
+# What a session runs (R-103): told is the default; each setting is written,
+# the default too, and kept by an upgrade.
 s1="$(fake_install)"
-none="$(grep -c session_tools "$fr/Guard/guardd.json")"
+def="$(grep -c -xF '  "session_tools": "told",' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "programs a session runs, of a named kind or doing one of a few things: told once for each session, never refused" "$here/out")"
 s2="$(fake_install --session-tools off)"
-off="$(grep -c -xF '  "session_tools": "off"' "$fr/Guard/guardd.json")"
+off="$(grep -c -xF '  "session_tools": "off",' "$fr/Guard/guardd.json")"
 off_said="$(grep -c -F "programs a session runs: not told, --session-tools off" "$here/out")"
 s3="$(fake_install --other-process told)"
-kept="$(grep -c -xF '  "session_tools": "off"' "$fr/Guard/guardd.json")"
+kept="$(grep -c -xF '  "session_tools": "off",' "$fr/Guard/guardd.json")"
 keptsaid="$(grep -c -F "kept from the installed configuration; --session-tools told gives the default" "$here/out")"
 s4="$(fake_install --session-tools told)"
-if [ "$s1$s2$s3$s4" = 0000 ] && [ "$none$said$off$off_said$kept$keptsaid" = 011111 ] && ! grep -q session_tools "$fr/Guard/guardd.json"; then
-	ok "--session-tools writes off, an upgrade keeps it, and the default written again writes nothing"
+if [ "$s1$s2$s3$s4" = 0000 ] && [ "$def$said$off$off_said$kept$keptsaid" = 111111 ] && grep -qxF '  "session_tools": "told",' "$fr/Guard/guardd.json"; then
+	ok "--session-tools writes each setting, the default too, and an upgrade keeps it"
 else
-	bad "--session-tools: status $s1$s2$s3$s4, lines $none$said$off$off_said$kept$keptsaid, $(cat "$fr/Guard/guardd.json" "$here/out")"
+	bad "--session-tools: status $s1$s2$s3$s4, lines $def$said$off$off_said$kept$keptsaid, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 tbad=""
@@ -3691,24 +3691,23 @@ else
 	bad "--session-tools refusals: $tbad, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
-# A change to a record of what happened (R-044): refused is the default and writes
-# nothing; told and off are written, kept by an upgrade, and the default given again
-# writes nothing.
+# A change to a record of what happened (R-044): refused is the default; each
+# setting is written, the default too, and kept by an upgrade.
 s1="$(fake_install)"
-none="$(grep -c '"traces"' "$fr/Guard/guardd.json")"
+def="$(grep -c -xF '  "traces": "refused",' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "or a mail store or rule: refused (refused by default)" "$here/out")"
 s2="$(fake_install --traces told)"
-told="$(grep -c -xF '  "traces": "told"' "$fr/Guard/guardd.json")"
+told="$(grep -c -xF '  "traces": "told",' "$fr/Guard/guardd.json")"
 s3="$(fake_install --other-process told)"
-kept="$(grep -c -xF '  "traces": "told"' "$fr/Guard/guardd.json")"
+kept="$(grep -c -xF '  "traces": "told",' "$fr/Guard/guardd.json")"
 keptsaid="$(grep -c -F "kept from the installed configuration; --traces refused gives the default" "$here/out")"
 s4="$(fake_install --traces off)"
-off="$(grep -c -xF '  "traces": "off"' "$fr/Guard/guardd.json")"
+off="$(grep -c -xF '  "traces": "off",' "$fr/Guard/guardd.json")"
 s5="$(fake_install --traces refused)"
-if [ "$s1$s2$s3$s4$s5" = 00000 ] && [ "$none$said$told$kept$keptsaid$off" = 011111 ] && ! grep -q '"traces"' "$fr/Guard/guardd.json"; then
-	ok "--traces writes told and off, an upgrade keeps it, and the default written again writes nothing"
+if [ "$s1$s2$s3$s4$s5" = 00000 ] && [ "$def$said$told$kept$keptsaid$off" = 111111 ] && grep -qxF '  "traces": "refused",' "$fr/Guard/guardd.json"; then
+	ok "--traces writes each setting, the default too, and an upgrade keeps it"
 else
-	bad "--traces: status $s1$s2$s3$s4$s5, lines $none$said$told$kept$keptsaid$off, $(cat "$fr/Guard/guardd.json" "$here/out")"
+	bad "--traces: status $s1$s2$s3$s4$s5, lines $def$said$told$kept$keptsaid$off, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 tbad=""
@@ -3723,22 +3722,22 @@ else
 	bad "--traces refusals: $tbad, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
-# A disguised name or program (R-045): told is the default and writes nothing; off is
-# written, kept by an upgrade, and the default given again writes nothing.
+# A disguised name or program (R-045): told is the default; each setting is
+# written, the default too, and kept by an upgrade.
 s1="$(fake_install)"
-none="$(grep -c disguise "$fr/Guard/guardd.json")"
+def="$(grep -c -xF '  "disguise": "told",' "$fr/Guard/guardd.json")"
 said="$(grep -c -F "a file a session makes or runs whose name or place is made to be taken for something else: told, never refused" "$here/out")"
 s2="$(fake_install --disguise off)"
-off="$(grep -c -xF '  "disguise": "off"' "$fr/Guard/guardd.json")"
+off="$(grep -c -xF '  "disguise": "off",' "$fr/Guard/guardd.json")"
 off_said="$(grep -c -F "disguised names and programs: not told, --disguise off" "$here/out")"
 s3="$(fake_install --other-process told)"
-kept="$(grep -c -xF '  "disguise": "off"' "$fr/Guard/guardd.json")"
+kept="$(grep -c -xF '  "disguise": "off",' "$fr/Guard/guardd.json")"
 keptsaid="$(grep -c -F "kept from the installed configuration; --disguise told gives the default" "$here/out")"
 s4="$(fake_install --disguise told)"
-if [ "$s1$s2$s3$s4" = 0000 ] && [ "$none$said$off$off_said$kept$keptsaid" = 011111 ] && ! grep -q disguise "$fr/Guard/guardd.json"; then
-	ok "--disguise writes off, an upgrade keeps it, and the default written again writes nothing"
+if [ "$s1$s2$s3$s4" = 0000 ] && [ "$def$said$off$off_said$kept$keptsaid" = 111111 ] && grep -qxF '  "disguise": "told",' "$fr/Guard/guardd.json"; then
+	ok "--disguise writes each setting, the default too, and an upgrade keeps it"
 else
-	bad "--disguise: status $s1$s2$s3$s4, lines $none$said$off$off_said$kept$keptsaid, $(cat "$fr/Guard/guardd.json" "$here/out")"
+	bad "--disguise: status $s1$s2$s3$s4, lines $def$said$off$off_said$kept$keptsaid, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 dbad=""
@@ -3811,7 +3810,7 @@ fi
 fresh_root
 s="$(FROM_SSH=yes fake_install --remote-sessions refused --remote-over-ssh)"
 if [ "$s" = 0 ] && grep -q "as --remote-over-ssh asks" "$here/out" && grep -q '^12\. The remote switch, last$' "$here/out" \
-	&& grep -qxF '  "footholds": {"remote": "refused", "exposed": "told"}' "$fr/Guard/guardd.json"; then
+	&& grep -qxF '  "footholds": {"remote": "refused", "content": "off", "exposed": "told"},' "$fr/Guard/guardd.json"; then
 	ok "--remote-over-ssh turns the switch on from an SSH login, as the install's last step"
 else
 	bad "--remote-over-ssh: status $s, $(cat "$fr/Guard/guardd.json" "$here/out")"
@@ -3835,7 +3834,7 @@ stopped="$(grep -c '^stopped$' "$here/out")"
 same="$([ "$(cat "$fr/Guard/guardd.json")" = "$before" ] && echo yes)"
 s2="$(FROM_SSH=yes fake_install --remote-sessions off --exposed-sessions off)"
 if [ "$s1" != 0 ] && [ "$named$stopped$same" = 10yes ] && [ "$s2" = 0 ] && ! grep -q "this runs in an SSH login" "$here/out" \
-	&& ! grep -q '^12\.' "$here/out" && grep -qxF '  "footholds": {"remote": "off", "exposed": "off"}' "$fr/Guard/guardd.json"; then
+	&& ! grep -q '^12\.' "$here/out" && grep -qxF '  "footholds": {"remote": "off", "content": "off", "exposed": "off"},' "$fr/Guard/guardd.json"; then
 	ok "from an SSH login, the default never turns the remote switch on unasked: nothing changes, --remote-sessions off is named, and with it the install is as before"
 else
 	bad "an install from SSH by default: status $s1 $s2, named $named, stopped $stopped, unchanged ${same:-no}, $(cat "$fr/Guard/guardd.json" "$here/out")"
@@ -3847,7 +3846,7 @@ fresh_root
 printf '{"version": 1, "footholds": {"remote": "told", "exposed": "told"}}\n' > "$fr/Guard/guardd.json"
 s="$(SUDO_UID=501 OPEN_LOGINS='4242 /Users/dev/anywhere/mosh-server' fake_install)"
 if [ "$s" = 0 ] && grep -qF "NOTE: an SSH login or mosh session of uid 501, who ran sudo, is open (4242 /Users/dev/anywhere/mosh-server); it does not stop this install" "$here/out" \
-	&& grep -qF '"footholds": {"remote": "told", "exposed": "told"}' "$fr/Guard/guardd.json"; then
+	&& grep -qF '"footholds": {"remote": "told", "content": "off", "exposed": "told"}' "$fr/Guard/guardd.json"; then
 	ok "at the Mac with the remote switch on, a login of the sudo caller's left open stops nothing and is named in a note"
 else
 	bad "an upgrade at the Mac with a login open: status $s, $(cat "$fr/Guard/guardd.json" "$here/out")"
@@ -4114,7 +4113,7 @@ fi
 fresh_root
 printf '{"version": 1, "footholds": {"remote": "refused"}}\n' > "$fr/Guard/guardd.json"
 s="$(SELF_TEST_UNKNOWN=yes fake_install)"
-if [ "$s" = 6 ] && grep -qxF '  "footholds": {"remote": "refused", "exposed": "told"}' "$fr/Guard/guardd.json" \
+if [ "$s" = 6 ] && grep -qxF '  "footholds": {"remote": "refused", "content": "off", "exposed": "told"},' "$fr/Guard/guardd.json" \
 	&& grep -q "^   canaries: " "$here/out" && grep -q "^   analyse: " "$here/out"; then
 	ok "an unknown verdict still runs the remote switch, canaries and the analyser, and the remote switch survives"
 else
@@ -4193,6 +4192,7 @@ plutil -insert Sockets.Other -dictionary "$here/two.plist"
 # or the installed configuration does; a person's account alone.
 me="$(id -u)"
 agent_dir() { grep -c "ssh_agent" "$fr/Guard/guardd.json"; }
+agent_off='  "ssh_agent": {"off": true}'
 fresh_root
 s="$(SUDO_UID="$me" GUI_UID="$me" LOADED=local.guard.ssh-agent KICK_FAILS="gui/$me" fake_install)"
 grep -q "^kickstart -k gui/$me/local.guard.ssh-agent" "$fr/launchctl.log" && grep -q "NOTE: could not start local.guard.ssh-agent again in uid $me's login" "$here/out" \
@@ -4222,13 +4222,27 @@ s="$(GUI_UID="$me" fake_install)"
 	&& ok "an upgrade keeps the developer and the list as first found, not as Guard changed it" || bad "an upgrade: status $s, $(cat "$here/out")"
 : > "$fr/launchctl.log"
 s="$(GUI_UID="$me" fake_install --no-ssh-agent)"
-if [ "$s" = 0 ] && [ ! -e "$fr/keys.plist" ] && [ ! -e "$fr/proxy.plist" ] && [ "$(agent_dir)" = 0 ] && [ ! -e "$fr/Guard/ssh-agent" ] \
+if [ "$s" = 0 ] && [ ! -e "$fr/keys.plist" ] && [ ! -e "$fr/proxy.plist" ] && [ "$(agent_dir)" = 1 ] && grep -qxF "$agent_off" "$fr/Guard/guardd.json" && [ ! -e "$fr/Guard/ssh-agent" ] \
 	&& cmp -s "$fr/db/disabled.$me.plist" "$here/found.plist" \
 	&& grep -qx "enable gui/$me/com.openssh.ssh-agent" "$fr/launchctl.log" && grep -qx "bootstrap gui/$me $fr/apple.plist" "$fr/launchctl.log" \
 	&& grep -q "list of disabled jobs put back as found" "$here/out"; then
-	ok "--no-ssh-agent turns it off: both jobs gone, the section gone, Apple's job loaded again and its list put back byte for byte, not as enable leaves it"
+	ok "--no-ssh-agent turns it off: both jobs gone, the section off, Apple's job loaded again and its list put back byte for byte, not as enable leaves it"
 else
 	bad "--no-ssh-agent: status $s, $(cat "$here/out") $(cat "$fr/launchctl.log")"
+fi
+s="$(SUDO_UID="$me" GUI_UID="$me" fake_install)"
+if [ "$s" = 0 ] && [ ! -e "$fr/keys.plist" ] && [ ! -e "$fr/proxy.plist" ] && grep -qxF "$agent_off" "$fr/Guard/guardd.json" \
+	&& grep -qF "Guard's SSH agent is off, kept from the installed configuration; --ssh-agent turns it on" "$here/out"; then
+	ok "an upgrade keeps it off, and says how to turn it on"
+else
+	bad "an upgrade over --no-ssh-agent: status $s, $(cat "$fr/Guard/guardd.json" "$here/out")"
+fi
+s="$(SUDO_UID="$me" GUI_UID="$me" fake_install --ssh-agent)"
+if [ "$s" = 0 ] && plutil -lint "$fr/keys.plist" > /dev/null && plutil -lint "$fr/proxy.plist" > /dev/null \
+	&& [ "$(plutil -extract ssh_agent.accounts.0.uid raw -o - "$fr/Guard/guardd.json")" = "$me" ]; then
+	ok "--ssh-agent turns it on again, as a first install does"
+else
+	bad "--ssh-agent: status $s, $(cat "$fr/Guard/guardd.json" "$here/out")"
 fi
 fresh_root
 rm "$fr/db/disabled.$me.plist"
@@ -5061,13 +5075,13 @@ else
 	bad "a rollback to a version with no guard-analyse: status $s3, plist $([ -e "$fr/analyse.plist" ] && echo there || echo absent), $(cat "$fr/launchctl.log" "$here/out")"
 fi
 fresh_root
-# The credential broker: off unless --broker asks, every time. With it,
+# The credential broker: off unless --broker asks, and then until --no-broker. With it,
 # both programs, guardd's broker_cdhash naming guard-broker's code
 # directory hash and broker.json guard-cred's, each read from the copy
 # placed, and its job and rotation, the job started only once guardd
 # answers; --broker-cdhash, for tests alone, winning over the hash read and
-# said; an upgrade without --broker taking it all away but the developer's
-# grants; and rollback, uninstall and status knowing it.
+# said; an upgrade keeping it all; --no-broker taking it all away but the
+# developer's grants; and rollback, uninstall and status knowing it.
 bk_left() {
 	for bk_f in "$fr/Guard/bin/guard-broker" "$fr/Guard/bin/guard-cred" "$fr/broker.plist" "$fr/broker-rotate.conf" "$fr/Guard/broker.json"; do
 		[ ! -e "$bk_f" ] || printf ' %s' "$bk_f"
@@ -5138,13 +5152,21 @@ s1="$(fake_install --no-ssh-agent --broker)"
 printf '{"version": 1}\n' > "$fr/Guard/broker-grants.json"
 : > "$fr/launchctl.log"
 s2="$(fake_install --no-ssh-agent)"
+if [ "$s2" = 0 ] && [ "$(bk_left | wc -w | tr -d ' ')" = 5 ] && grep -qxF "  \"broker_cdhash\": \"$bb\"" "$fr/Guard/guardd.json" \
+	&& grep -qx "bootstrap system $fr/broker.plist" "$fr/launchctl.log"; then
+	ok "an upgrade with neither --broker nor --no-broker keeps the broker and starts it"
+else
+	bad "the broker across an upgrade: status $s2, left$(bk_left), $(cat "$fr/Guard/guardd.json" "$fr/launchctl.log" "$here/out")"
+fi
+: > "$fr/launchctl.log"
+s2="$(fake_install --no-ssh-agent --no-broker)"
 if [ "$s1$s2" = 00 ] && [ -z "$(bk_left)" ] && ! grep -q broker_cdhash "$fr/Guard/guardd.json" && ! grep -q broker "$fr/launchctl.log" \
-	&& [ -f "$fr/Guard/broker-grants.json" ] && grep -qxF "6b. guard-broker, off, since --broker was not given again" "$here/out" \
+	&& [ -f "$fr/Guard/broker-grants.json" ] && grep -qxF "6b. guard-broker, off" "$here/out" \
 	&& grep -qxF "   kept $fr/Guard/broker-grants.json until uninstall" "$here/out" \
 	&& ! grep -q -e guard-broker -e guard-cred "$fr/Guard/manifest.txt" && [ ! -d "$fr/Guard/previous" ]; then
-	ok "an upgrade without --broker removes both programs, the job's files, broker.json and broker_cdhash, and keeps the developer's grants"
+	ok "--no-broker removes both programs, the job's files, broker.json and broker_cdhash, and keeps the developer's grants"
 else
-	bad "an upgrade without --broker: status $s1 $s2, left$(bk_left), $(cat "$fr/Guard/guardd.json" "$fr/launchctl.log" "$here/out")"
+	bad "--no-broker: status $s1 $s2, left$(bk_left), $(cat "$fr/Guard/guardd.json" "$fr/launchctl.log" "$here/out")"
 fi
 fresh_root
 s1="$(fake_install --no-ssh-agent --broker)"
@@ -5162,7 +5184,7 @@ s1="$(fake_install --no-ssh-agent --broker)"
 cp -p "$fr/broker.plist" "$here/bk.plist"
 cp -p "$fr/Guard/broker.json" "$here/bk.json"
 : > "$fr/launchctl.log"
-s2="$(REAL_ROLL_BACK=yes SELF_TEST_FAIL=once fake_install --no-ssh-agent)"
+s2="$(REAL_ROLL_BACK=yes SELF_TEST_FAIL=once fake_install --no-ssh-agent --no-broker)"
 if [ "$s1$s2" = 04 ] && cmp -s "$fr/broker.plist" "$here/bk.plist" && cmp -s "$fr/Guard/broker.json" "$here/bk.json" && [ -f "$fr/broker-rotate.conf" ] \
 	&& cmp -s "$fr/Guard/bin/guard-broker" "$p/bin/guard-broker" && cmp -s "$fr/Guard/bin/guard-cred" "$p/bin/guard-cred" \
 	&& grep -qxF "  \"broker_cdhash\": \"$bb\"" "$fr/Guard/guardd.json" && grep -qxF "bootstrap system $fr/broker.plist" "$fr/launchctl.log"; then
@@ -5378,6 +5400,174 @@ if [ "$r1" = "broker: not installed; install with --broker to run guard-broker" 
 else
 	bad "status's broker row: $r1 | $r2 | $r3 | $r4"
 fi
+fresh_root
+
+# An install over an installed Guard keeps every setting it is not given.
+# km_root: no Guard, and Homebrew's gh there to bind.
+km_root() {
+	fresh_root
+	rm "$fr/Guard/guardd.json"
+	BREW="$(cd "$fr" && pwd -P)/Cellar"
+	mkdir -p "$BREW/gh/1.0/bin"
+	adhoc "$BREW/gh/1.0/bin/gh"
+	ln -s "$BREW/gh/1.0/bin/gh" "$fr/tools/gh"
+}
+# What is recorded of the settings: guardd's configuration, the analyser's,
+# and which of the jobs that stand for a choice are there.
+km_state() {
+	cat "$fr/Guard/guardd.json" "$fr/Guard/analyse.json" 2> /dev/null
+	for km_f in "$fr/broker.plist" "$fr/proxy.plist" "$fr/analyse.plist"; do
+		[ ! -e "$km_f" ] || echo "${km_f##*/}"
+	done
+}
+km_changed() { km_state | diff "$here/km.was" - | sed -n 's/^> *//p' | tr '\n' '~'; }
+km_said() { grep -F "kept from before, and not the usual setting: " "$here/out"; }
+# km_case SET HAS OTHER LINE: an install with the options SET writes the texts
+# HAS, ~ between them; one with OTHER then changes its own LINE alone; one with
+# no option, and no developer named, changes nothing; and the two name every
+# option of SET as kept.
+km_case() {
+	km_root
+	km_s="$(SUDO_UID="$me" fake_install $1)"
+	printf '%s\n' "$2" | tr '~' '\n' | while IFS= read -r km_l; do
+		km_state | grep -q -F -e "$km_l" || echo "$1 does not write $km_l"
+	done
+	km_state > "$here/km.was"
+	km_s="$km_s$(SUDO_UID="$me" fake_install $3)"
+	km_got="$(km_changed)"
+	[ "$km_got" = "$4~" ] || echo "$3 changed: $km_got"
+	km_state > "$here/km.was"
+	km_s="$km_s$(fake_install)"
+	km_got="$(km_changed)"
+	[ -z "$km_got" ] || echo "an install with no option changed: $km_got"
+	[ "$km_s" = 000 ] || echo "status $km_s: $(tail -n 2 "$here/out")"
+	printf '%s\n' "$1" | awk '{gsub(/ --/, "\n--"); print}' | while IFS= read -r km_l; do
+		case "$(km_said)," in *" $km_l,"*) ;; *) echo "$km_l is not named as kept: $(km_said)" ;; esac
+	done
+}
+km_root
+km_s="$(SUDO_UID="$me" fake_install)"
+[ "$km_s" = 0 ] && [ -z "$(km_said)" ] || bad "a first install: status $km_s, $(km_said)"
+km_state > "$here/km.default"
+km_s="$(SUDO_UID="$me" fake_install)"
+km_state | cmp -s - "$here/km.default" && [ "$km_s" = 0 ] && [ -z "$(km_said)" ] \
+	&& ok "an install again over the usual settings changes none and names none as kept" || bad "over the usual settings: $km_s, $(km_said), $(km_state | diff "$here/km.default" -)"
+km_keys=" " km_opts=" "
+while IFS='#' read -r km_set km_has; do
+	km_other="--disguise off" km_line='"disguise": "off",'
+	case "$km_set" in *--disguise*) km_other="--traces off" km_line='"traces": "off",' ;; esac
+	km_bad="$(km_case "$km_set" "$km_has" "$km_other" "$km_line")"
+	[ -z "$km_bad" ] && ok "$km_set is kept by an install that gives $km_other, and by one that gives nothing" || bad "$km_set: $km_bad"
+	km_keys="$km_keys$(printf '%s\n' "$km_has" | tr '~' '\n' | sed -n 's/^"\([a-z_]*\)".*/\1/p' | tr '\n' ' ')"
+	km_opts="$km_opts$km_set "
+done << EOF
+--log-max-bytes 1048576#"log_max_bytes": 1048576,
+--log-keep 9#"log_keep": 9,
+--log-level sessions#"log_level": "sessions",
+--forward-blocks#"forward_blocks": true,
+--remote-sessions refused#"footholds": {"remote": "refused",
+--content-sessions told --handler h=own:platform:com.apple.time#"content": "told", "handlers": ["h=own:platform:com.apple.time"]
+--exposed-sessions off#"exposed": "off"}
+--network on --network-agents refused --network-remote off#"network": {"network": "on", "agents_refused": true, "remote": "off"}
+--network off#"network": {"network": "off"}
+--other-process told --other-process-read off#"other_process": "told", "other_process_read": "off"
+--path-lookalike told#"path_lookalike": "told"
+--session-tools off#"session_tools": "off"
+--disguise off#"disguise": "off"
+--traces told#"traces": "told"
+--volumes off --volume-own /Volumes/Keep#"volumes": {"setting": "off", "own": ["/Volumes/Keep"]}
+--session-root told#"session_root": "told"
+--tripwire paused --tripwire-threshold 7 --tripwire-window-s 60#"tripwire": {"setting": "paused", "threshold": 7, "window_s": 60}
+--tripwire off#"tripwire": {"setting": "off"}
+--analyser-action paused --analyser-hold staging --analyser-per-day 5#"analyser": {"action": "paused", "detectors": ["staging"], "per_day": 5}
+--analyse --analyse-detector staging=told#"log_level": "all"~"detectors": {"staging": "told"}~analyse.plist
+--analyse --log-level sessions#"log_level": "sessions"~"backend": "off"
+--no-ssh-agent#"ssh_agent": {"off": true}
+--ssh-agent-upstream /x/agent.sock#"ssh_agent": {"accounts": [{"uid": $me, "upstream": "/x/agent.sock"}]~proxy.plist
+--root claude_code:path:/opt/x/agent --root codex:path:/opt/y/agent#"roots": [~claude_code:path:/opt/x/agent~codex:path:/opt/y/agent
+--consumer aws:cdhash:$ovr#"consumers": [~aws:cdhash:$ovr
+--bind-tools#gh:cdhash:
+--broker#"broker_cdhash": "$bb"~broker.plist
+EOF
+# No key guardd's configuration holds and no option install takes is without a
+# case, but what is no setting, what is for the one run, and what turns one back.
+km_root
+km_s="$(SUDO_UID="$me" fake_install)"
+for km_k in $(sed -n 's/^  "\([a-z_]*\)".*/\1/p' "$fr/Guard/guardd.json"); do
+	case "$km_k" in version | mode | log | history | guards | control_socket | control_service | network_service | quiet | guard_cdhash) continue ;; esac
+	case "$km_keys" in *" $km_k "*) ;; *) bad "no case keeps $km_k" ;; esac
+done
+for km_k in $km_keys; do
+	case "$km_k" in content | exposed | detectors | backend | broker_cdhash) continue ;; esac
+	grep -q "^  \"$km_k\":" "$fr/Guard/guardd.json" || bad "a first install does not write $km_k at its default"
+done
+for km_k in $(sed -n '/^cmd_install() {$/,/^}$/p' "$repo/packaging/guard-setup.sh" | sed -n 's/^		\(--[a-z|  -]*\)).*/\1/p' | tr -d '|'); do
+	case "$km_k" in
+	--from | --release | --expect-sums | --allow-older | --handover | --grant-full-disk-access-in-vm | --remote-over-ssh | --developer) continue ;;
+	--run | --broker-cdhash | --filter-cdhash | --canaries | --no-canaries) continue ;;
+	--no-forward-blocks | --no-volume-own | --no-analyse | --ssh-agent | --no-root | --no-consumer | --no-bind-tools | --no-broker) continue ;;
+	esac
+	case "$km_opts" in *" $km_k "*) ;; *) bad "no case keeps what $km_k sets" ;; esac
+done
+# Each opposite turns its setting back.
+while IFS='#' read -r km_set km_back; do
+	km_root
+	km_s="$(SUDO_UID="$me" fake_install $km_set)"
+	km_s="$km_s$(SUDO_UID="$me" fake_install $km_back)"
+	km_got="$(km_state | diff "$here/km.default" -)"
+	[ "$km_s" = 00 ] && [ -z "$km_got" ] && [ -z "$(km_said)" ] && ok "$km_back after $km_set gives the usual setting" || bad "$km_back after $km_set: status $km_s, $km_got, $(km_said)"
+done << EOF
+--forward-blocks#--no-forward-blocks
+--volume-own /Volumes/Keep#--no-volume-own
+--analyse#--no-analyse
+--no-ssh-agent#--ssh-agent
+--root claude_code:path:/opt/x/agent#--no-root
+--consumer aws:cdhash:$ovr#--no-consumer
+--bind-tools#--no-bind-tools
+--broker#--no-broker
+EOF
+# A list given replaces the whole of the one before.
+km_root
+km_s="$(fake_install --root claude_code:path:/opt/x/agent)$(fake_install --root codex:path:/opt/y/agent)"
+[ "$km_s" = 00 ] && grep -qF codex:path:/opt/y/agent "$fr/Guard/guardd.json" && ! grep -qF /opt/x/agent "$fr/Guard/guardd.json" \
+	&& ok "--root given replaces the roots added before" || bad "--root over another: $km_s, $(cat "$fr/Guard/guardd.json")"
+# What is given is not named as kept, and how to have the usual settings is said.
+km_s="$(fake_install --no-root --traces told)"
+km_got="$(km_said)"
+km_s="$km_s$(fake_install)"
+[ "$km_s" = 00 ] && [ -z "$km_got" ] && [ "$(km_said)" = "   kept from before, and not the usual setting: --traces told" ] \
+	&& grep -qxF "   for the usual settings throughout, uninstall Guard, which deletes its logs, then install it again" "$here/out" \
+	&& ok "an install names what it kept, not what it was given, and says how to have the usual settings" || bad "what is said to be kept: $km_s, $km_got / $(km_said)"
+# A configuration that holds none of the keys is read as the defaults, but for
+# the network layer, which is off where it was never on.
+km_root
+km_s="$(SUDO_UID="$me" fake_install --network off)"
+km_state > "$here/km.was"
+km_root
+echo '{"version": 1}' > "$fr/Guard/guardd.json"
+km_s="$km_s$(SUDO_UID="$me" fake_install)"
+km_state | cmp -s - "$here/km.was" && [ "$km_s" = 00 ] \
+	&& ok "an install over a configuration without the keys writes each at its default" || bad "over a configuration without the keys: $km_s, $(km_state | diff "$here/km.was" -)"
+# Opposites on one command line, and a part's own option given while the part
+# is kept off, are refused, and nothing is changed.
+km_root
+km_s="$(fake_install --no-ssh-agent --tripwire off --network off)"
+km_state > "$here/km.was"
+while IFS='#' read -r km_set km_want; do
+	km_s="$(fake_install $km_set)"
+	km_state | cmp -s - "$here/km.was" && [ "$km_s" != 0 ] && grep -qF -e "$km_want" "$here/out" && ok "$km_set is refused, and nothing is changed" || bad "$km_set: $km_s, $(tail -n 1 "$here/out")"
+done << EOF
+--broker --no-broker#--broker and --no-broker ask for opposite things
+--no-broker --broker#--broker and --no-broker ask for opposite things
+--ssh-agent --no-ssh-agent#--ssh-agent and --no-ssh-agent ask for opposite things
+--no-ssh-agent --ssh-agent#--ssh-agent and --no-ssh-agent ask for opposite things
+--root codex:path:/opt/y/agent --no-root#--no-root clears the list
+--consumer aws:cdhash:$ovr --no-consumer#--no-consumer clears the list
+--ssh-agent-upstream /x/agent.sock#which was turned off; give --ssh-agent too
+--tripwire-threshold 3#with --tripwire off nothing is counted
+--network-agents refused#--network needs told or on too
+EOF
+unset BREW
 fresh_root
 
 # Just after a boot, launchd can load guardd's and the analyser's jobs only
@@ -7047,7 +7237,7 @@ else
 	bad "the daemon after a rolled back handover: $hs_got"
 fi
 # Every kind of package's scripts is held without being asked for.
-if grep -qE '^[[:space:]]+install_script:npm build_script:cargo build_script:python build_script:ruby "self_test' "$repo/packaging/guard-setup.sh"; then
+if grep -qE '^[[:space:]]+install_script:npm build_script:cargo build_script:python build_script:ruby "\$\(own_last roots\)" ' "$repo/packaging/guard-setup.sh"; then
 	ok "an install holds npm's, Cargo's, Python's and Ruby's scripts by default"
 else
 	bad "the scripts an install holds by default"

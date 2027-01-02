@@ -412,10 +412,10 @@ want "$(net_choice "$tmp/none.conf" --network off)" "off told told" "--network o
 want "$(net_choice "$tmp/none.conf" --network on)" "on told told" "--network on: on"
 want "$(net_choice "$tmp/none.conf" --network told)" "told told told" "--network told: told"
 want "$(net_choice "$tmp/net-off.conf")" "off told told" "install over a record of off, no switch given: off kept"
-want "$(net_choice "$tmp/net-on.conf")" "on told told" "install over a record of on, no switch given: on kept"
+want "$(net_choice "$tmp/net-on.conf")" "on refused refused" "install over a record of on, no switch given: on kept"
 want "$(net_choice "$tmp/net-told.conf")" "told told told" "install over a record of told, no switch given: told kept"
 want "$(net_choice "$tmp/net-off.conf" --network told)" "told told told" "a switch given replaces the recorded off"
-want "$(net_choice "$tmp/net-on.conf" --network off)" "off told told" "--network off replaces the recorded on"
+want "$(net_choice "$tmp/net-on.conf" --network off)" "off refused refused" "--network off replaces the recorded on, and keeps the other two for when it is on again"
 want "$(net_choice "$tmp/none.conf" --network-agents refused)" "told refused told" "--network-agents refused with no --network: valid now, over the default told"
 want "$(net_choice "$tmp/none.conf" --network-remote off)" "told told off" "--network-remote off with no --network: valid now, over the default told"
 has "$( (net_choice "$tmp/net-off.conf" --network-agents refused) 2>&1 | head -n 1)" "say how the network layer judges agents and remote logins" "--network-agents over a record of off, no --network: refused, as with --network off"
@@ -1723,7 +1723,11 @@ want "$(after 'analyse=on\nanalyse_detectors=staging=told masquerade=off\nlog_le
 want "$(after 'analyse=on\nanalyser_action=told\nanalyser_hold=staging\nanalyser_per_day=5\nlog_level=all\n' --bind-tools)" "on [] all told [staging] 5" "a pause recorded: kept"
 want "$(after 'analyse=on\nlog_level=all\n' --log-level decisions)" "on [] decisions off [] 3" "recorded on, and a level given: the level given"
 want "$(after 'analyse=on\nanalyse_detectors=discovery_burst=told\nlog_level=sessions\n' --analyse off)" "off [] decisions off [] 3" "recorded on, and --analyse off: off"
-want "$(after 'analyse=on\nanalyse_detectors=discovery_burst=told\nlog_level=sessions\n' --analyse on)" "on [] all off [] 3" "recorded on, and --analyse on: what is given replaces it"
+want "$(after 'analyse=on\nanalyse_detectors=discovery_burst=told\nlog_level=sessions\n' --analyse on)" "on [discovery_burst=told] sessions off [] 3" "recorded on, and --analyse on: as recorded"
+want "$(after 'analyse=off\nlog_level=sessions\n' --bind-tools)" "off [] sessions off [] 3" "the level with the analyser off: kept"
+want "$(after 'analyse=off\nlog_level=sessions\n' --analyse on)" "on [] all off [] 3" "the analyser turned on: the level that goes with it"
+want "$(after 'analyse=on\nanalyser_action=told\nanalyser_hold=staging\nanalyser_per_day=5\nlog_level=all\n' --analyse off)" "off [] decisions told [staging] 5" "the analyser turned off: guardd-linux's own pause is kept"
+want "$(after 'network=told\nlog_level=all\n')" "on [discovery_burst=told] all off [] 3" "an install from before the analyser, its level all: kept"
 want "$(after 'network=told\n')" "on [discovery_burst=told] sessions off [] 3" "an install from before the analyser, installed again: the default"
 has "$(after 'analyse=maybe\n' 2>&1)" "records maybe for the analyser" "a record that is neither on nor off: refused"
 has "$(after 'analyse=on\nanalyse_model=m\nanalyse_server_user=svc\n' 2>&1)" "for the digest of the model server's file" "a model recorded with no digest: refused"
@@ -2125,8 +2129,8 @@ sc_given() { install_choices --programs /x --analyse on --analyse-detector disco
 want "$(set_conf sc_given)" "analyse_detectors=discovery_burst=told" "install records the states"
 sc_kept() { unset analyse_detectors; printf 'analyse=on\nanalyse_detectors=%s\n' "$an_set" > "$CONF"; write_conf no no no; }
 want "$(set_conf sc_kept)" "analyse_detectors=$an_set" "a caller that sets none: what is recorded is written again"
-sc_replaced() { printf 'analyse=on\nanalyse_detectors=%s\n' "$an_set" > "$CONF"; install_choices --programs /x --analyse on; write_conf no no no; }
-want "$(set_conf sc_replaced)" "analyse_detectors=" "install again with none given: the states are forgotten"
+sc_again() { printf 'analyse=on\nanalyse_detectors=%s\n' "$an_set" > "$CONF"; install_choices --programs /x --analyse on; write_conf no no no; }
+want "$(set_conf sc_again)" "analyse_detectors=$an_set" "install again with none given: the states are kept"
 # Off lasts: as recorded, or set by hand in the file that install writes anew.
 sc_off() {
 	printf 'analyse=on\nanalyse_detectors=%s\n' "$1" > "$CONF"
@@ -2140,8 +2144,10 @@ sc_off() {
 for sc_from in "credential_sweep=off shadow" "staging=off off" "credential_sweep=shadow off" "credential_sweep=off off"; do
 	sc_rec=${sc_from% *} sc_file=${sc_from#* }
 	has "$(set_conf sc_off "$sc_rec" "$sc_file" upgrade)" "credential_sweep=off" "what runs outside sessions, off by $sc_rec and $sc_file in the file: off after an upgrade"
-	want "$(set_conf sc_off "$sc_rec" "$sc_file" --analyse on --analyse-detector discovery_burst=told)" "analyse_detectors=discovery_burst=told credential_sweep=off" "and after an install that names another"
-	want "$(set_conf sc_off "$sc_rec" "$sc_file" --analyse on --analyse-detector credential_sweep=shadow)" "analyse_detectors=credential_sweep=shadow" "and in shadow again once named"
+	sc_rest=""
+	case $sc_rec in credential_sweep=*) ;; *) sc_rest="$sc_rec " ;; esac
+	want "$(set_conf sc_off "$sc_rec" "$sc_file" --analyse on --analyse-detector discovery_burst=told | tr ' ' '\n' | sed 's/^analyse_detectors=//' | sort | tr '\n' ' ')" "$(printf '%s\n' credential_sweep=off discovery_burst=told $sc_rest | sort | tr '\n' ' ')" "and after an install that names another"
+	want "$(set_conf sc_off "$sc_rec" "$sc_file" --analyse on --analyse-detector credential_sweep=shadow)" "analyse_detectors=${sc_rest}credential_sweep=shadow" "and in shadow again once named"
 	has "$(set_conf sc_off "$sc_rec" "$sc_file" --programs /x)" "credential_sweep=off" "off after an install that names none"
 	has "$(set_conf sc_off "$sc_rec" "$sc_file" --analyse-detector credential_sweep=shadow)" "credential_sweep=shadow" "and in shadow by naming it alone"
 done
@@ -3209,9 +3215,15 @@ printf 'history=refused\n' > "$tmp/rules-bogus.conf"
 has "$( (CONF=$tmp/rules-bogus.conf; install_choices --programs /x) 2>&1 | head -n 1)" "records refused for --history, which takes off told" "a recorded word the setting does not take is refused, saying which"
 printf 'device_raw=maybe\n' > "$tmp/rules-bogus2.conf"
 has "$( (CONF=$tmp/rules-bogus2.conf; install_choices --programs /x) 2>&1 | head -n 1)" "records maybe for --device-raw, which takes off told refused" "and another"
-# What an install again still puts back, said in the usage text: a choice that is not a rule's.
-want "$(CONF=$tmp/analyse-on.conf; install_choices --programs /x; echo "$analyse")" on "the analyser is kept, as the usage text says"
-want "$(CONF=$tmp/rules-kept.conf; install_choices --programs /x; echo "$session_bus $tripwire $log_level $network_agents $network_remote")" "told told decisions told told" "the session bus, the tripwire, the log level and the network layer's two are still put back to their defaults, as the usage text says"
+for kp_o in bind-tools ssh-agent ssh-protection git-helper; do
+	has "$( (CONF=$tmp/none.conf; install_choices --programs /x "--$kp_o" "--no-$kp_o") 2>&1 | head -n 1)" "--$kp_o and --no-$kp_o ask for opposite things" "--$kp_o with --no-$kp_o: refused"
+	has "$( (CONF=$tmp/none.conf; install_choices --programs /x "--no-$kp_o" "--$kp_o") 2>&1 | head -n 1)" "--$kp_o and --no-$kp_o ask for opposite things" "and in the other order"
+done
+printf 'bind_tools=no\ntripwire=off\n' > "$tmp/trip-off.conf"
+has "$( (CONF=$tmp/trip-off.conf; install_choices --programs /x --tripwire-threshold 9) 2>&1 | head -n 1)" "with --tripwire off nothing is counted" "a threshold given over a tripwire recorded off: refused, saying why"
+want "$(CONF=$tmp/trip-off.conf; install_choices --programs /x --tripwire told --tripwire-threshold 9; echo "$tripwire $tripwire_threshold")" "told 9" "and taken with the tripwire"
+printf 'bind_tools=no\ntripwire=paused\ntripwire_threshold=many\n' > "$tmp/trip-bad.conf"
+has "$( (CONF=$tmp/trip-bad.conf; install_choices --programs /x) 2>&1 | head -n 1)" "records many for the tripwire's threshold" "a recorded threshold that is no number: refused before anything changes"
 echo "== the BPF programs asked for, one table: --attach, --signals, --guard-files, --guard-signals, --exec-by-fd, --hidden-attributes, --trace-programs"
 want "$BPF_ASKED" "attach signals guard-files guard-signals exec-by-fd hidden-attributes trace-programs" "the seven, in one table, each guardd-linux's own option"
 printf 'ExecStart=/usr/local/sbin/guardd-linux --enforce --default-roots\n' > "$tmp/bpfunit"
@@ -4639,6 +4651,136 @@ for wb_v in 'a|b' 'a&b' 'a\b' 'a"b' 'a$b'; do
 	has "$(wb_case "log_level=$wb_v" "log_level=all")" "no command: no command can put back every choice; in /" "nor for $wb_v, which sed or a shell would read"
 done
 has "$(wb_case "log_level=it's~history=off" "log_level=all~history=told")" "/setup.conf, before this run: log_level was it's, history was off; and sudo systemctl disable --now" "but each setting is named, with what it was"
+
+echo "== an install again keeps every setting it is not given"
+# ki_run ARGS...: an install in the stand-in machine, as dev runs it by sudo,
+# its work on the machine itself left out; what it said is in said, and the
+# record after it is printed.
+ki_run() {
+	(cmd_install --programs "$programs" "$@") > "$un_dir/said" 2>&1 || cat "$un_dir/said"
+	cat "$CONF" 2> /dev/null
+}
+# ki_diff BEFORE: the record's lines now that are not among BEFORE's.
+ki_diff() { printf '%s\n' "$1" | diff - "$CONF" | sed -n 's/^> //p' | tr '\n' '~'; }
+ki_box() {
+	un_sandbox
+	rm "$CONF"
+	getent() { case "$2" in dev | 1000) echo "dev:x:1000:1000::/home/dev:/bin/sh" ;; eve | 1001) echo "eve:x:1001:1001::/home/eve:/bin/sh" ;; *) return 1 ;; esac; }
+	for ki_f in preflight_install say_lacks check_programs check_analyse check_places check_handlers find_developer note_before package_record last_screen; do eval "$ki_f() { :; }"; done
+	from_ssh_why() { :; }
+	home_volume() { echo /home; }
+	install_all() {
+		ssh_protection_rec=$ssh_protection
+		bus_account=$(conf_value bus_account)
+		[ "${dev_named:-no}" != yes ] || bus_account=$dev_uid
+		[ -z "$analyse_server_file" ] || analyse_server_sha256=$an_hex
+		write_conf "$bind_tools" "$ssh_agent" "$git_helper"
+	}
+	programs=$un_dir/programs
+	mkdir -p "$programs"
+	: > "$programs/guard-analyse"
+	: > "$programs/guard-analyse.service"
+	SUDO_USER=dev
+	SUDO_UID=1000
+}
+# ki_case SET HAS OTHER: an install with the options SET records the lines HAS,
+# ~ between them; then one with OTHER changes its own line alone; one with
+# nothing, run by eve, changes none; and the two say what they kept.
+ki_case() {
+	(
+		ki_box
+		ki_run $1 > "$un_dir/first"
+		printf '%s\n' "$2" | tr '~' '\n' > "$un_dir/lines"
+		grep -v -x -F -f "$un_dir/first" "$un_dir/lines" && echo "is not recorded by $1"
+		ki_was=$(cat "$CONF")
+		ki_run $3 > /dev/null
+		ki_got=$(ki_diff "$ki_was")
+		[ "$ki_got" = "$4~" ] || echo "$3 changed: $ki_got"
+		ki_was=$(cat "$CONF")
+		SUDO_USER=eve SUDO_UID=1001
+		ki_run > /dev/null
+		ki_got=$(ki_diff "$ki_was")
+		[ -z "$ki_got" ] || echo "an install with no option changed: $ki_got"
+		case " $1 " in " --developer "*) return ;; esac
+		ki_said=$(grep "^Kept from before, and not the usual setting: " "$un_dir/said")
+		case $ki_said in *" ${5:-$1}"[,.]*) ;; *) echo "said: $ki_said" ;; esac
+	)
+}
+ki_seen="~" ki_opts=" "
+while IFS='#' read -r ki_set ki_has ki_words; do
+	ki_other="--disguise off" ki_line=disguise=off
+	case $ki_set in *--disguise*) ki_other="--history off" ki_line=history=off ;; esac
+	want "$(ki_case "$ki_set" "$ki_has" "$ki_other" "$ki_line" "$ki_words")" "" "$ki_set is kept by an install that gives $ki_other, and by one that gives nothing"
+	ki_seen="$ki_seen$ki_has~"
+	ki_opts="$ki_opts$ki_set "
+done << 'EOF'
+--bind-tools#bind_tools=yes
+--no-ssh-agent#ssh_agent=no
+--no-ssh-protection#ssh_protection=no
+--no-git-helper#git_helper=no
+--session-bus refused#session_bus=refused
+--remote-sessions refused#remote=refused
+--exposed-sessions refused --listing-interval-s 30#exposed=refused~listing_interval_s=30#--exposed-sessions refused, --listing-interval-s 30
+--root-sockets all#root_sockets=all
+--content-sessions told --handler a=own:/usr/bin/a --handler b=child:/usr/bin/b#content=told~handlers=a=own:/usr/bin/a b=child:/usr/bin/b#--content-sessions told, --handler a=own:/usr/bin/a, --handler b=child:/usr/bin/b
+--tripwire paused --tripwire-threshold 7 --tripwire-window-s 60#tripwire=paused~tripwire_threshold=7~tripwire_window_s=60#--tripwire-threshold 7, --tripwire-window-s 60
+--tripwire off#tripwire=off
+--path-lookalike told#path_lookalike=told
+--log-level all#log_level=all
+--log-level decisions --analyse off#log_level=decisions~analyse=off#--analyse off
+--log-level sessions --analyse off#log_level=sessions~analyse=off#--log-level sessions
+--analyse on --analyse-model m --analyse-server-user svc --analyse-server-file /opt/m#analyse=on~analyse_model=m~analyse_server_user=svc~analyse_server_sha256=abababababababababababababababababababababababababababababababab#--analyse-model m
+--analyse-detector staging=told#analyse_detectors=discovery_burst=told staging=told#--analyse-detector discovery_burst=told, --analyse-detector staging=told
+--analyser-action told --analyser-hold staging --analyser-per-day 5#analyser_action=told~analyser_hold=staging~analyser_per_day=5#--analyser-action told, --analyser-hold staging, --analyser-per-day 5
+--network off#network=off
+--network-agents refused --network-remote off#network_agents=refused~network_remote=off#--network-agents refused, --network-remote off
+--input refused#input=refused
+--history off#history=off
+--session-tools off#session_tools=off
+--device-capture refused#device_capture=refused
+--device-raw off#device_raw=off
+--system-secrets told#system_secrets=told
+--traces off#traces=off
+--disguise off#disguise=off
+--volume /media/a --volume /mnt/b --volume-own /mnt/own#volume_list=/media/a /mnt/b~volume_own=/mnt/own#--volume /media/a, --volume /mnt/b, --volume-own /mnt/own
+--volumes off#volumes=off
+--attach told#bpf_attach=told
+--signals told#bpf_signals=told
+--guard-files told#bpf_guard_files=told
+--guard-signals told#bpf_guard_signals=told
+--exec-by-fd told#bpf_exec_by_fd=told
+--hidden-attributes told#bpf_hidden_attributes=told
+--trace-programs told#bpf_trace_programs=told
+--developer eve#bus_account=1001~ssh_agent=1001
+EOF
+# No setting recorded and no option install takes is without a case, but what
+# is no setting, and what turns one back.
+for ki_k in $(un_sandbox && sed -n 's/^\([a-z0-9_]*\)=.*/\1/p' "$CONF"); do
+	case $ki_k in decision_dir_made | network_hosts) continue ;; esac
+	case $ki_seen in *"~$ki_k="*) ;; *) bad "no case keeps $ki_k" ;; esac
+done
+for ki_k in $(sed -n '/^install_choices() {$/,/^}$/p' "$here/guard-setup.sh" | sed -n 's/^		\(--[a-z|  -]*\)).*/\1/p' | tr -d '|'); do
+	case $ki_k in --programs | --remote-over-ssh | --canaries | --no-canaries | --no-volume | --no-volume-own | --no-bind-tools | --ssh-agent | --ssh-protection | --git-helper) continue ;; esac
+	case $ki_opts in *" $ki_k "*) ;; *) bad "no case keeps what $ki_k sets" ;; esac
+done
+# Each opposite turns its setting back, and no other.
+while IFS='#' read -r ki_set ki_back ki_has; do
+	want "$(ki_box; ki_run $ki_set --traces off > /dev/null; ki_was=$(cat "$CONF"); ki_run $ki_back > /dev/null; ki_diff "$ki_was")" "$ki_has~" "$ki_back after $ki_set"
+done << 'EOF'
+--bind-tools#--no-bind-tools#bind_tools=no
+--no-ssh-agent#--ssh-agent#ssh_agent=1000
+--no-ssh-protection#--ssh-protection#ssh_protection=yes
+--no-git-helper#--git-helper#git_helper=yes
+EOF
+want "$(ki_box; ki_run > /dev/null; grep "^Kept" "$un_dir/said"; ki_run > /dev/null; grep "^Kept" "$un_dir/said")" "" "usual settings alone: nothing is said of what was kept"
+want "$(ki_box; ki_run --traces told > /dev/null; grep "^Kept" "$un_dir/said"; ki_run --traces off > /dev/null; grep "^Kept" "$un_dir/said")" "" "nor of a setting the install itself is given"
+has "$(ki_box; ki_run --traces told > /dev/null; ki_run > /dev/null; cat "$un_dir/said")" "For the usual settings throughout, take Guard off, then install it again." "and how to have the usual ones is said"
+want "$(ki_box; ki_run > /dev/null; ki_was=$(cat "$CONF"); ki_run --traces off --no-ssh-agent --tripwire off > /dev/null; rm "$CONF"; ki_run > /dev/null; ki_diff "$ki_was")" "" "an install after an uninstall: every default"
+want "$(ki_box; ki_run > /dev/null; sed 's/^ssh_agent=.*/ssh_agent=1001/' "$CONF" > "$un_dir/edited"; cat "$un_dir/edited" > "$CONF"; ki_was=$(cat "$CONF"); ki_run --developer dev > /dev/null; ki_diff "$ki_was")" "ssh_agent=1000~" "--developer names whose agent it is"
+want "$(ki_box; ki_run > /dev/null; sed 's/^ssh_agent=.*/ssh_agent=1001/' "$CONF" > "$un_dir/edited"; cat "$un_dir/edited" > "$CONF"; ki_was=$(cat "$CONF"); ki_run > /dev/null; ki_diff "$ki_was")" "" "an agent made for another account than the developer's: kept"
+ki_cut=$(ki_box; ki_run --traces off > /dev/null; grep -v '^bind_tools=' "$CONF" > "$un_dir/edited"; cat "$un_dir/edited" > "$CONF"; ki_was=$(cat "$CONF"); ki_run > "$un_dir/out"; head -n 1 "$un_dir/said"; ki_diff "$ki_was")
+has "$ki_cut" "is damaged: it records no choice for --bind-tools" "a record cut short stops the install"
+want "$(printf '%s\n' "$ki_cut" | wc -l | tr -d ' ')" 1 "and nothing is written"
 
 echo "== whose settings an upgrade keeps"
 # ud_case UID ARGS...: an upgrade that eve, 1001, runs by sudo of an install

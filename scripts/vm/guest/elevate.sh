@@ -36,7 +36,7 @@
 #               tools are signed as
 #   installed   after the default install: guardd answers, guard status and
 #               guard coverage say how R-042 and R-043 are set, the
-#               configuration names no session_root
+#               configuration holds session_root refused
 #   refused     each refused form of sudo, and su, login, authopen and
 #               security_authtrampoline, from the agent session: refused, one
 #               record of exactly the shape, the developer's own run allowed
@@ -313,10 +313,9 @@ coverage_ok() { # ROW TEXT STATE
 	}
 }
 config_key() { sudo -n grep -F -q "\"session_root\": \"$1\"" "$config" 2> /dev/null; }
-config_no_key() { [ "$(sudo -n grep -c session_root "$config" 2> /dev/null)" = 0 ]; }
 # status_says SETTING: guard status, outside every session, has the line in the
 # setting's words, its JSON names the setting, and the configuration holds it,
-# or for the default, which writes no key, holds none.
+# the default too.
 status_says() {
 	ss_text="$("$guard" status 2>&1)"
 	case $1 in
@@ -332,17 +331,10 @@ status_says() {
 		WHY="guard status --json says $(py_setting)"
 		return 1
 	}
-	if [ "$1" = refused ]; then
-		config_no_key || {
-			WHY="the configuration names session_root"
-			return 1
-		}
-	else
-		config_key "$1" || {
-			WHY="the configuration does not hold session_root $1"
-			return 1
-		}
-	fi
+	config_key "$1" || {
+		WHY="the configuration does not hold session_root $1"
+		return 1
+	}
 }
 off_says() { status_says off && coverage_ok "root from a session" "Off (R-042)" off; }
 default_says() { status_says refused && coverage_ok "root from a session" "Enforced (R-042)" enforced; }
@@ -555,7 +547,7 @@ before)
 
 installed)
 	check installed "guardd answers, with the stand-in agent as a session root" live
-	check installed "guard status says R-042 is refused, in words and in its JSON, and the configuration names no session_root, the default" status_says refused
+	check installed "guard status says R-042 is refused, in words and in its JSON, and the configuration holds it, the default" status_says refused
 	check installed "guard coverage has the row root from a session, Enforced (R-042), in words and in its JSON" coverage_ok "root from a session" "Enforced (R-042)" enforced
 	check installed "and the row the privacy database, Enforced (R-043)" coverage_ok "the privacy database" "Enforced (R-043)" enforced
 	srun "$guard status"
@@ -909,7 +901,7 @@ off)
 default)
 	live
 	wait_for 60 refused py_setting
-	check default "guard status says refused again, in words and in its JSON, the configuration names no session_root, and guard coverage says Enforced (R-042)" default_says
+	check default "guard status says refused again, in words and in its JSON, the configuration holds it, and guard coverage says Enforced (R-042)" default_says
 	check default "a session's sudo -n true is refused as before, with one record" refused_record "sudo -n true" '["sudo","n","two to four"]'
 	;;
 

@@ -53,7 +53,7 @@ No version has been released. How release keys are kept is not decided, so only 
 sudo OUT/bin/guard-setup install --from OUT
 ```
 
-These are the options most installs need. The head of `guard-setup.sh` lists every one.
+These are the options most installs need. The head of `guard-setup.sh` lists every one. An install over an installed Guard keeps every setting it is not given and ends by naming those that are not the defaults. To have every default, uninstall and install.
 
 | Option | Effect |
 |---|---|
@@ -61,16 +61,17 @@ These are the options most installs need. The head of `guard-setup.sh` lists eve
 | `--expect-sums HEX` | the SHA-256 of the payload’s `SHA256SUMS`, obtained some other way than the payload folder; install refuses a payload whose `SHA256SUMS` differs |
 | `--handover auto\|off` | `auto`, the default, has the new `guardd` take over from the running one, so that nothing stops enforcing ([below](#upgrading-and-rollback)). Where it cannot, it says why and stops and starts. `off` always stops and starts |
 | `--allow-older` | install a payload older than the version `manifest.txt` records, or one that cannot be compared with it. Without it each is refused, naming both versions, before anything is stopped. Versions are `MAJOR.MINOR.PATCH`, compared as numbers; the build after the plus sign has no order. It does not lower a signed release’s sequence |
-| `--root SPEC` | another agent or install-script root rule, in `guardd`’s `--root` form; repeatable |
-| `--consumer SPEC` | another credential consumer, in `guardd`’s `--consumer` form; repeatable |
+| `--root SPEC` | another agent or install-script root rule, in `guardd`’s `--root` form; repeatable. Given, it replaces the whole list added before; `--no-root` clears it |
+| `--consumer SPEC` | another credential consumer, in `guardd`’s `--consumer` form; repeatable, replaced and cleared the same way, by `--no-consumer`. One that names `kubectl`, `docker` or Homebrew’s `gh` by hash is for the one run, since those are looked for anew |
 | `--bind-tools` | also lets Homebrew’s `gh`, which can print it, read its own login (R-004) from a session, by the code directory hash of the build found, so that a program changed since is refused; an upgrade keeps it for the same build, leaves another found in its place unbound and says so, and `--no-bind-tools` ends it. GitHub’s own `gh`, signed by its team, and Homebrew’s `kubectl` and Docker CLI need no option |
 | `--log-max-bytes N`, `--log-keep K` | rotate the decision log at N bytes, keeping K files (default 50 MiB and 5) |
-| `--log-level decisions\|sessions\|all` | what the decision log keeps (default `decisions`) |
-| `--run ID` | a name for the run in every log record |
+| `--log-level decisions\|sessions\|all` | what the decision log keeps (default `decisions`, or `all` with the analyser on). Turning the analyser on or off sets its default again |
+| `--run ID` | a name for the run in every log record, for this install alone |
 | `--forward-blocks` | also write each block and told change as one JSON line to macOS’s unified log, subsystem `local.guard`, category `blocks`, for a log collector; off by default, and every administrator account can read those lines (`docs/privacy.md`). An upgrade with neither this nor `--no-forward-blocks` keeps what the installed configuration says. A collector must match the sender’s path too, since any process can log under the subsystem (`docs/decision-log.md`, “For a collector”) |
 | `--no-forward-blocks` | write no lines to the unified log, whatever the installed configuration says |
 | `--grant-full-disk-access-in-vm` | records `guardd`’s Full Disk Access in the TCC database, a stand-in for the developer’s approval; refused unless System Integrity Protection is off |
-| `--no-ssh-agent` | leaves Guard’s SSH agent off, and turns off one an earlier install put in place; it is on by default |
+| `--no-ssh-agent` | leaves Guard’s SSH agent off, and turns off one an earlier install put in place; it is on by default, and `--ssh-agent` turns it on again |
+| `--broker` | installs the credential broker; `--no-broker` removes it |
 | `--ssh-agent-upstream PATH` | has the proxy front another agent for the developer, one R-007 knows by its path, such as 1Password’s, instead of Apple’s; an upgrade keeps it |
 | `--developer USER` | whose agent goes behind the proxy; otherwise the one the installed configuration names, else whoever ran `sudo`. With none, as from a root shell, the agent is left off and install says how to turn it on |
 
@@ -105,7 +106,7 @@ Terminals and apps already open when the SSH agent is installed keep the `SSH_AU
 
 ## Upgrading and rollback
 
-An install over an earlier one is an upgrade. It keeps the guards file, with its exceptions and any pause, the decision logs and the block history.
+An install over an earlier one is an upgrade. It keeps every setting it is not given, the guards file, with its exceptions and any pause, the decision logs and the block history.
 
 1. **Check and stage.** The installed version is copied to `/Library/Application Support/Guard/previous`, and every new file is checked and put beside its place.
 2. **Place.** The programs and the configuration are renamed into place together, with signals held off for that moment.
@@ -225,8 +226,9 @@ What is checked is integrity always, and origin only with `--expect-sums`. Witho
 `linux/guard-setup.sh` installs Guard on a developer’s own Ubuntu 24.04 machine, upgrades it, removes it or says what is there. Its header describes every option. `linux/build-deb.sh` builds a `.deb` that runs the same script. [Installing on Linux](../docs/guide/install-linux.md) is the short way through.
 
 - `guard-setup.sh check` says, with no root and nothing changed, what a machine has of what Guard needs. The start of an install says the same, and refuses another distribution or a first process that is not systemd, but only warns of what the kernel lacks.
-- Guard’s own SSH agent is set up for the account that runs the install through `sudo`, unless `--no-ssh-agent` is given.
-- `--bind-tools` makes binding possible on Ubuntu’s defaults. It changes the whole machine: [the security model](../docs/security-model.md) says how.
+- Guard’s own SSH agent is set up for the account that runs the install through `sudo`, unless `--no-ssh-agent` is given. `--ssh-agent` turns it on again.
+- `--bind-tools` makes binding possible on Ubuntu’s defaults. It changes the whole machine: [the security model](../docs/security-model.md) says how. `--no-bind-tools` puts the machine’s settings back.
+- An install over an installed Guard keeps every setting it is not given, as on macOS.
 
 **Build where nothing else can write, and check what root installs.** Root runs what was built: the daemon, the setup script and, with the package, its maintainer scripts, before the setup script checks anything. Guard keeps sessions from the developer’s credential files, but not from the working tree, which agents must write. So a build made in the checkout an agent works in, or copied through a folder the developer’s account can write, may hold what a session put there. On Linux nothing checks this for you:
 

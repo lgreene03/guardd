@@ -38,7 +38,8 @@ fi
 # it, upgrade it, remove it, or say what is there. Run as root, through
 # sudo. It downloads nothing.
 #
-#   guard-setup.sh install --programs DIR [--bind-tools] [--no-ssh-agent] [--no-ssh-protection] [--no-git-helper] [--session-bus told|refused] [--path-lookalike off|told|refused] [--developer NAME]
+#   guard-setup.sh install --programs DIR [--bind-tools | --no-bind-tools] [--ssh-agent | --no-ssh-agent] [--ssh-protection | --no-ssh-protection] [--git-helper | --no-git-helper]
+#                          [--session-bus told|refused] [--path-lookalike off|told|refused] [--developer NAME]
 #                          [--canaries | --no-canaries]
 #                          [--remote-sessions off|told|refused [--remote-over-ssh]]
 #                          [--content-sessions off|told|refused (--handler NAME=own:PATH | --handler NAME=child:PATH | --handler NAME=mediator:PATH)...]
@@ -325,11 +326,11 @@ fi
 #             notifier shows it to the session's account under R-040. A told
 #             detector stops and refuses nothing. hold is --analyser-hold's to
 #             give, and one detector may not be named by both. upgrade keeps
-#             them as recorded and refuses the option; install again replaces
-#             them. credential_sweep, which watches the programs outside every
-#             session, is off or shadow and nothing else: shadow unless given,
-#             and once off, here or by hand in that file, off until it is named
-#             again or the analyser itself is turned off.
+#             them as recorded and refuses the option; install again keeps
+#             each not named. credential_sweep, which watches the programs
+#             outside every session, is off or shadow and nothing else: shadow
+#             unless given, and once off, here or by hand in that file, off
+#             until it is named again or the analyser itself is turned off.
 #
 # --analyser-action, off by default, says what guardd-linux does with a
 #             request of the analyser's that a session be paused: told answers
@@ -356,7 +357,7 @@ fi
 #             may be asked by hand, and status says whether the analyser is
 #             installed and, from that file, whether it sends alerts to
 #             guardd-linux. upgrade keeps all three as recorded and refuses
-#             these options; install again replaces them.
+#             these options; install again keeps each not given.
 #
 # --traces, refused by default, is the rule on the records of what happened
 #             (R-044): a session's open for writing of a history, a system
@@ -366,20 +367,18 @@ fi
 #             told with told and refused, never undone. upgrade keeps it as
 #             recorded.
 #
-# An install again keeps what setup.conf records, for each of these it is not
-# given, of: the switches for remote, content and exposed sessions and the
-# sockets as good as root, the network layer, each BPF program above, the
-# volumes and their lists, and the setting of each rule, which is --traces,
-# --disguise, --input, --history, --session-tools, --device-capture,
-# --device-raw, --system-secrets and --path-lookalike; a setting with none
-# recorded is its default. A rule's setting is kept so that an install made
-# to change one does not put the others back, as a recorded --traces off was
-# kept and the rest were not. The analyser is kept with its options, its
-# pause and, while it is on, the log's level, but for each of its options that
-# is given; --analyse on or off replaces all of it. A detector other than
-# discovery_burst newly told or held raises the log to all, since it reads files. It puts back the default of every other choice, which it has always
-# replaced: --session-bus, --tripwire with its threshold and window,
-# --log-level with the analyser off, --network-agents and --network-remote. upgrade keeps every one as recorded.
+# An install again keeps every setting setup.conf records that it is not given,
+# and says at its end which of them are not the usual ones. A setting with none
+# recorded is its default. --no-bind-tools, --ssh-agent, --ssh-protection and
+# --git-helper turn back what --bind-tools, --no-ssh-agent,
+# --no-ssh-protection and --no-git-helper chose. To have the default of every
+# setting, uninstall and install. Turning a part off drops what only it uses:
+# --content-sessions off its handlers, --analyser-action off its detectors and
+# number, and --analyse off the model and the detectors' states. Turning the
+# analyser on or off sets the decision log's level that goes with it, unless
+# --log-level is given, and a detector other than discovery_burst newly told or
+# held raises it to all, since it reads files. --remote-over-ssh is for the run
+# it is given in, and is not recorded.
 #
 # install runs guardd-linux as root's systemd service, guardd-linux.service,
 # in enforce mode, with the default roots (Claude Code, Codex, Gemini CLI,
@@ -418,16 +417,15 @@ fi
 # notifications through it, and the Secret Service only from a credential's
 # own tool for the items /etc/guard-linux/secret-items maps to it, which
 # install writes with none, so every session is refused the Secret Service;
-# root edits it, and upgrade keeps it. It says what it changes. Run again, install ends in the
-# same state; over an earlier
-# install the choices given replace the recorded ones, and what an earlier
-# --bind-tools changed is put back when --bind-tools is not given again.
+# root edits it, and upgrade keeps it. It says what it changes. Run again,
+# install ends in the same state; over an earlier install the choices given
+# replace the recorded ones, and every other is kept.
 #
 # --bind-tools makes binding possible on Ubuntu's defaults, where no tool
 # binds, since a bound tool on Linux needs the machine set for it. It
-# changes the whole machine, so it is off unless given,
-# and install says so. It stops, disables and masks apport, which is given
-# every core dump whatever a core limit says, so that dumps are written to
+# changes the whole machine, so it is off unless given, and install says so;
+# --no-bind-tools puts back what it changed. It stops, disables and masks
+# apport, which is given every core dump whatever a core limit says, so that dumps are written to
 # a file, `core`, as apport's own stop sets; raises Yama's ptrace_scope to 2
 # with /etc/sysctl.d/zz-guard-linux.conf, named to come after every other
 # sysctl file so that it holds at boot, so that only root may trace a
@@ -825,7 +823,7 @@ die() {
 }
 usage() {
 	[ $# -eq 0 ] || printf 'guard-setup: %s\n' "$*" >&2
-	echo "usage: guard-setup.sh install --programs DIR [--bind-tools] [--no-ssh-agent] [--no-ssh-protection] [--no-git-helper] [--session-bus told|refused] [--path-lookalike off|told|refused] [--developer NAME] [--canaries | --no-canaries] [--remote-sessions off|told|refused [--remote-over-ssh]] [--content-sessions off|told|refused (--handler NAME=own:PATH | --handler NAME=child:PATH | --handler NAME=mediator:PATH)...] [--exposed-sessions off|told|refused [--listing-interval-s SECONDS]] [--root-sockets told|scripts|all] [--network off|told|on (told unless given or recorded; off keeps the old default) [--network-agents told|refused] [--network-remote off|told|refused]] [--tripwire off|told|paused|stopped [--tripwire-threshold N] [--tripwire-window-s SECONDS]] [--input off|told|refused] [--volumes off|told [--volume MOUNT]... [--volume-own MOUNT]...] [--no-volume] [--no-volume-own] [--history off|told] [--system-secrets off|told|refused] [--session-tools off|told] [--device-capture off|told|refused] [--device-raw off|told|refused] [--traces off|told|refused] [--disguise off|told] [--log-level decisions|sessions|all] [--analyse on|off [--analyse-model NAME [--analyse-server-user ACCOUNT] [--analyse-server-file PATH]]] [--analyse-detector DETECTOR=off|shadow|told]... [--analyser-action off|told|paused [--analyser-hold DETECTOR]... [--analyser-per-day N]] | upgrade --programs DIR [--developer NAME] [--remote-over-ssh] | check | uninstall | status | ssh-agent (enable --user NAME|disable) [--remote-over-ssh] | restart | repair-holds | node-flag [--remove] | network (add|remove) LIST=HOST --programs DIR [--developer NAME] [--remote-over-ssh]" >&2
+	echo "usage: guard-setup.sh install --programs DIR [--bind-tools | --no-bind-tools] [--ssh-agent | --no-ssh-agent] [--ssh-protection | --no-ssh-protection] [--git-helper | --no-git-helper] [--session-bus told|refused] [--path-lookalike off|told|refused] [--developer NAME] [--canaries | --no-canaries] [--remote-sessions off|told|refused [--remote-over-ssh]] [--content-sessions off|told|refused (--handler NAME=own:PATH | --handler NAME=child:PATH | --handler NAME=mediator:PATH)...] [--exposed-sessions off|told|refused [--listing-interval-s SECONDS]] [--root-sockets told|scripts|all] [--network off|told|on (told unless given or recorded; off keeps the old default) [--network-agents told|refused] [--network-remote off|told|refused]] [--tripwire off|told|paused|stopped [--tripwire-threshold N] [--tripwire-window-s SECONDS]] [--input off|told|refused] [--volumes off|told [--volume MOUNT]... [--volume-own MOUNT]...] [--no-volume] [--no-volume-own] [--history off|told] [--system-secrets off|told|refused] [--session-tools off|told] [--device-capture off|told|refused] [--device-raw off|told|refused] [--traces off|told|refused] [--disguise off|told] [--log-level decisions|sessions|all] [--analyse on|off [--analyse-model NAME [--analyse-server-user ACCOUNT] [--analyse-server-file PATH]]] [--analyse-detector DETECTOR=off|shadow|told]... [--analyser-action off|told|paused [--analyser-hold DETECTOR]... [--analyser-per-day N]] | upgrade --programs DIR [--developer NAME] [--remote-over-ssh] | check | uninstall | status | ssh-agent (enable --user NAME|disable) [--remote-over-ssh] | restart | repair-holds | node-flag [--remove] | network (add|remove) LIST=HOST --programs DIR [--developer NAME] [--remote-over-ssh]" >&2
 	echo "       BPF programs, each off unless asked for, on install: [--attach off|told|refused] [--signals off|told|refused] [--guard-files off|told|refused] [--guard-signals off|told|refused] [--exec-by-fd off|told|refused] [--hidden-attributes off|told] [--trace-programs off|told|refused]" >&2
 	exit 2
 }
@@ -5442,10 +5440,23 @@ bpf_settle() {
 # the setting takes.
 RULE_SETTINGS="traces:refused:off,told,refused disguise:told:off,told input:told:off,told,refused history:told:off,told session_tools:told:off,told device_capture:told:off,told,refused device_raw:refused:off,told,refused system_secrets:refused:off,told,refused path_lookalike:refused:off,told,refused"
 
-# rules_settle: each of them as given, else as recorded, else its default; a
-# recorded word the setting does not take is refused, as an upgrade refuses it.
+# SWITCH_SETTINGS: the same of each other setting that is one word.
+SWITCH_SETTINGS="bind_tools:no:yes,no ssh_protection:yes:yes,no git_helper:yes:yes,no session_bus:told:told,refused tripwire:told:off,told,paused,stopped network_agents:told:told,refused network_remote:told:off,told,refused"
+
+# on_or_off NAME WORD: NAME, which an option and its --no- opposite set, set to
+# WORD, yes or no.
+on_or_off() {
+	eval "oo_had=\$$1"
+	oo_opt=$(printf '%s' "$1" | tr _ -)
+	case $oo_had in '' | "$2") ;; *) usage "--$oo_opt and --no-$oo_opt ask for opposite things" ;; esac
+	eval "$1=\$2"
+}
+
+# rules_settle: each of both lists as given, else as recorded, else its
+# default; a recorded word the setting does not take is refused, as an upgrade
+# refuses it.
 rules_settle() {
-	for rs_item in $RULE_SETTINGS; do
+	for rs_item in $RULE_SETTINGS $SWITCH_SETTINGS; do
 		rs_name=${rs_item%%:*}
 		rs_rest=${rs_item#*:}
 		rs_default=${rs_rest%%:*}
@@ -5459,6 +5470,52 @@ rules_settle() {
 		esac
 		eval "$rs_name=\$rs_v"
 	done
+}
+
+# unusual_settings: each setting setup.conf records that a first install from
+# these programs would not make, as the option that gives it, a line each.
+unusual_settings() {
+	[ -f "$CONF" ] || return 0
+	us_analyse=off
+	[ ! -f "$programs/guard-analyse" ] || us_analyse=on
+	us_level=decisions
+	us_detectors=""
+	[ "$(conf_value analyse)" != on ] || us_level=sessions us_detectors=discovery_burst=told
+	us_own=$(home_volume "$(user_home "${developer:-${SUDO_USER:-}}")")
+	for us_item in $RULE_SETTINGS $SWITCH_SETTINGS ssh_agent:: remote:$REMOTE_DEFAULT: exposed:$EXPOSED_DEFAULT: listing_interval_s:60: root_sockets:$ROOT_SOCKETS_DEFAULT: content:off: handlers:: \
+		tripwire_threshold:5: tripwire_window_s:600: network:told: volumes:told: volume_list:: "volume_own:$us_own:" log_level:$us_level: \
+		analyse:$us_analyse: analyse_model:: analyse_detectors:$us_detectors: analyser_action:off: analyser_hold:: analyser_per_day:3: \
+		$(for us_n in $BPF_ASKED; do echo "$(bpf_var "$us_n"):off:"; done); do
+		us_k=${us_item%%:*}
+		us_rest=${us_item#*:}
+		us_v=$(conf_value "$us_k")
+		[ -n "$us_v" ] && [ "$us_v" != "${us_rest%%:*}" ] || continue
+		case $us_k in
+		ssh_agent) [ "$us_v" = no ] || continue ;;
+		remote | exposed | content) us_k=$us_k-sessions ;;
+		handlers) us_k=handler ;;
+		volume_list) us_k=volume ;;
+		analyse_detectors) us_k=analyse-detector ;;
+		bpf_*) us_k=${us_k#bpf_} ;;
+		esac
+		us_k=$(printf '%s' "$us_k" | tr _ -)
+		case $us_v in
+		yes) echo "--$us_k" ;;
+		no) echo "--no-$us_k" ;;
+		*) for us_one in $us_v; do echo "--$us_k $us_one"; done ;;
+		esac
+	done
+}
+
+# unusual_kept BEFORE: what an install says at its end of those BEFORE holds,
+# from unusual_settings, that are so still.
+unusual_kept() {
+	uk_all=$(unusual_settings | while IFS= read -r uk_line; do
+		! printf '%s\n' "$1" | grep -q -x -F -e "$uk_line" || printf '%s, ' "$uk_line"
+	done)
+	[ -n "$uk_all" ] || return 0
+	echo "Kept from before, and not the usual setting: ${uk_all%, }."
+	echo "For the usual settings throughout, take Guard off, then install it again."
 }
 
 # bpf_flags: guardd-linux's unit's flag for each program that is on, nothing
@@ -6372,9 +6429,10 @@ install_all() {
 	ia_prev=$(conf_value bind_tools)
 	case $ia_prev in yes | no) ;; *) ia_prev=no ;; esac
 	ia_prev_agent=$(conf_agent)
-	# Before the helper had a choice, nothing of it was installed.
+	# None recorded stays so until the helper is made, so that an install
+	# after one cut short does not read a choice no one made.
 	ia_prev_helper=$(conf_value git_helper)
-	case $ia_prev_helper in yes | no) ;; *) ia_prev_helper=no ;; esac
+	case $ia_prev_helper in yes | no) ;; *) ia_prev_helper="" ;; esac
 	write_conf "$ia_prev" "$ia_prev_agent" "$ia_prev_helper"
 	put "$programs/guardd-linux" "$BIN/guardd-linux" 755
 	[ "$put_changed" = no ] || restart=yes
@@ -6397,7 +6455,7 @@ install_all() {
 	if [ "$bind_tools" = yes ]; then
 		apply_bind_tools
 	elif [ -f "$RESTORE" ]; then
-		say "--bind-tools is not given, so what an earlier install changed with it is put back"
+		say "--bind-tools is off, so what an earlier install changed with it is put back"
 		undo_bind_tools || die "what --bind-tools changed could not all be put back"
 		restart=yes
 	fi
@@ -6409,7 +6467,7 @@ install_all() {
 	if [ "$git_helper" = yes ]; then
 		apply_git_helper
 	elif [ -e "$GIT_HELPER" ] || [ -n "$(helper_kept group_made)$(helper_kept sha256)$(helper_kept gitconfig_1_file)" ]; then
-		say "--no-git-helper is given, so what an earlier install changed for the git helper is put back"
+		say "the git helper is off, so what an earlier install changed for it is put back"
 		keep_dumps=$ia_ssh
 		undo_git_helper_files || die "what the git helper changed could not all be put back"
 		undo_git_helper_rest || die "what the git helper changed could not all be put back"
@@ -6419,7 +6477,7 @@ install_all() {
 		apply_ssh_protection
 	elif [ -f "$SSH_RESTORE" ]; then
 		if [ "$ssh_protection" = no ]; then
-			say "--no-ssh-protection is given, so what an earlier install changed to protect ssh is put back"
+			say "ssh's protection is off, so what an earlier install changed for it is put back"
 		else
 			say "Guard's SSH agent is not made, so what an earlier install changed to protect ssh is put back until it is"
 		fi
@@ -6933,24 +6991,22 @@ package_record() {
 	chmod 0644 "$PACKAGE_RECORD"
 }
 
-# install_choices ARGS: install's choices, each its default unless ARGS gives
-# it, checked as install takes them; but a foothold switch not given keeps
-# what an install here recorded, as the macOS installer keeps each.
+# install_choices ARGS: install's choices, each as ARGS gives it, else as an
+# install here recorded it, else its default, checked as install takes them.
 install_choices() {
-	bind_tools=no
-	# On unless --no-ssh-agent is given.
-	ssh_agent=yes
-	# On unless --no-ssh-protection is given, and made while the agent is.
-	ssh_protection=yes
-	git_helper=yes
-	session_bus=told
+	bind_tools=""
+	ssh_agent=""
+	# Made only while the agent is.
+	ssh_protection=""
+	git_helper=""
+	session_bus=""
 	remote=""
 	exposed=""
 	root_sockets=""
 	listing_interval=""
 	content=""
 	handlers=""
-	tripwire=told
+	tripwire=""
 	tripwire_threshold=""
 	tripwire_window=""
 	# Each rule's setting, as given or else as recorded or else its default,
@@ -6986,8 +7042,8 @@ install_choices() {
 	analyser_hold=""
 	analyser_per_day=""
 	analyser_per_day_given=no
-	network_agents=told
-	network_remote=told
+	network_agents=""
+	network_remote=""
 	over_ssh=no
 	developer=""
 	programs=""
@@ -7212,22 +7268,14 @@ install_choices() {
 			case $2 in off | told | refused) path_lookalike=$2 ;; *) usage "--path-lookalike is off, told or refused, not $2" ;; esac
 			shift 2
 			;;
-		--bind-tools)
-			bind_tools=yes
-			shift
-			;;
-		--no-ssh-agent)
-			ssh_agent=no
-			shift
-			;;
-		--no-ssh-protection)
-			ssh_protection=no
-			shift
-			;;
-		--no-git-helper)
-			git_helper=no
-			shift
-			;;
+		--bind-tools) on_or_off bind_tools yes; shift ;;
+		--no-bind-tools) on_or_off bind_tools no; shift ;;
+		--ssh-agent) on_or_off ssh_agent yes; shift ;;
+		--no-ssh-agent) on_or_off ssh_agent no; shift ;;
+		--ssh-protection) on_or_off ssh_protection yes; shift ;;
+		--no-ssh-protection) on_or_off ssh_protection no; shift ;;
+		--git-helper) on_or_off git_helper yes; shift ;;
+		--no-git-helper) on_or_off git_helper no; shift ;;
 		--developer)
 			[ $# -ge 2 ] || usage "--developer needs an account's name"
 			developer=$2
@@ -7247,10 +7295,14 @@ install_choices() {
 	remote=${remote:-${rf_remote:-$REMOTE_DEFAULT}}
 	exposed=${exposed:-${rf_exposed:-$EXPOSED_DEFAULT}}
 	root_sockets=${root_sockets:-${rf_root:-$ROOT_SOCKETS_DEFAULT}}
-	bpf_settle
-	rules_settle
 	content=${content:-${rf_content:-off}}
 	network=${network:-${rf_network:-told}}
+	# Judged by what is given, before what is recorded fills the rest.
+	case $network in off) [ -z "$network_agents$network_remote" ] || usage "--network-agents and --network-remote say how the network layer judges agents and remote logins; give --network told or on too" ;; esac
+	bpf_settle
+	rules_settle
+	[ -n "$ssh_agent" ] || ssh_agent=$(conf_agent)
+	[ "$ssh_agent" = no ] || ssh_agent=yes
 	[ -n "$handlers" ] || [ "$content" = off ] || handlers=$rf_handlers
 	case $exposed in off) [ -z "$listing_interval" ] || usage "--listing-interval-s says how often the listing marks listeners; give --exposed-sessions told or refused too" ;; esac
 	listing_interval=${listing_interval:-${rf_interval:-60}}
@@ -7259,8 +7311,7 @@ install_choices() {
 	*) [ -n "$handlers" ] || usage "--content-sessions $content needs a handler: give --handler NAME=own:PATH for each of its own images" ;;
 	esac
 	case $tripwire in off) [ -z "$tripwire_threshold$tripwire_window" ] || usage "--tripwire-threshold and --tripwire-window-s set the tripwire's count; with --tripwire off nothing is counted" ;; esac
-	tripwire_threshold=${tripwire_threshold:-5}
-	tripwire_window=${tripwire_window:-600}
+	tripwire_count
 	# The volumes: what is recorded where not given; told on a first install,
 	# and off over an install that records none. The lists are kept with the
 	# setting off, as the record of what a later --volumes told takes up
@@ -7290,46 +7341,52 @@ install_choices() {
 	[ "$(volume_list_ok "$volume_own")" = yes ] || usage "--volume-own names at most 64 different mount points"
 	iv_both=$(volume_overlap "$volume_list" "$volume_own")
 	[ -z "$iv_both" ] || usage "--volume and --volume-own both name $iv_both, which cannot be removable and the developer's own"
-	case $network in
-	off) [ "$network_agents" = told ] && [ "$network_remote" = told ] || usage "--network-agents and --network-remote say how the network layer judges agents and remote logins; give --network told or on too" ;;
-	esac
-	# With no --analyse, what is recorded is kept, off among it, but for each
-	# option given. Where nothing is, the analyser is on if the folder holds it,
-	# and tells a burst of discovery from the programs a session runs.
+	# What is recorded is kept, but for each option given; the model and the
+	# detectors' states while the analyser is on. Where nothing is recorded and
+	# no --analyse given, the analyser is on if the folder holds it, and tells a
+	# burst of discovery from the programs a session runs.
 	ic_named=$analyse_detectors
-	if [ "$analyse_given" = no ]; then
-		ic_model=$analyse_model ic_user=$analyse_server_user ic_file=$analyse_server_file
-		ic_states=$analyse_detectors ic_hold=$analyser_hold
-		ic_action=$analyser_action ic_day=$analyser_per_day
-		if [ -f "$CONF" ] && [ -n "$(conf_value analyse)" ]; then
-			analyse_recorded
-			if [ -n "$ic_model$ic_user$ic_file" ]; then
-				# Its server's file is read and its digest recorded anew.
-				if [ -n "$ic_model" ]; then
-					analyse_model=$ic_model analyse_server_user=$ic_user
-				else
-					analyse_server_user=${ic_user:-$analyse_server_user}
-				fi
-				analyse_server_file=$ic_file analyse_server_sha256=""
-			fi
-			[ "$analyser_action_given" = no ] || analyser_action=$ic_action
-			if [ -n "$ic_hold" ] || [ "$analyser_action" = off ]; then analyser_hold=$ic_hold; fi
-			if [ "$analyser_per_day_given" = yes ]; then
-				analyser_per_day=$ic_day
-			elif [ "$analyser_action" != off ]; then
-				analyser_per_day_given=yes
-			fi
-			analyse_detectors=$(analyse_merged "$analyse_detectors" "$ic_states" "$analyser_hold")
-			ic_level=$(conf_value log_level)
-			if [ "$analyse" = on ] && [ "$log_level_given" = no ] && [ -n "$ic_level" ] && [ "$(analyse_reads_files "$ic_states" "$ic_hold")" = no ]; then
-				case $ic_level in decisions | sessions | all) ;; *) die "$CONF records $ic_level for the decision log's level, neither decisions, sessions nor all; give --log-level" ;; esac
-				log_level=$ic_level log_level_given=yes
-			fi
-		elif { [ "$log_level_given" = no ] || [ "$log_level" != decisions ]; } && [ -f "$programs/guard-analyse" ] && [ -f "$programs/guard-analyse.service" ]; then
-			analyse=on
-			analyse_detectors=$(analyse_merged discovery_burst=told "$ic_states" "$ic_hold")
-			if [ "$log_level_given" = no ] && [ "$(analyse_reads_files "$ic_states" "$ic_hold")" = no ]; then log_level=sessions log_level_given=yes; fi
+	ic_was=""
+	ic_level=""
+	if [ -f "$CONF" ]; then
+		ic_was=$(conf_value analyse)
+		ic_level=$(conf_value log_level)
+		[ "$log_level_given" = yes ] || case $ic_level in '' | decisions | sessions | all) ;; *) die "$CONF records $ic_level for the decision log's level, neither decisions, sessions nor all; give --log-level" ;; esac
+	fi
+	ic_model=$analyse_model ic_user=$analyse_server_user ic_file=$analyse_server_file
+	ic_states=$analyse_detectors ic_hold=$analyser_hold
+	if [ -n "$ic_was" ]; then
+		ic_on=$analyse ic_action=$analyser_action ic_day=$analyser_per_day
+		analyse_recorded
+		[ "$analyse_given" = no ] || analyse=$ic_on
+		if [ "$analyse" = off ]; then
+			analyse_model="" analyse_server_user="" analyse_server_sha256="" analyse_detectors=""
 		fi
+		if [ -n "$ic_model$ic_user$ic_file" ]; then
+			# Its server's file is read and its digest recorded anew.
+			if [ -n "$ic_model" ]; then
+				analyse_model=$ic_model analyse_server_user=$ic_user
+			else
+				analyse_server_user=${ic_user:-$analyse_server_user}
+			fi
+			analyse_server_file=$ic_file analyse_server_sha256=""
+		fi
+		[ "$analyser_action_given" = no ] || analyser_action=$ic_action
+		if [ -n "$ic_hold" ] || [ "$analyser_action" = off ]; then analyser_hold=$ic_hold; fi
+		if [ "$analyser_per_day_given" = yes ]; then
+			analyser_per_day=$ic_day
+		elif [ "$analyser_action" != off ]; then
+			analyser_per_day_given=yes
+		fi
+		analyse_detectors=$(analyse_merged "$analyse_detectors" "$ic_states" "$analyser_hold")
+	elif [ "$analyse_given" = no ] && { [ "$log_level_given" = no ] || [ "$log_level" != decisions ]; } && [ -f "$programs/guard-analyse" ] && [ -f "$programs/guard-analyse.service" ]; then
+		analyse=on
+		analyse_detectors=$(analyse_merged discovery_burst=told "$ic_states" "$ic_hold")
+		if [ "$log_level_given" = no ] && [ "$ic_level" != all ] && [ "$(analyse_reads_files "$ic_states" "$ic_hold")" = no ]; then log_level=sessions log_level_given=yes; fi
+	fi
+	# The level recorded goes with the analyser as it was.
+	if [ "$log_level_given" = no ] && [ -n "$ic_level" ] && [ "$analyse" = "${ic_was:-off}" ]; then
+		if [ "$analyse" = off ] || [ "$(analyse_reads_files "$ic_states" "$ic_hold")" = no ]; then log_level=$ic_level log_level_given=yes; fi
 	fi
 	[ "$analyse" != on ] || analyse_detectors=$(outside_kept "$analyse_detectors" "$ic_named")
 	# The analyser reads the opens, creates and moves of a session, which the
@@ -7510,6 +7567,14 @@ changes_screen() {
 
 cmd_install() {
 	install_choices "$@"
+	# Every install records this one, so a record without it is not whole.
+	[ ! -f "$CONF" ] || case $(conf_value bind_tools) in yes | no) ;; *) die "$CONF is damaged: it records no choice for --bind-tools, so the settings in it cannot be kept. Nothing was changed. Put the file back from a backup, or remove Guard and install it again with the settings you want" ;; esac
+	# Whoever runs this, the settings stay the account's they were made for.
+	ci_named=$developer
+	if [ -z "$developer" ]; then
+		developer=$(recorded_developer)
+		[ -z "$developer" ] || developer_by="the install's record"
+	fi
 	ci_ssh=$(from_ssh_why)
 	ci_from=no
 	[ -z "$ci_ssh" ] || ci_from=yes
@@ -7529,7 +7594,8 @@ cmd_install() {
 	else
 		ci_kept=$(conf_agent)
 		agent_on "$ci_kept" && getent passwd "$ci_kept" > /dev/null || ci_kept=""
-		ssh_agent=$(agent_choice install "$dev_uid" "$dev_named" "$ci_kept")
+		# The agent recorded may be another account's than the developer's.
+		if [ -n "$ci_kept" ] && [ -z "$ci_named" ]; then ssh_agent=$ci_kept; else ssh_agent=$(agent_choice install "$dev_uid" "$dev_named" "$ci_kept"); fi
 	fi
 	check_programs
 	check_analyse
@@ -7543,8 +7609,9 @@ cmd_install() {
 		ci_was=$(conf_value bind_tools)
 		ci_agent=$(conf_agent)
 		ci_helper=$(conf_value git_helper)
-		say "Guard is installed here already, with --bind-tools ${ci_was:-no}, its SSH agent $(agent_state_text "$ci_agent"), the git helper ${ci_helper:-off}, remote logins ${rf_remote:-off}, content handlers' children ${rf_content:-off}, listeners' children ${rf_exposed:-off} and the network layer ${rf_network:-not recorded}: the choices given now replace them, and a foothold switch, the network layer, a BPF program, the volumes, the analyser or a rule's setting not given is kept"
+		say "Guard is installed here already, with --bind-tools ${ci_was:-no}, its SSH agent $(agent_state_text "$ci_agent"), the git helper ${ci_helper:-off}, remote logins ${rf_remote:-off}, content handlers' children ${rf_content:-off}, listeners' children ${rf_exposed:-off} and the network layer ${rf_network:-not recorded}: the choices given now replace those recorded, and every other setting is kept"
 	fi
+	ci_unusual=$(unusual_settings)
 	ci_say="on$(helper_for)"
 	[ "$git_helper" = yes ] || ci_say=off
 	say "installing Guard for this developer's machine, --bind-tools $bind_tools, its SSH agent $(agent_state_text "$ssh_agent"), ssh's protection $(ssh_protection_text), the git helper $ci_say, remote logins $remote, content handlers' children $content, listeners' children $exposed, the network layer $network"
@@ -7555,6 +7622,7 @@ cmd_install() {
 	say "every Guard confirmation and password prompt starts with your phrase, four words only you can see: run guard phrase from your own terminal; one that does not is not Guard's"
 	say "installed"
 	last_screen
+	unusual_kept "$ci_unusual"
 }
 
 # recorded_footholds: each foothold switch setup.conf records, and the network
@@ -7578,6 +7646,17 @@ recorded_footholds() {
 	for rr_line in $rf_handlers; do
 		[ "$(handler_line_ok "$rr_line")" = yes ] || die "$CONF records $rr_line among the content handlers, not NAME=own:PATH, NAME=child:PATH or NAME=mediator:PATH"
 	done
+}
+
+# tripwire_count: the tripwire's threshold and window as given, else as
+# recorded, else 5 within 600 s; dies on a recorded one that is no number.
+tripwire_count() {
+	tripwire_threshold=${tripwire_threshold:-$(conf_value tripwire_threshold)}
+	tripwire_threshold=${tripwire_threshold:-5}
+	[ "$(tripwire_threshold_ok "$tripwire_threshold")" = yes ] || die "$CONF records $tripwire_threshold for the tripwire's threshold, not a whole number of refusals from 1 to 64"
+	tripwire_window=${tripwire_window:-$(conf_value tripwire_window_s)}
+	tripwire_window=${tripwire_window:-600}
+	[ "$(listing_interval_ok "$tripwire_window")" = yes ] || die "$CONF records $tripwire_window for the tripwire's window, not a whole number of seconds from 1 to 86400"
 }
 
 # reconcile_recorded: every switch guard-setup.sh keeps in setup.conf, read
@@ -7644,12 +7723,9 @@ reconcile_recorded() {
 	# An install from before the probing tripwire: told, past 5 within 600 s.
 	tripwire=$(conf_value tripwire)
 	case $tripwire in off | told | paused | stopped) ;; '') tripwire=told ;; *) die "$CONF records $tripwire for the tripwire, neither off, told, paused nor stopped" ;; esac
-	tripwire_threshold=$(conf_value tripwire_threshold)
-	[ -n "$tripwire_threshold" ] || tripwire_threshold=5
-	[ "$(tripwire_threshold_ok "$tripwire_threshold")" = yes ] || die "$CONF records $tripwire_threshold for the tripwire's threshold, not a whole number of refusals from 1 to 64"
-	tripwire_window=$(conf_value tripwire_window_s)
-	[ -n "$tripwire_window" ] || tripwire_window=600
-	[ "$(listing_interval_ok "$tripwire_window")" = yes ] || die "$CONF records $tripwire_window for the tripwire's window, not a whole number of seconds from 1 to 86400"
+	tripwire_threshold=""
+	tripwire_window=""
+	tripwire_count
 	# An install from before R-035's setting: told.
 	input=$(conf_value input)
 	case $input in off | told | refused) ;; '') input=told ;; *) die "$CONF records $input for the display, audio and accessibility servers, neither off, told nor refused" ;; esac
@@ -7724,7 +7800,7 @@ cmd_upgrade() {
 			developer=$2
 			shift 2
 			;;
-		--bind-tools | --no-ssh-agent | --no-ssh-protection | --no-git-helper | --session-bus | --remote-sessions | --exposed-sessions | --listing-interval-s | --root-sockets | --attach | --signals | --guard-files | --guard-signals | --exec-by-fd | --hidden-attributes | --trace-programs | --content-sessions | --handler | --network | --network-agents | --network-remote | --tripwire | --tripwire-threshold | --tripwire-window-s | --input | --volumes | --volume | --volume-own | --no-volume | --no-volume-own | --log-level | --analyse | --analyse-model | --analyse-server-user | --analyse-server-file | --analyse-detector | --analyser-action | --analyser-hold | --analyser-per-day | --history | --system-secrets | --session-tools | --device-capture | --device-raw | --traces | --disguise | --path-lookalike) usage "upgrade keeps the recorded choices; to change them, run install" ;;
+		--bind-tools | --no-bind-tools | --ssh-agent | --no-ssh-agent | --ssh-protection | --no-ssh-protection | --git-helper | --no-git-helper | --session-bus | --remote-sessions | --exposed-sessions | --listing-interval-s | --root-sockets | --attach | --signals | --guard-files | --guard-signals | --exec-by-fd | --hidden-attributes | --trace-programs | --content-sessions | --handler | --network | --network-agents | --network-remote | --tripwire | --tripwire-threshold | --tripwire-window-s | --input | --volumes | --volume | --volume-own | --no-volume | --no-volume-own | --log-level | --analyse | --analyse-model | --analyse-server-user | --analyse-server-file | --analyse-detector | --analyser-action | --analyser-hold | --analyser-per-day | --history | --system-secrets | --session-tools | --device-capture | --device-raw | --traces | --disguise | --path-lookalike) usage "upgrade keeps the recorded choices; to change them, run install" ;;
 		*) usage "unknown argument $1" ;;
 		esac
 	done

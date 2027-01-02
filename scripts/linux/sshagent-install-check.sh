@@ -27,13 +27,13 @@
 #               signing in to this machine through the agent and forwarding
 #               it; openssh-client installed again by apt keeping the
 #               override; --no-ssh-protection making none, and putting back
-#               what was made
+#               what was made, and kept until --ssh-protection
 #   disable     ssh-agent disable: every part and the account removed, ssh's
 #               protection put back, ssh as found, the choice recorded as
-#               off; an upgrade through sudo from gsetup keeps it off. The
+#               off; an upgrade and an install from gsetup keep it off. The
 #               group guard-ssh-client is kept throughout, and after
 #               uninstall, with no member, so its number is never reused
-#   upgrade     install with none named again, then an upgrade through sudo
+#   upgrade     install --ssh-agent with none named, then an upgrade through sudo
 #               from gsetup makes gsetup's agent; install through sudo from
 #               gsetup then changes nothing, and nor does an install with
 #               none named
@@ -268,7 +268,7 @@ rm -rf "${dl:?}"
 echo "== --no-ssh-protection"
 out=$(env SUDO_UID="$guid" sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper --no-ssh-protection 2>&1)
 rc=$?
-[ $rc = 0 ] && says "--no-ssh-protection is given, so what an earlier install changed to protect ssh is put back" "removed dpkg's override of $SSH" "put $SSH back to $found_mode, as found" "kept the group $SSH_GROUP" "removed /etc/guard-linux/restore-ssh-client"
+[ $rc = 0 ] && says "ssh's protection is off, so what an earlier install changed for it is put back" "removed dpkg's override of $SSH" "put $SSH back to $found_mode, as found" "kept the group $SSH_GROUP" "removed /etc/guard-linux/restore-ssh-client"
 judge $? "install --no-ssh-protection says it put back the override, ssh's mode, the group and its record"
 out="$(ssh_mode) / $(ssh_override) / $(cat /proc/sys/fs/suid_dumpable)"
 ssh_as_found && ! exec_start | grep -q -e '--agent-client-setgid' && [ "$(cat /proc/sys/fs/suid_dumpable)" = "$found_suid" ] && [ ! -e /etc/sysctl.d/zz-guard-linux-dumps.conf ] && systemctl is-active --quiet "guard-ssh-agent-$guid.service"
@@ -276,10 +276,14 @@ judge $? "ssh as found, no override, the group kept, guardd-linux not told, fs.s
 out=$(sh "$BIN_SETUP" status 2>&1)
 says "ssh's protection: off (--no-ssh-protection)"
 judge $? "status says ssh's protection is off"
-out=$(env SUDO_UID="$guid" sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper 2>&1)
+out=$(env SUDO_UID="$guid" sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" 2>&1)
+rc=$?
+[ $rc = 0 ] && ssh_as_found && ! exec_start | grep -q -e '--agent-client-setgid' && says "Kept from before, and not the usual setting: " "--no-ssh-protection"
+judge $? "an install that does not name it keeps ssh's protection off, and says so"
+out=$(env SUDO_UID="$guid" sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper --ssh-protection 2>&1)
 rc=$?
 [ $rc = 0 ] && [ "$(ssh_mode)" = "root $SSH_GROUP 2755" ] && exec_start | grep -q -e '--agent-client-setgid' && [ "$(cat /proc/sys/fs/suid_dumpable)" = 0 ]
-judge $? "install without it makes ssh's protection again"
+judge $? "install --ssh-protection makes ssh's protection again"
 
 echo "== ssh-agent disable"
 out=$("$BIN_SETUP" ssh-agent disable 2>&1)
@@ -301,11 +305,14 @@ judge $? "status names it off"
 out=$(env SUDO_UID="$guid" sh "$SETUP" upgrade --programs "$P" 2>&1)
 [ $? = 0 ] && [ "$(conf_agent)" = no ] && [ "$(agent_accounts)" = 0 ]
 judge $? "an upgrade through sudo from $ACCOUNT keeps it off"
+out=$(env SUDO_UID="$guid" sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" 2>&1)
+[ $? = 0 ] && [ "$(conf_agent)" = no ] && [ "$(agent_accounts)" = 0 ]
+judge $? "and so does an install through sudo from $ACCOUNT that does not name it"
 
 echo "== an upgrade makes the default agent once an account is named"
-out=$(env -u SUDO_UID sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper 2>&1)
+out=$(env -u SUDO_UID sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper --ssh-agent 2>&1)
 [ $? = 0 ] && [ "$(conf_agent)" = unnamed ]
-judge $? "install with none named again: on by default, none made"
+judge $? "install --ssh-agent with none named: on again, none made"
 out=$(env SUDO_UID="$guid" sh "$SETUP" upgrade --programs "$P" 2>&1)
 [ $? = 0 ] && [ "$(conf_agent)" = "$guid" ] && systemctl is-active --quiet "guard-ssh-agent-$guid.service"
 judge $? "an upgrade through sudo from $ACCOUNT makes $ACCOUNT's agent"

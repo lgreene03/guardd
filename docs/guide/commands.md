@@ -70,7 +70,9 @@ It is not on your PATH, so type its whole path. You start it with `sudo` yoursel
 
 ### Options of `install`
 
-Leave an option out to have its usual setting. Most settings you chose before are kept when you install again. Some go back to the usual one unless you give them again. Among them are `--no-ssh-agent`; on macOS `--log-level`; and on Linux `--tripwire`, `--bind-tools`, `--no-git-helper` and, with the analyser off, `--log-level`.
+On a first install, leave an option out to have its usual setting. When you install again, every setting you leave out stays as it is, and the install ends by naming those that are not the usual ones. Turning a part off also drops the options that only it uses.
+
+To have the usual settings throughout, remove Guard, then install it with no options. On macOS that deletes Guard’s logs; `uninstall --export-history DIR` saves the record of what was stopped first.
 
 | Option | Values, the usual one first | What it is about |
 |---|---|---|
@@ -82,12 +84,12 @@ Leave an option out to have its usual setting. Most settings you chose before ar
 | `--volumes` | `told`; on macOS also `refused` | USB drives and shared folders. `refused` stops only writing there, and only by install scripts and by what a program that other machines can reach starts, not by an agent. |
 | `--disguise` | `told`, `off` | Files whose names hide what they are. |
 | `--root-sockets` | `told`, `scripts`, `all` | Linux only: Docker and similar. `all` refuses them. |
-| `--bind-tools` | off unless given | On macOS, lets Homebrew’s `gh` use its login in a session, until Homebrew upgrades it: then run `guard-setup bind-tools`, above. On Linux, lets Ubuntu’s `git` and `gh` use theirs, at a cost to debugging on the whole machine. |
-| `--no-ssh-agent` | given or not | Keeps your own SSH agent. Guard then cannot limit how a session uses your keys. |
-| `--no-git-helper` | given or not | Linux only: leaves your git settings alone, so git in a session cannot use a login stored in a file. |
+| `--bind-tools` | off unless given | On macOS, lets Homebrew’s `gh` use its login in a session, until Homebrew upgrades it: then run `guard-setup bind-tools`, above. On Linux, lets Ubuntu’s `git` and `gh` use theirs, at a cost to debugging on the whole machine. `--no-bind-tools` ends it. |
+| `--no-ssh-agent` | `--ssh-agent` | Keeps your own SSH agent. Guard then cannot limit how a session uses your keys. `--ssh-agent` turns Guard’s on again. |
+| `--no-git-helper` | `--git-helper` | Linux only: leaves your git settings alone, so git in a session cannot use a login stored in a file. `--git-helper` turns Guard’s helper on again. |
 | `--canaries` | off unless given | Decoy credentials. |
 | `--log-level` | `decisions`, `sessions`, `all` | How much the log keeps. The Linux package starts with `sessions`. On macOS `all` records every program started on the Mac, yours too. |
-| `--analyse` | on macOS given or not; on Linux `on`, `off` | The analyser. On macOS it raises the log’s level to `all` unless you give `--log-level`. |
+| `--analyse` | on macOS given or not; on Linux `on`, `off` | The analyser. Turning it on or off sets the log’s level to what goes with it, on macOS `all` while it is on, unless you give `--log-level`. `--no-analyse` turns it off on macOS. |
 | `--forward-blocks` | off unless given | macOS only: copies each alert to the system’s log, for a company’s collector. |
 
 Each installer has more, described in the comments at the top of `packaging/guard-setup.sh` and `packaging/linux/guard-setup.sh`.
