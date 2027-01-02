@@ -176,7 +176,7 @@ impl Grouper {
         // child keeps exactly that shape. `root_actor` closes it: only the
         // genuine run, where the probe is the session's own root, carries it
         // true.
-        let laundered_probe = crate::selftest::probes_own(b.kind, b.outer.as_ref(), b.root_actor, &b.process);
+        let laundered_probe = crate::selftest::probe_at_root(b.kind, b.outer.as_ref(), b.root_actor, &b.process);
         if notified == Notified::Never || laundered_probe || !told || words::agents_login(b) {
             return Action::Skip;
         }
