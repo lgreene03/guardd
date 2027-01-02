@@ -55,6 +55,27 @@ done
 [ "$(printf '%s' "$asks" | sort)" = "$(sed 's/:.*//' "$T/left-out" | sort)" ] && ! grep -v -q ': .*start-contained[.]sh' "$T/left-out" && pass "left out, with the reason: each check that asks for the containment marker, and no other" || fail "asks: $(echo $asks); left out: $(tr '\n' '|' < "$T/left-out")"
 ! grep -v '^#' "$script" | grep -q '/run/guard-contained' && pass "the script never makes that marker" || fail "the script names the marker"
 
+# The workflow's jobs are the script's: its own, the one named checks standing
+# for those of its matrix.
+flow=$here/../../.github/workflows/linux-x86.yml
+# job_of NAME: the lines of that job in the workflow.
+job_of() { awk -v n="  $1:" '/^jobs:$/ { on = 1; next } on && /^  [a-z]/ { mine = $0 == n; next } on && mine' "$flow"; }
+own_jobs=$(sed -n '/^jobs:$/,$p' "$flow" | sed -n 's/^  \([a-z][a-z-]*\):$/\1/p')
+matrix=$(job_of checks | sed -n 's/^        job: \[\(.*\)\]$/\1/p' | tr -d ' ' | tr ',' '\n')
+[ -n "$matrix" ] && [ "$( (printf '%s\n' "$own_jobs" | grep -v -x checks && printf '%s\n' "$matrix") | sort)" = "$(hc jobs | sort)" ] && pass "the workflow's jobs, its matrix's among them, are hosted-check.sh's" || fail "the workflow's jobs: $(echo $own_jobs), matrix: $(echo $matrix); hosted-check.sh's: $(hc jobs | tr '\n' ' ')"
+bad=""
+for j in $own_jobs; do
+	named=$j
+	[ "$j" != checks ] || named='"$JOB"'
+	job_of "$j" | grep -q '^    timeout-minutes: [0-9][0-9]*$' || bad="$bad|$j has no time limit"
+	[ "$(job_of "$j" | sed '/^ *#/d; /^ *$/d' | tail -n 2)" = "        if: always()
+        run: sh scripts/linux/hosted-check.sh summary $named" ] || bad="$bad|$j does not end in its summary"
+done
+job_of checks | grep -q '^      fail-fast: false$' || bad="$bad|a job's failure cancels the others"
+[ -z "$bad" ] && pass "each of its jobs has a time limit and ends in its summary whatever failed, and none cancels another" || fail "the workflow: $bad"
+said=$(sed -n '/^# Left out: /,/[.]/p' "$flow" | sed 's/^# //; s/^Left out: //; s/[.].*//' | tr ',' ' ' | tr ' ' '\n' | grep -v -x -e and -e '' | sort)
+[ "$said" = "$(sed 's/:.*//' "$T/left-out" | sort)" ] && ! grep -q 'guard-contained' "$flow" && pass "its heading names each check left out, and it marks no machine as contained" || fail "the heading names: $(echo $said)"
+
 # A check added to release-check.sh alone is run.
 mkdir "$T/copy"
 cp "$script" "$T/copy/hosted-check.sh"
