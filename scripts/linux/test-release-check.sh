@@ -104,7 +104,7 @@ EOF
 {
 	cat "$T/lines.sh"
 	cat << 'EOF'
-lines pass: "${FAKE_INSTALL_PASS:-60}"
+lines pass: "${FAKE_INSTALL_PASS:-61}"
 lines FAIL: "${FAKE_INSTALL_FAIL:-0}"
 [ -z "${FAKE_INSTALL_MAKES:-}" ] || mkdir -p "$FAKE_INSTALL_MAKES"
 exit "${FAKE_INSTALL_RC:-0}"
@@ -1344,8 +1344,8 @@ done
 
 # Fewer cases than the check's least: a failure; the checks after it still run.
 canned_linux
-run fewer FAKE_INSTALL_PASS=59 --
-has_line install FAIL && has_line session pass && has_line left pass && [ "$rc" = 1 ] && pass "59 of 60 cases: install fails, the rest still run, exit 1" || fail "fewer: exit $rc: $(cat "$out/summary.txt")"
+run fewer FAKE_INSTALL_PASS=60 --
+has_line install FAIL && has_line session pass && has_line left pass && [ "$rc" = 1 ] && pass "60 of 61 cases: install fails, the rest still run, exit 1" || fail "fewer: exit $rc: $(cat "$out/summary.txt")"
 said "Release check in stand-in-vm: 1 check(s) failed" && pass "the verdict counts the failure" || fail "verdict: $(tail -n 1 "$out/summary.txt")"
 
 # A failing case among enough passing ones.
@@ -1356,7 +1356,7 @@ has_line closed FAIL && has_line bind pass && [ "$rc" = 1 ] && pass "93 passing 
 # A check script that exits non-zero with enough cases.
 canned_linux
 run exitone FAKE_INSTALL_RC=1 --
-has_line install FAIL && pass "60 cases but exit 1: install fails" || fail "exitone: $(grep '^install' "$out/summary.txt")"
+has_line install FAIL && pass "61 cases but exit 1: install fails" || fail "exitone: $(grep '^install' "$out/summary.txt")"
 
 # A check that leaves one of Guard's places it did not find fails, naming
 # it, though every case passed; one found there before it is no leftover of
@@ -1367,7 +1367,7 @@ canned_linux
 case $T in *[[:space:]]*) fp=/var/tmp/guard-release-check-test-place-$$ ;; *) fp=$T/footprint-place ;; esac
 rm -rf "$fp"
 run leaves "RC_FOOTPRINT=$fp" "FAKE_INSTALL_MAKES=$fp" --
-has_line install FAIL && grep '^install ' "$out/summary.txt" | grep -q -F "60 passed, 0 failed, at least 60 expected; left behind, not there before it: $fp" && has_line session pass && [ "$rc" = 1 ] && pass "a check that leaves a place of Guard's it did not find fails, naming it" || fail "leaves: exit $rc: $(grep '^install ' "$out/summary.txt")"
+has_line install FAIL && grep '^install ' "$out/summary.txt" | grep -q -F "61 passed, 0 failed, at least 61 expected; left behind, not there before it: $fp" && has_line session pass && [ "$rc" = 1 ] && pass "a check that leaves a place of Guard's it did not find fails, naming it" || fail "leaves: exit $rc: $(grep '^install ' "$out/summary.txt")"
 mkdir -p "$fp"
 run found "RC_FOOTPRINT=$fp" "FAKE_INSTALL_MAKES=$fp" --
 has_line install pass && has_line session pass && pass "a place there before the check is not its leftover" || fail "found: $(grep '^install ' "$out/summary.txt")"
@@ -1412,7 +1412,7 @@ said "Release check in stand-in-vm: 3 check(s) failed" && [ "$rc" = 1 ] && pass 
 # A check script's own exit is named once, not the guest's beside it.
 canned_linux
 run failexit FAKE_INSTALL_RC=3 --
-grep -E -q '^install +FAIL +[0-9]+s  60 passed, 0 failed, at least 60 expected; exit 3$' "$out/summary.txt" && pass "a FAIL line names its check script's exit once, and not its own" || fail "exit named: $(grep '^install' "$out/summary.txt")"
+grep -E -q '^install +FAIL +[0-9]+s  61 passed, 0 failed, at least 61 expected; exit 3$' "$out/summary.txt" && pass "a FAIL line names its check script's exit once, and not its own" || fail "exit named: $(grep '^install' "$out/summary.txt")"
 
 # Checks named: build first, then those named once each, then left.
 canned_linux
@@ -2025,7 +2025,7 @@ canned deb 0 "result: skip deb: a stand-in's skip"
 run tierbranchskip -- --tier=branch
 said "Release check in stand-in-vm, branch tier, not a release check: every check run passed; left out: deb-life; skipped: deb." && [ "$rc" = 0 ] && pass "--tier=branch with a check that skips: both said in the verdict" || fail "branch skip: exit $rc: $(tail -n 1 "$out/summary.txt")"
 canned_linux
-run tierbranchfail FAKE_INSTALL_PASS=59 -- --tier branch
+run tierbranchfail FAKE_INSTALL_PASS=60 -- --tier branch
 [ "$rc" = 1 ] && has_line install FAIL && said "Release check in stand-in-vm, branch tier, not a release check: 1 check(s) failed; see $out/*.log." && pass "--tier branch with a failure: exit 1, the verdict saying the tier" || fail "branch fail: exit $rc: $(tail -n 1 "$out/summary.txt")"
 run tiernamed -- bind --tier branch deb-life tests
 [ "$rc" = 0 ] && [ "$(order_of)" = "build bind deb-life tests left " ] && has_line deb-life skip && has_line bind pass && grep -q "^Tier: branch, not a release check: deb-life left out, the rest as in the full release check; only the checks named: bind deb-life tests\.$" "$out/summary.txt" && pass "--tier branch among checks named: deb-life left out in its place, the Tier line naming the checks" || fail "branch named: exit $rc, order $(order_of): $(grep '^Tier' "$out/summary.txt")"

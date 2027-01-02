@@ -234,6 +234,7 @@ check ".env keeps the administrator's line" grep -qx 'LANG=C.UTF-8' "$rdir/.env"
 check "and names no hook of Guard's" not grep -q '/opt/guard/' "$rdir/.env"
 check ".env is still the runner's account's" [ "$(stat -c %U "$rdir/.env")" = "$ACCOUNT" ]
 check "the drop-in is gone" not test -e "$dropin"
+check "and the folder made for it" not test -e "$(dirname "$dropin")"
 check "guardd-linux is gone" sh -c "! systemctl is-active --quiet guardd-linux && [ ! -e /opt/guard ]"
 check "and so is its decision log" sh -c "[ ! -e /var/lib/guard-linux/decisions.jsonl ] && [ ! -e /var/lib/guard-linux/decisions.jsonl.1 ]"
 check "and the decision log's folder is as install found it, whatever else of Guard's it holds" [ "$(decision_dir)" = "$decision_before" ]
