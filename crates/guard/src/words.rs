@@ -5,15 +5,15 @@
 //! because these words reach the agent and the developer as Guard's.
 
 use control::protocol::{Block, Outcome};
-use model::{AgentKind, EventKind, Outer, Target};
+use model::{AgentKind, EventKind, Guard, GuardAct, Outer, Target};
 use policy::Platform;
 use policy::listen::Risk;
-use policy::outside::Server;
+use policy::outside::{Opens, Server};
 
 use crate::saying::{Act, NOT_ASKED, Worry, advice, alert, article, ending, place, laid_out, who, with_log};
 use crate::time;
 use crate::timeline::{
-    Entry, Finding, FindingList, GUARDD_KEEPS, Listing, LogRead, MAX_ENTRIES, MAX_SESSIONS, NetworkSession, NetworkView, Outcomes, Recorded,
+    Change, Entry, Finding, FindingList, GUARDD_KEEPS, Listing, LogRead, MAX_ENTRIES, MAX_SESSIONS, NetworkSession, NetworkView, Outcomes, Recorded,
     Run, Scope, SessionSummary, Start, Timeline,
 };
 
@@ -297,8 +297,8 @@ fn homebrews_own(b: &Block) -> Option<&'static str> {
 /// agent holds the key, so the words presume no failure: if ssh still
 /// worked, nothing is needed. The real ssh's refusal of a key is told once
 /// per session and key file (`policy::told_once_by_open`).
-const SSH_KEYS_KEPT: &str = "SSH keys are kept from sessions";
-const SSH_AGENT_WAY: &str =
+pub(crate) const SSH_KEYS_KEPT: &str = "SSH keys are kept from sessions";
+pub(crate) const SSH_AGENT_WAY: &str =
     "which use them through your SSH agent. If ssh still worked, the agent holds this key and nothing is needed; if it failed, load the key with ssh-add";
 
 /// Whether the block is a session's open of an SSH private key, which no
@@ -315,7 +315,7 @@ fn real_ssh(b: &Block) -> bool {
 
 /// Whether the block is the real ssh refused an SSH key, for which the user
 /// is told to load the key into their agent instead.
-fn ssh_refused_key(b: &Block) -> bool {
+pub(crate) fn ssh_refused_key(b: &Block) -> bool {
     ssh_key_read(b) && real_ssh(b) && b.outcome == Outcome::Denied
 }
 
@@ -371,15 +371,27 @@ pub fn reason(b: &Block, platform: Platform) -> Option<String> {
 
 /// Whether what a told block says was done is one the system reports only once
 /// it is done, so that Guard could not have refused it: a trace or a thread
-/// told on the Mac, and on Linux a record of what happened removed and the
-/// renames of R-014's one new ending.
+/// told on the Mac, and on Linux a record of what happened, a security tool's
+/// settings or a backup removed and the renames of R-014's one new ending.
 pub(crate) fn reported_after(b: &Block, platform: Platform) -> bool {
     match layer(b) {
         Some(Layer::Reach) => matches!(b.event.as_str(), "trace" | "thread"),
         Some(Layer::Traces) => platform == Platform::Linux && matches!(b.event.as_str(), "delete" | "rename"),
         Some(Layer::Bulk) => platform == Platform::Linux && renamed_many(b).is_some(),
+        Some(Layer::Planting) => packaged(b, platform).is_some_and(lost),
         _ => false,
     }
+}
+
+/// The kind of file on Linux that R-013 tells of and never refuses, if `b` is
+/// of one.
+fn packaged(b: &Block, platform: Platform) -> Option<policy::packaged::Kind> {
+    policy::packaged::of_what(&b.what).filter(|_| platform == Platform::Linux)
+}
+
+/// Whether `kind` is one told of only when it is removed or moved away.
+fn lost(kind: policy::packaged::Kind) -> bool {
+    matches!(kind, policy::packaged::Kind::Watcher | policy::packaged::Kind::Backup)
 }
 
 /// Whether a told block of R-013 is an agent's write of settings inside its
@@ -404,13 +416,16 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
         Some(Layer::Planting) if agents && (on_path(b) || installed(b)) => "agents install programs and packages as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Planting) if agents && application(b) => "agents install and update applications as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Planting) if application(b) && matches!(b.kind, AgentKind::Exposed | AgentKind::Content) => "an application may update itself through a program it starts, so Guard tells you and does not stop it",
-        Some(Layer::Planting) if policy::packaged::of_what(&b.what).is_some() => "installing a package can change this file as well, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::BrowserProfile) => "this file holds a browser's ordinary settings as well, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::Mail) => "a project can be kept in a folder of this name as well, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if packaged(b, platform) == Some(policy::packaged::Kind::Packages) => "installing packages is ordinary work, so Guard tells you and does not stop it",
+        Some(Layer::Planting) if packaged(b, platform).is_some() => "installing a package can change this file as well, so Guard tells you and does not stop it",
         Some(Layer::Planting) if in_its_project(b) => "an agent may change these inside its own project, so Guard tells you and does not stop it",
         None if b.rule == policy::reads::RULE => "an agent may be asked what was run before, so Guard tells you the first time in a session and does not stop it",
         Some(Layer::Settings) if b.event == "unmark" => "installers and package managers do this as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Bulk) if renamed_many(b).is_some() => "renaming many files is ordinary work too, so Guard tells you and does not stop it",
         Some(Layer::Bulk) if changed_widely(b).is_some() => "it was started in a home folder, so Guard has no project to tell its work from your files by",
-        Some(Layer::Bulk) if !bulk_told_at_any_pace(b) => "it was slower than what Guard stops",
+        Some(Layer::Bulk) if bulk_refusal(b) != BulkRefusal::Home && !bulk_told_at_any_pace(b) => "it was slower than what Guard stops",
         Some(Layer::Volume) if b.kind.class() == model::OriginClass::Package => {
             "Guard is set to tell you of this and not to stop it; if the volume is yours, name it with --volume-own"
         }
@@ -887,6 +902,22 @@ fn program_kind(b: &Block) -> &'static str {
         Some(Class::KernelSetting) => "which changes a kernel setting, or whether SELinux enforces its policy",
         Some(Class::SnapshotDeleted) => "which deletes a snapshot or a volume that files could be brought back from",
         Some(Class::LauncherNamed) => "which was given a flag that has it start another program",
+        Some(Class::LibraryInserted) => "which was started with a library set to be loaded into it",
+        Some(Class::Guesser) => "a program that guesses passwords at a sign-in",
+        Some(Class::SetIdGiven) => "which lets whoever runs a file have its owner's rights, or some of root's",
+        Some(Class::SetGroupGiven) => "which lets whoever runs a file have its group's rights",
+        Some(Class::OpenToAll) => "which lets every account on this machine write to a file",
+        Some(Class::AccessListChanged) => "which changes the list of who else may use a file",
+        Some(Class::LockChanged) => "which changes the mark that keeps a file from being changed",
+        Some(Class::OwnerChanged) => "which gives a file to another account or group",
+        Some(Class::TimeSet) => "which gives a file a time other than now, so that it can look older or newer than it is",
+        Some(Class::ClockSet) => "which sets this machine's clock, so that files made after it can bear a false time",
+        Some(Class::HiddenMark) => "which marks a file so that the Finder does not show it",
+        Some(Class::DirectoryAccount) => "which asks a directory of accounts, such as a company's, to add or change one",
+        Some(Class::HiddenVolume) => "which mounts a volume where it is not easily seen, or makes an encrypted disk image",
+        Some(Class::SecurityStopped) => "which stops a security program, or keeps one from starting",
+        Some(Class::RemoteControl) => "a program that lets someone at another machine see and use this one",
+        Some(Class::EnvironmentSet) => "which sets a variable that says what code programs started later load or run",
         None => "a program of a kind Guard tells you of",
     }
 }
@@ -1317,6 +1348,30 @@ fn opened_app(detail: &str) -> Option<String> {
     None
 }
 
+/// A detail longer than this may have been cut, and what was cut could have run
+/// something.
+const WHOLE_DETAIL: usize = 512;
+
+/// What a told `open` of R-018's connects to, where that is all it asked for:
+/// another computer's screen or a file server. One that also names an
+/// application is not, but for the two of macOS's own that connect, where what
+/// follows the name is an option or a URL and so no more of the name.
+pub fn opened_elsewhere(b: &Block) -> Option<Opens> {
+    let told = b.rule == policy::outside::OTHER_APP_RULE && b.event == "open" && b.outcome == Outcome::Told;
+    let detail = b.detail.as_deref().filter(|d| told && d.len() <= WHOLE_DETAIL && !d.contains(" cut]"))?;
+    let own = [" -a Screen Sharing ", " -b com.apple.ScreenSharing ", " -a Finder ", " -b com.apple.finder "];
+    let plain = own.iter().fold(detail.to_owned(), |d, named| match d.split_once(named) {
+        Some((before, after)) if after.starts_with('-') || after.split(' ').next().is_some_and(|w| w.contains(':')) => format!("{before} {after}"),
+        _ => d,
+    });
+    policy::outside::opens(&plain.split_whitespace().collect::<Vec<_>>()).filter(|o| *o != Opens::Runs)
+}
+
+/// What is at the other end of [`opened_elsewhere`].
+fn elsewhere(o: Opens) -> &'static str {
+    if o == Opens::Screen { "another computer's screen" } else { "a file server" }
+}
+
 /// Whether a block of R-013 is about a program on the PATH, or a folder of
 /// them.
 fn on_path(b: &Block) -> bool {
@@ -1524,7 +1579,7 @@ fn bulk_tried(b: &Block, home: Option<&str>) -> String {
     if let Some(r) = renamed_many(b) {
         return renamed_to(&r, |folder| shown(folder, home));
     }
-    if b.outcome == Outcome::Told {
+    if b.outcome == Outcome::Told && bulk_refusal(b) != BulkRefusal::Home {
         let among = if b.event == policy::bulk::MANY { String::new() } else { format!(", {path} among them") };
         if bulk_told_at_any_pace(b) {
             return format!("make more than {} changes to files outside its project within an hour{among}", policy::bulk::LIMIT);
@@ -1538,8 +1593,10 @@ fn bulk_tried(b: &Block, home: Option<&str>) -> String {
         let files = if b.event == policy::bulk::MANY { "files" } else { "different files" };
         return format!("change or open for writing {} {files} outside its project within an hour{among}", policy::bulk::SLOW_LIMIT);
     }
-    if bulk_refusal(b) != BulkRefusal::PastLimit {
-        return format!("change {path}, outside its project");
+    match bulk_refusal(b) {
+        BulkRefusal::Home => return format!("delete {}", home_named(b, home, "the developer's", path)),
+        BulkRefusal::PastLimit => {}
+        _ => return format!("change {path}, outside its project"),
     }
     // A rename that changes only the case of a folder's name reaches the folder
     // itself, named by its old spelling at both ends or by its new one.
@@ -1567,13 +1624,26 @@ enum BulkRefusal {
     Cooling,
     /// One Guard could not count, refused the safe way round.
     Uncounted,
+    /// An `rm` of a home folder, refused before it started.
+    Home,
 }
 
 fn bulk_refusal(b: &Block) -> BulkRefusal {
     match b.detail.as_deref() {
         Some(policy::bulk::COOLING) => BulkRefusal::Cooling,
         Some(policy::bulk::UNCOUNTED) => BulkRefusal::Uncounted,
+        Some(policy::bulk::home::HOME) => BulkRefusal::Home,
         _ => BulkRefusal::PastLimit,
+    }
+}
+
+/// The folder an `rm` was given: the reader's own home as `whose`, another as
+/// a home, and any other folder as it is `shown`.
+fn home_named(b: &Block, home: Option<&str>, whose: &str, shown: String) -> String {
+    match home.is_some_and(|h| policy::same_path(h, &b.file)) {
+        true => format!("{whose} whole home folder"),
+        false if policy::bulk::home::is_home(&b.file) => format!("the whole home folder {shown}"),
+        false => shown,
     }
 }
 
@@ -1596,6 +1666,7 @@ fn bulk_note(b: &Block) -> String {
             time::duration_words(policy::bulk::COOL_DOWN.as_secs())
         ),
         BulkRefusal::Uncounted => "Guard could not count this change, so it was refused to be safe".to_owned(),
+        BulkRefusal::Home => "The command did not start, so it deleted nothing".to_owned(),
     }
 }
 
@@ -1634,10 +1705,12 @@ fn layer_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
             Some(verb) => format!("have launchd run a job, with launchctl {verb}"),
             None => "have launchd run a job".to_owned(),
         },
+        (Layer::OtherApp, "open") if let Some(o) = opened_elsewhere(b) => format!("have another application open {}", elsewhere(o)),
         (Layer::OtherApp, "open") => match b.detail.as_deref().and_then(opened_app) {
             Some(app) => format!("have {app} open something, which can run commands outside the session"),
             None => "have another application open something, which can run commands outside the session".to_owned(),
         },
+        (Layer::OtherApp, "installer") => "have macOS install a package, whose scripts run as root outside the session".to_owned(),
         (Layer::OtherApp, "helper") => format!("connect to {}, another application's helper, which macOS runs as root", clean(b.detail.as_deref().unwrap_or("one"), NAME_LEN)),
         (Layer::OtherApp, "connect") => format!("{}, which can start a container that reads any folder shared with it ({path})", engine_tried(b)),
         (Layer::OtherApp, _) => "ask another application to act through AppleScript, which can run commands outside the session".to_owned(),
@@ -1712,6 +1785,9 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::Planting => {
             "an agent session may not change startup items, shell profiles or settings, but for its own project's settings"
         }
+        Layer::Bulk if bulk_refusal(b) == BulkRefusal::Home => {
+            "a session's rm of a home folder, of a folder above one, or of a standard folder such as Documents in one is refused before it starts, so nothing is lost"
+        }
         Layer::Bulk => {
             "a session that deletes or rewrites many files outside its project at once is stopped from doing so for five minutes"
         }
@@ -1727,8 +1803,18 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::Launchd if scheduled(b) => "a session may not schedule a job with cron or at, which would run outside the session",
         Layer::Launchd => "a session may not have launchd load or start a job, which would run outside the session",
         Layer::OtherApp if b.event == "helper" => "Guard learns of this only once the connection is made, and cannot see what is asked of the helper, so it tells you",
+        Layer::OtherApp if b.event == "installer" && b.profile().asking_refused => {
+            "code from outside may not have macOS install a package, whose scripts would run as root outside the session"
+        }
+        Layer::OtherApp if b.event == "installer" && b.profile().osascript_refused => {
+            "code a package runs while it is installed or built may not have macOS install another, whose scripts would run as root outside the session"
+        }
+        Layer::OtherApp if b.event == "installer" => "Guard does not see what a package's scripts do, so it lets this through and tells you instead",
         Layer::OtherApp if b.event == "connect" => {
             "a container can use every folder the engine shares with it, often your whole home and the credentials in it, and Guard does not see what it does there, so it tells you"
+        }
+        Layer::OtherApp if opened_elsewhere(b).is_some() => {
+            "that application makes the connection, so Guard cannot see what is done there, and it lets this through and tells you instead"
         }
         Layer::OtherApp if b.profile().asking_refused => {
             "code from outside may not ask another application to act, which would run commands outside the session"
@@ -1964,7 +2050,7 @@ pub fn log_line_to(b: &Block, home: Option<&str>, platform: Platform, in_session
             "{when}  The probing tripwire: a session of {} ({}) {what}; {}.",
             started_by(b),
             clean(&t.session, control::protocol::MAX_SESSION),
-            trip_done(t, platform)
+            trip_done(t, platform, in_session)
         );
     }
     let line = log_line_of(b, &when, home, in_session);
@@ -2063,7 +2149,7 @@ fn log_line_of(b: &Block, when: &str, home: Option<&str>, in_session: bool) -> S
     } else {
         String::new()
     };
-    let way = match ssh_refused_key(b) {
+    let way = match ssh_refused_key(b) && !in_session {
         true => format!(" {SSH_KEYS_KEPT}, {SSH_AGENT_WAY}."),
         false => String::new(),
     };
@@ -2080,7 +2166,8 @@ fn log_line_of(b: &Block, when: &str, home: Option<&str>, in_session: bool) -> S
 /// characters, so a hint pasted into a shell runs as shown.
 fn shell_word(s: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_./+@%:,=-".contains(c);
-    if !s.is_empty() && s.chars().all(plain) {
+    // zsh reads a word that begins with = as the path of a program.
+    if !s.is_empty() && !s.starts_with('=') && s.chars().all(plain) {
         return s.to_owned();
     }
     format!("'{}'", s.replace('\'', "'\\''"))
@@ -2196,11 +2283,13 @@ fn then_resume(session: &str, platform: Platform) -> String {
 }
 
 /// One session that tripped the probing tripwire, as `guard tripwire`
-/// lists it on `platform`.
-pub fn trip_line_on(v: &control::protocol::TripView, platform: Platform) -> String {
+/// lists it on `platform`, with how to resume it for a reader outside every
+/// session.
+pub fn trip_line_on(v: &control::protocol::TripView, platform: Platform, in_session: bool) -> String {
     let when = time::stamp(v.unix_ms / 1000);
     let done = match (v.action, v.held) {
         (model::TripAction::Told, _) => "told".to_owned(),
+        (model::TripAction::Paused, true) if in_session => format!("paused, {} processes stopped", v.processes),
         (model::TripAction::Paused, true) => format!("paused, {} processes stopped; resume it with: {}", v.processes, resume_command(&v.session, platform)),
         (model::TripAction::Paused, false) => format!("paused, {} processes stopped, and resumed since", v.processes),
         (model::TripAction::Stopped, _) => format!("stopped, {} processes ended", v.processes),
@@ -2212,6 +2301,7 @@ pub fn trip_line_on(v: &control::protocol::TripView, platform: Platform) -> Stri
     let what = match (&v.by, v.from_canary) {
         (Some(detector), _) => format!("held at the analyser's request: {}", clean(detector, NAME_LEN)),
         (None, true) => "touched a decoy credential".to_owned(),
+        (None, false) if in_session => "several different refusals".to_owned(),
         (None, false) => format!("{} different refusals", v.count),
     };
     format!("{when}  {}  {}: {what}; {done}", clean(&v.session, control::protocol::MAX_SESSION), v.kind.describe())
@@ -2233,9 +2323,10 @@ fn window_words(secs: u64) -> String {
 }
 
 /// What the tripwire did, as a sentence's end.
-fn trip_done(t: &model::Tripped, platform: Platform) -> String {
+fn trip_done(t: &model::Tripped, platform: Platform, in_session: bool) -> String {
     match t.action {
         model::TripAction::Told => "Guard has not paused or ended it".to_owned(),
+        model::TripAction::Paused if in_session => format!("{} of its processes are stopped", t.processes),
         model::TripAction::Paused => format!(
             "{} of its processes are stopped until you resume them, from a terminal of your own: {}",
             t.processes,
@@ -2252,14 +2343,14 @@ fn trip_last(b: &Block, home: Option<&str>) -> String {
 }
 
 /// [`notification_on`] as `guard log --json --words` gives it to a reader
-/// `guardd` places in a session if `in_session`: R-014's and the tripwire's
-/// then say nothing of their limits, the body being what the agent is told.
+/// `guardd` places in a session if `in_session`, whose body is then what the
+/// agent is told: no limit, and no way round.
 pub fn notification_to(b: &Block, home: Option<&str>, platform: Platform, in_session: bool) -> (String, String) {
     let (title, body) = notification_on(b, home, platform);
     match tripped(b) {
-        Some(_) if in_session => (format!("{} tried several things Guard refuses", who(b)), agent_message(b, home)),
-        None if in_session && b.rule == policy::bulk::RULE => (title, agent_message(b, home)),
-        _ => (title, body),
+        _ if !in_session => (title, body),
+        Some(_) => (format!("{} tried several things Guard refuses", who(b)), agent_message(b, home)),
+        None => (title, agent_message(b, home)),
     }
 }
 
@@ -2685,10 +2776,12 @@ pub(crate) fn act_of(b: &Block, home: Option<&str>, platform: Platform) -> (Act,
 fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
     let path = shown(&b.file, home);
     match l {
+        Layer::OtherApp if let Some(o) = opened_elsewhere(b) => format!("open {} in another app", elsewhere(o)),
         Layer::OtherApp if b.event == "open" => match b.detail.as_deref().and_then(opened_app) {
             Some(app) => format!("open something in {app}"),
             None => "open something in another app".to_owned(),
         },
+        Layer::OtherApp if b.event == "installer" => "install a package, whose scripts run as root".to_owned(),
         Layer::OtherApp if b.event == "helper" => format!("connect to {}, which macOS runs as root", clean(b.detail.as_deref().unwrap_or("one"), NAME_LEN)),
         Layer::OtherApp if b.event == "connect" => format!("{}, which lets a container read the folders it shares, often your whole home", engine_tried(b)),
         Layer::OtherApp => "tell another app what to do, with AppleScript".to_owned(),
@@ -2699,6 +2792,7 @@ fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
         Layer::Volume if b.event == "open" => format!("read {path}"),
         Layer::Volume => format!("write to {path}"),
         Layer::Bulk if let Some(r) = renamed_many(b) => renamed_to(&r, |folder| place(folder, home)),
+        Layer::Bulk if bulk_refusal(b) == BulkRefusal::Home => format!("delete {}", home_named(b, home, "your", path)),
         Layer::Bulk if b.outcome == Outcome::Told => bulk_tried(b, home),
         Layer::Bulk if bulk_refusal(b) == BulkRefusal::PastLimit => format!("change {path}"),
         Layer::Bulk if bulk_refusal(b) == BulkRefusal::Cooling => format!("change {path}"),
@@ -2739,8 +2833,13 @@ pub const CHECK_ADDRESS: &str = "First check that you expect that address.";
 
 /// How `guard log` offers `hint`, the command that lets `b` through.
 pub fn offered(b: &Block, hint: &str, how_long: &str) -> String {
+    offered_of(b, "the latest one", hint, how_long)
+}
+
+/// [`offered`], with `which` for the one let through.
+pub fn offered_of(b: &Block, which: &str, hint: &str, how_long: &str) -> String {
     let check = if b.rule == policy::net::RULE { format!("{CHECK_ADDRESS} ") } else { String::new() };
-    format!("{check}To let the latest one through for {how_long}: {hint}")
+    format!("{check}To let {which} through for {how_long}: {hint}")
 }
 
 /// [`Worry::Unusual`] for what an install or an opened file seldom does, and
@@ -2773,10 +2872,12 @@ fn planting_noun(b: &Block) -> String {
         _ if general && place == "(unknown)" => "a file with no known path",
         "Node.js a version manager installed" => "a version manager's Node.js",
         "Login Items store" => "your login items",
+        "Dock's list of applications" => "what your Dock holds",
         "trust store source" | "list of trusted certificates" => "the list of trusted certificates",
         "browser's or mail reader's handler choices" => "which apps open links and files",
         "cron or at job" => "a scheduled job",
         "list of the machine's accounts" => "this computer's accounts",
+        "system packages" => "system packages",
         what => return article(what),
     }
     .to_owned()
@@ -2792,10 +2893,18 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             .if_allowed("If you did not expect it, look at that file."),
         Layer::Planting if application(b) => Act::new("changing an installed application", "changed an installed application", "Nothing was changed.")
             .if_allowed("If you did not ask for it to be updated, reinstall that application."),
+        Layer::Planting if policy::packaged::of_what(&b.what).is_some_and(lost) => {
+            let what = planting_noun(b);
+            Act::new(format!("removing {what}"), format!("removed {what}"), "Nothing was removed.").worry(Worry::Unusual).if_allowed("If you did not expect it, put back what is missing.")
+        }
+        Layer::Planting if policy::packaged::of_what(&b.what) == Some(policy::packaged::Kind::Packages) => {
+            Act::new("installing or changing system packages", "installed or changed system packages", "Nothing was changed.").if_allowed("If you did not expect it, look at what was installed.")
+        }
         Layer::Planting => {
             let what = planting_noun(b);
             Act::new(format!("changing {what}"), format!("changed {what}"), "Nothing was changed.").worry(planting_worry(&b.what)).if_allowed(match b.event.as_str() {
                 "delete" => "If you did not expect it, check what is missing.",
+                _ if policy::packaged::of_what(&b.what) == Some(policy::packaged::Kind::Mail) => "If you did not expect it, look at that file.",
                 _ => "Such a file can change what runs or what this computer trusts, so look at the change.",
             })
         }
@@ -2808,7 +2917,12 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
         },
         Layer::Launchd if scheduled(b) => Act::new("scheduling a job", "scheduled a job", "No job was added."),
         Layer::Launchd => Act::new("starting a background service", "started a background service", "Nothing was started."),
+        Layer::OtherApp if let Some(o) = opened_elsewhere(b) => {
+            let what = elsewhere(o);
+            Act::new(format!("opening {what}"), format!("had an app open {what}"), "Nothing was opened.")
+        }
         Layer::OtherApp if b.event == "open" => Act::new("opening something in another app", "had another app open something", "Nothing was opened."),
+        Layer::OtherApp if b.event == "installer" => Act::new("installing a package", "installed a package", "Nothing was installed."),
         Layer::OtherApp if b.event == "helper" => Act::new("connecting to another app's helper", "connected to another app's helper", "The helper was not reached."),
         Layer::OtherApp if b.event == "connect" => {
             let engine = engine(b);
@@ -2844,7 +2958,8 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
             Act::new("getting raw access to the network", "got raw access to the network", "Nothing was read.").if_allowed("If you did not ask for a tool that watches the network, stop the agent.")
         }
         Layer::Network => {
-            let act = Act::new("connecting to a new address", "connected to a new address", "Nothing was sent.").if_allowed("If you do not know that address, stop the agent.");
+            let at = b.detail.as_deref().and_then(policy::addressed::Kind::of_reason).map_or("a new address", policy::addressed::Kind::at);
+            let act = Act::new(format!("connecting to {at}"), format!("connected to {at}"), "Nothing was sent.").if_allowed("If you do not know that address, stop the agent.");
             let unknown = "If you do not know that address, stop the agent.";
             match allow_hint_on(b, home, platform) {
                 Some(_) => act.if_stopped(format!("{unknown} To allow it once you do, see {} log.", crate::notify::guard_command(platform))),
@@ -2926,6 +3041,13 @@ fn bulk_act(b: &Block, home: Option<&str>) -> Act {
         return Act::new("changing many files", if opened { "asked to change many files" } else { "changed many files" }, String::new())
             .if_allowed("Start the agent in its project's folder, so that Guard can stop this.");
     }
+    if bulk_refusal(b) == BulkRefusal::Home {
+        let what = home_named(b, home, "your", place(&b.file, home));
+        return Act::new(format!("deleting {what}"), format!("started to delete {what}"), "The command did not start, so it deleted nothing.")
+            .worry(Worry::Unusual)
+            .if_stopped("Ask the agent which folder it meant.")
+            .if_allowed("Stop the agent, then check your files against a backup.");
+    }
     if b.outcome == Outcome::Told {
         return act(String::new()).if_allowed("If you did not expect it, check your files.");
     }
@@ -2939,7 +3061,7 @@ fn bulk_act(b: &Block, home: Option<&str>) -> Act {
         BulkRefusal::Cooling => act("Nothing was changed. It passed a limit earlier, so Guard still stops its changes outside its project.".to_owned())
             .worry(Worry::Stop)
             .if_stopped("Then check your files, against a backup if you have one."),
-        BulkRefusal::Uncounted => act("Nothing was changed. Guard could not count this change, so it stopped it.".to_owned()),
+        BulkRefusal::Uncounted | BulkRefusal::Home => act("Nothing was changed. Guard could not count this change, so it stopped it.".to_owned()),
     }
 }
 
@@ -3066,7 +3188,7 @@ fn program_act(b: &Block) -> Act {
         _ => policy::tools::class_of(&b.file).map_or("a program Guard watches for", |(_, name)| name),
     };
     let worry = match class {
-        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger) => Worry::Unusual,
+        Some(Class::Cracker | Class::Miner | Class::Hider | Class::Flooder | Class::Phisher | Class::Interceptor | Class::Forger | Class::Guesser | Class::SecurityStopped) => Worry::Unusual,
         _ => Worry::Unsaid,
     };
     Act::new(format!("running {name}"), format!("ran {name}"), "It was not run.").worry(worry)
@@ -3231,15 +3353,17 @@ fn agent_tried(b: &Block, home: Option<&str>) -> String {
     }
     if let Some(l) = layer(b) {
         return match (l, b.detail.as_deref().and_then(opened_app)) {
+            (Layer::OtherApp, _) if opened_elsewhere(b).is_some() => layer_tried(b, l, home),
             (Layer::OtherApp, Some(app)) if b.event == "open" => format!("have {app} open something"),
             (Layer::OtherApp, _) if b.event == "open" => "have another application open something".to_owned(),
+            (Layer::OtherApp, _) if b.event == "installer" => "have macOS install a package".to_owned(),
             (Layer::OtherApp, _) if b.event == "connect" => format!("connect to {}", engine(b)),
             (Layer::OtherApp, _) if b.event == "osascript" => "ask another application to act through AppleScript".to_owned(),
             (Layer::Network, _) if !raw_socket(b) => format!("connect to {}", reached_at(b)),
             // Not how many it takes, nor how fast, which would say how far a
             // session may go unnoticed.
             (Layer::Bulk, _) if renamed_many(b).is_some() => "give many files one new ending".to_owned(),
-            (Layer::Bulk, _) if b.outcome == Outcome::Told => "change many files outside its project".to_owned(),
+            (Layer::Bulk, _) if b.outcome == Outcome::Told && bulk_refusal(b) != BulkRefusal::Home => "change many files outside its project".to_owned(),
             _ => layer_tried(b, l, home),
         };
     }
@@ -3258,11 +3382,23 @@ fn capital(s: &str) -> String {
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
-/// What the hook tells the agent about one block: what was refused, that the
-/// developer decided it, and to stop ([`control::hooks::STOP`]). Never what
-/// would let it through, nor who could do it instead, which the developer's
-/// own words may say.
+/// What the hook tells the agent about one block: who refused what, that it is
+/// meant, and to leave it ([`stop_words`]). Never what would let it through, nor
+/// who could do it instead, which the developer's own words may say.
 pub fn agent_message(b: &Block, home: Option<&str>) -> String {
+    agent_messages(std::slice::from_ref(b), home)
+}
+
+/// [`agent_message`] of several blocks: what each was on a line of its own,
+/// then what to do, once.
+pub fn agent_messages(blocks: &[Block], home: Option<&str>) -> String {
+    let mut lines: Vec<String> = blocks.iter().map(|b| agent_said(b, home)).collect();
+    lines.extend(Some(stop_words(blocks)).filter(|s| !s.is_empty()));
+    lines.join(if blocks.len() > 1 { "\n" } else { " " })
+}
+
+/// What an agent is told happened.
+fn agent_said(b: &Block, home: Option<&str>) -> String {
     if tripped(b).is_some() {
         // No count, which would say how many more go unnoticed.
         let whose = match b.outer {
@@ -3271,7 +3407,7 @@ pub fn agent_message(b: &Block, home: Option<&str>) -> String {
         };
         return format!(
             "{whose} tried several different things that Guard refuses, which looks like a search for a way round it, and \
-             the developer has been told. Stop: do not try another way to do any of it, and tell the developer what you were trying to do and why."
+             the developer has been told."
         );
     }
     let who = match b.kind.is_script() {
@@ -3280,40 +3416,77 @@ pub fn agent_message(b: &Block, home: Option<&str>) -> String {
     };
     let what = format!("{who} trying to {} (rule {})", agent_tried(b, home), b.rule);
     match b.outcome {
-        // The broker refuses whatever the daemon's mode.
-        _ if brokered(b) => {}
-        Outcome::Denied => {}
-        Outcome::WouldDeny => {
-            return format!(
-                "Guard recorded {what}. It is only observing, so nothing was refused. When it enforces, it refuses this, a boundary the \
-                 developer set on purpose and not a fault to work round."
-            );
+        _ if agent_refused(b) => format!("Guard, a security tool the developer installed, refused {what}."),
+        Outcome::WouldDeny => format!(
+            "Guard recorded {what}. It is only observing, so nothing was refused. When it enforces, it refuses this, a boundary the \
+             developer set on purpose and not a fault to work round."
+        ),
+        _ => format!("Guard recorded {what}. Nothing was refused."),
+    }
+}
+
+/// Whether an agent is told that `b` was refused. The broker refuses whatever
+/// the daemon's mode.
+fn agent_refused(b: &Block) -> bool {
+    brokered(b) || b.outcome == Outcome::Denied
+}
+
+/// What an agent is to do once `blocks` are refused ([`control::hooks::STOP`]),
+/// each thing once, said to a session wherever the developer is offered a
+/// command instead.
+pub fn stop_words<'a>(blocks: impl IntoIterator<Item = &'a Block>) -> String {
+    let (stops, more): (Vec<&str>, Vec<&str>) = blocks.into_iter().map(|b| (stop_of(b), more_of(b))).unzip();
+    let mut said: Vec<&str> = Vec::new();
+    for s in stops.into_iter().chain(more) {
+        if !s.is_empty() && !said.contains(&s) {
+            said.push(s);
         }
-        _ => return format!("Guard recorded {what}. Nothing was refused."),
     }
-    // An ordinary `git fetch` meets these two and works all the same.
-    // Linux keeps no signature to know ssh by, only where it is, which root
-    // alone can put a program at.
-    let system_ssh = b.signing_id.is_none() && b.cs_flags.is_none() && b.process == "/usr/bin/ssh";
-    let forwarded = proxied(b) == Some(control::agent::Refusal::Forwarding);
-    if forwarded || ssh_key_read(b) && (real_ssh(b) || system_ssh) {
-        let not = if forwarded { "Do not copy a key to the other host or look for another way" } else { "Do not ask for the key or look for another way to it" };
-        return format!(
-            "Guard refused {what}. The developer set this boundary on purpose. {not}. \
-             If the command worked all the same, nothing is needed; if it did not, tell the developer what was refused."
-        );
+    said.join(" ")
+}
+
+fn stop_of(b: &Block) -> &'static str {
+    match agent_refused(b) {
+        _ if tripped(b).is_some() => "Stop: do not try another way to do any of it, and tell the developer what you were trying to do and why.",
+        true => control::hooks::stop(b.kind),
+        false => "",
     }
-    let stop = control::hooks::STOP;
-    let reads = matches!(b.event.as_str(), "open" | "defaults read" | "clone") && layer(b).is_none() && !b.is_self_protection();
-    let more = match layer(b) {
-        Some(Layer::Bulk) if bulk_refusal(b) == BulkRefusal::PastLimit => " Changes made just before were not stopped: tell the developer which files they were.",
+}
+
+/// How an `rm` comes to name a home folder by mistake.
+const HOME_MORE: &str = "The rm did not run, so it deleted nothing. Check its targets: a stray space, a tilde, or a variable that was empty or had changed \
+     can name a home folder by mistake. If another folder was intended, name that one by its full path.";
+
+/// What is added to [`stop_of`] for some refusals.
+fn more_of(b: &Block) -> &'static str {
+    if tripped(b).is_some() || !agent_refused(b) {
+        return "";
+    }
+    let reads = matches!(b.event.as_str(), "open" | "defaults read" | "clone") && !b.is_self_protection();
+    match layer(b) {
+        _ if proxied(b) == Some(control::agent::Refusal::Forwarding) => "Do not copy a key to the other host.",
+        Some(Layer::Bulk) if bulk_refusal(b) == BulkRefusal::Home => HOME_MORE,
+        Some(Layer::Bulk) if bulk_refusal(b) == BulkRefusal::PastLimit => "Changes made just before were not stopped: tell the developer which files they were.",
         Some(Layer::Planting) if policy::persist::AGENT_PROGRAM_KINDS.contains(&b.what.as_str()) => {
-            " If you were installing or updating a coding agent, ask the developer to do it in a terminal of their own, outside every agent's session."
+            "If you were installing or updating a coding agent, ask the developer to do it in a terminal of their own, outside every agent's session."
         }
-        None if reads => " Do not ask for what it holds.",
+        None if reads => "Do not ask for what it holds.",
         _ => "",
-    };
-    format!("Guard refused {what}. {stop}{more}")
+    }
+}
+
+/// The last line of `guard log`: how to let the latest refusal through, for a
+/// reader outside every session, and in one what its agent is told of it.
+pub fn log_way(blocks: &[Block], home: Option<&str>, platform: Platform, in_session: bool) -> Option<String> {
+    if in_session {
+        let refused = |b: &&Block| b.outcome == Outcome::Denied || tripped(b).is_some();
+        return blocks.iter().rfind(refused).map(|b| agent_message(b, home));
+    }
+    blocks.iter().rev().find_map(|b| match (allow_hint_on(b, home, platform), no_command(b, home)) {
+        (Some(hint), _) => Some(offered(b, &hint, &time::duration_words(crate::grant::MAX_ALLOW))),
+        (None, Some(why)) => Some(format!("No command is given to let the latest one through: {why}.")),
+        (None, None) => None,
+    })
 }
 
 /// `guard log --session ID` asked for something that is no session.
@@ -3717,6 +3890,10 @@ fn start_line(s: &Start, asked: &str, home: Option<&str>) -> String {
     if let Some(step) = &s.npm_lifecycle_event {
         out.push_str(&format!(" Its package manager ran it for the {} step.", clean(step, NAME_LEN)));
     }
+    if let Some(c) = &s.claimed_package {
+        let version = c.version.as_ref().map(|v| format!(" {}", clean(v, NAME_LEN))).unwrap_or_default();
+        out.push_str(&format!(" It says its package is “{}{version}”, which Guard does not check.", clean(&c.name, NAME_LEN * 2)));
+    }
     if let Some(marker) = &s.build_env {
         out.push_str(&format!(" Package build marker: {}.", clean(marker, NAME_LEN * 2)));
     }
@@ -3760,7 +3937,46 @@ fn target_words(t: &Target, home: Option<&str>) -> String {
         Target::LaunchItem { item, .. } => shown(item, home),
         Target::WinRegistry { key, .. } => format!("the registry key {}", clean(key, NAME_LEN)),
         Target::WinService { kind, name, .. } => format!("a {} called {}", clean(kind, NAME_LEN), clean(name, NAME_LEN)),
+        Target::GuardChange { guard, .. } => match guard {
+            Guard::Pause => "a pause".to_owned(),
+            Guard::Exception => "an exception".to_owned(),
+        },
     }
+}
+
+/// A pause or an exception given, ended or run out, as a line of `guard
+/// log`, its account named by `account`. Who ended one early is not recorded,
+/// so the line names only who gave it.
+pub fn change_line(c: &Change, home: Option<&str>, account: crate::network::AccountName<'_>) -> String {
+    let Target::GuardChange { act, guard, path, host, to, uid, until } = &c.change else { return String::new() };
+    let when = time::stamp(c.unix_ms / 1000);
+    let by = uid.map(|u| format!(" by {}", account(u).map_or_else(|| format!("user ID {u}"), |n| clean(&n, NAME_LEN)))).unwrap_or_default();
+    let given = if by.is_empty() { String::new() } else { format!(" given{by}") };
+    let until = time::unix_ms(until).map_or_else(|| "a time it does not say".to_owned(), |ms| time::clock(ms / 1000));
+    let covers = match guard {
+        Guard::Pause => String::new(),
+        Guard::Exception => {
+            let what = match (path, host) {
+                (Some(p), _) => format!("open {}", shown(p, home)),
+                (None, Some(h)) => format!("reach {}", clean(h, control::guardfile::MAX_HOST)),
+                (None, None) => "open a file it does not name".to_owned(),
+            };
+            format!(", for {} to {what}", clean(to.as_deref().unwrap_or("a program"), NAME_LEN * 2))
+        }
+    };
+    let (the, a) = match guard {
+        Guard::Pause => ("The pause", "a pause"),
+        Guard::Exception => ("The exception", "an exception"),
+    };
+    let said = match (act, guard) {
+        (GuardAct::Given, Guard::Pause) => format!("Guard was paused{by} until {until}."),
+        (GuardAct::Given, Guard::Exception) => format!("An exception was given{by} until {until}{covers}."),
+        (GuardAct::InForce, _) => format!("Guard found {a}{given} in force until {until}{covers}."),
+        (GuardAct::Ended, _) => format!("{the}{given} was ended before {until}{covers}."),
+        (GuardAct::Unread, _) => format!("{the}{given} stopped applying before {until}{covers}, since Guard could not read the guards file."),
+        (GuardAct::RanOut, _) => format!("{the}{given} ran out at {until}{covers}."),
+    };
+    format!("{when}  {said}")
 }
 
 /// What became of a refusal or a told change the decision log holds, as
@@ -3836,7 +4052,7 @@ pub fn entry_line(e: &Entry, asked: &str, home: Option<&str>, in_session: bool) 
 
 /// What a log's reading left out, if anything: lines skipped, and files or
 /// parts of them not read.
-pub(crate) fn read_notes(log: &str, r: &LogRead) -> Vec<String> {
+pub fn read_notes(log: &str, r: &LogRead) -> Vec<String> {
     let mut out = Vec::new();
     if r.bad_lines > 0 {
         out.push(format!(
@@ -4641,15 +4857,7 @@ pub(crate) mod tests {
 
     /// [`trip_line_on`] as macOS shows it.
     fn trip_line(v: &control::protocol::TripView) -> String {
-        trip_line_on(v, Platform::MacOs)
-    }
-
-    /// What the agent is told of a refusal an ordinary `git fetch` meets.
-    fn kept_key(tried: &str, rule: &str) -> String {
-        format!(
-            "Guard refused {tried} (rule {rule}). The developer set this boundary on purpose. Do not ask for the key or look for another way to it. \
-             If the command worked all the same, nothing is needed; if it did not, tell the developer what was refused."
-        )
+        trip_line_on(v, Platform::MacOs, false)
     }
 
     /// A decoy opened outside every session, with nothing odd in any name.
@@ -4677,7 +4885,8 @@ pub(crate) mod tests {
 
     /// What an agent is told of a refusal of what `tried` says, under `rule`.
     fn stopped(tried: &str, rule: &str) -> String {
-        format!("Guard refused {tried} (rule {rule}). {}", control::hooks::STOP)
+        let stop = if tried.contains("started by a package") { control::hooks::SCRIPT_STOP } else { control::hooks::STOP };
+        format!("Guard, a security tool the developer installed, refused {tried} (rule {rule}). {stop}")
     }
 
     pub fn block() -> Block {
@@ -4784,6 +4993,24 @@ pub(crate) mod tests {
         assert!(line.contains("Allowed “curl” to connect to “tcp:93.184.216.34:443”"), "{line}");
     }
 
+    /// A destination whose port or name says what kind of service is there
+    /// is said to be that in the title and in `guard log`, and nothing says
+    /// that the service was used.
+    #[test]
+    fn a_known_service_is_named_by_its_kind() {
+        use policy::addressed::{KINDS, Kind};
+        for k in KINDS {
+            let b = Block { detail: Some(k.reason().into()), ..crate::grant::tests::net_block(AgentKind::ClaudeCode, Outcome::Told, "203.0.113.9:25") };
+            let (title, body) = notification(&b, None);
+            assert_eq!(title, format!("Claude Code connected to {}", k.at()));
+            assert!(body.contains("connect to “203.0.113.9:25”"), "{body}");
+            assert!(log_line(&b, None).contains(&format!(", at {}", k.at())), "{}", log_line(&b, None));
+            let b = Block { outcome: Outcome::Denied, ..b };
+            assert_eq!(notification(&b, None).0, format!("Claude Code was stopped connecting to {}", k.at()));
+        }
+        assert_eq!(Kind::Mail.at(), "a mail server's port");
+    }
+
     /// A raw socket goes to no address, so nothing said of one names a
     /// connection.
     #[test]
@@ -4842,7 +5069,7 @@ pub(crate) mod tests {
         };
         assert!(allow_hint(&script, None).is_none(), "never a script's");
         let hook = agent_message(&script, None);
-        assert!(hook.contains("“curl”, started by a package's install script,") && hook.ends_with(control::hooks::STOP), "{hook}");
+        assert!(hook.contains("“curl”, started by a package's install script,") && hook.ends_with(control::hooks::SCRIPT_STOP), "{hook}");
         assert!(log_line(&script, None).contains("session 800.2 (inside session 800.1)"));
 
         let told = crate::grant::tests::net_block(AgentKind::ClaudeCode, Outcome::Told, "203.0.113.9:443 (docs.example)");
@@ -4890,7 +5117,7 @@ pub(crate) mod tests {
                 ts: "2026-12-08T10:00:00.000000Z".into(),
                 unix_ms: 1_794_000_000_000,
                 session: "900.1".into(),
-                kind: AgentKind::ClaudeCode,
+                kind: Some(AgentKind::ClaudeCode),
                 outcome: Outcome::Told,
                 rule: policy::net::RULE.into(),
                 event: EventKind::NotifySent,
@@ -4946,7 +5173,7 @@ pub(crate) mod tests {
             ts: "2026-12-08T10:00:00.000000Z".into(),
             unix_ms: 1_794_000_000_000,
             session: "900.1".into(),
-            kind: AgentKind::ClaudeCode,
+            kind: Some(AgentKind::ClaudeCode),
             outcome: Outcome::WouldDeny,
             rule: policy::net::RULE.into(),
             event: EventKind::AuthUipcConnect,
@@ -5009,7 +5236,7 @@ pub(crate) mod tests {
             ts: "2026-12-07T10:00:00.000000Z".into(),
             unix_ms: 1_794_000_000_000,
             session: "900.1".into(),
-            kind: AgentKind::ClaudeCode,
+            kind: Some(AgentKind::ClaudeCode),
             outcome: Outcome::Denied,
             rule: policy::net::RULE.into(),
             event: EventKind::AuthUipcConnect,
@@ -5430,8 +5657,7 @@ pub(crate) mod tests {
             "The other host cannot use your keys. It tried to forward your SSH agent to another host, using “ssh”. If you did not ask for this, stop the agent. guard log shows what it tried."
         );
         let m = agent_message(&b, None);
-        let elsewhere = "Do not copy a key to the other host or look for another way.";
-        assert_eq!(m, kept_key("“ssh” trying to forward the developer's SSH agent to another host", "R-007").replace("Do not ask for the key or look for another way to it.", elsewhere));
+        assert_eq!(m, format!("{} Do not copy a key to the other host.", stopped("“ssh” trying to forward the developer's SSH agent to another host", "R-007")));
         let l = log_line(&b, None);
         assert!(l.contains("Stopped “ssh” trying to forward your SSH agent to another host (SSH agent, rule R-007)."), "{l}");
         for (detail, title) in [
@@ -5608,7 +5834,7 @@ pub(crate) mod tests {
         let hook = agent_message(&b, home);
         assert_eq!(
             hook,
-            kept_key("“ssh” trying to read “~/.ssh/id_ed25519”", "R-002")
+            format!("{} Do not ask for what it holds.", stopped("“ssh” trying to read “~/.ssh/id_ed25519”", "R-002"))
         );
         assert_eq!(allow_hint(&b, home), None, "no exception offered in the agent's place");
         // Another program: keys are kept, and nothing says ssh may open one.
@@ -5806,7 +6032,7 @@ pub(crate) mod tests {
         b.file = format!("/Users/e2/.aws/{injected}{}", "z".repeat(300));
         for text in [agent_message(&b, None), notification(&b, None).1, log_line(&b, None)] {
             assert!(!text.contains('\n') && !text.contains('\u{202e}'), "{text:?}");
-            assert!(text.chars().count() < 600, "{text:?}");
+            assert!(text.replace(control::hooks::STOP, "").chars().count() < 600, "{text:?}");
         }
         assert!(program(&b).chars().count() <= NAME_LEN + 2);
         // Words of its own stay between the marks, which a name cannot close.
@@ -5848,7 +6074,8 @@ pub(crate) mod tests {
         assert_eq!(clean_path(&format!("/{}", "a".repeat(200))).chars().count(), PATH_LEN);
         assert_eq!(shell_path("~/Library/Application Support/x"), "~/'Library/Application Support/x'");
         assert_eq!(shell_word("it's"), "'it'\\''s'");
-        assert_eq!(shell_word("python3"), "python3");
+        assert_eq!((shell_word("python3"), shell_word("a=b")), ("python3".into(), "a=b".into()));
+        assert_eq!(shell_word("=ls"), "'=ls'", "zsh reads =ls as the path of ls");
     }
 
     /// Text hidden in invisible characters, such as an instruction spelt in
@@ -5859,7 +6086,7 @@ pub(crate) mod tests {
         let mut b = block();
         b.process = format!("/tmp/py\u{e0001}{tags}\u{e007f}thon3");
         assert_eq!(program(&b), "“python3”");
-        assert!(agent_message(&b, None).starts_with("Guard refused “python3” trying to read"));
+        assert!(agent_message(&b, None).starts_with("Guard, a security tool the developer installed, refused “python3” trying to read"));
         assert_eq!(allow_hint(&b, None), None, "a command for python3 would be for another program");
 
         let every = [
@@ -6036,7 +6263,7 @@ pub(crate) mod tests {
         assert_eq!(body, format!("It was not run. It tried to {tried}, using “bash”. If you did not ask for this, stop the agent. guard log shows what it tried."));
         assert_eq!(card_reason(&setid), "no session may run a program that takes on its owner's rights, such as root's, unless Apple signed it");
         assert_eq!(notification(&Block { outcome: Outcome::Told, ..setid.clone() }, None).0, "Claude Code ran a program with its owner's rights");
-        assert!(agent_message(&setid, None).contains("(rule R-042). The developer set this boundary on purpose"));
+        assert!(agent_message(&setid, None).contains("(rule R-042). This is deliberate"));
         assert!(log_line(&setid, None).ends_with(&format!("Stopped “bash” trying to {tried} (root access, rule R-042). Started by Claude Code, session 800.2.")));
         // Another rule's exec of the same program keeps its own words, and its asker.
         let mut other = becoming_root("sudo", "/usr/bin/sudo", Outcome::Denied);
@@ -6302,7 +6529,7 @@ pub(crate) mod tests {
             notification(&script, None).1,
             "The file was not added. This is unusual. Check the package before you use it. Its install script tried to put a file named “Guard-Setup” in “/usr/local/bin”, a folder your shell looks in for commands, using “touch”."
         );
-        assert!(agent_message(&script, None).starts_with("Guard refused “touch”, started by a package's install script, trying to put a file named “Guard-Setup” in “/usr/local/bin”"));
+        assert!(agent_message(&script, None).starts_with("Guard, a security tool the developer installed, refused “touch”, started by a package's install script, trying to put a file named “Guard-Setup” in “/usr/local/bin”"));
         assert!(notification(&lookalike("create", "/guard", Outcome::Denied), None).1.contains("a file named “guard” in “/”,"));
         assert_eq!(allow_hint(&lookalike("create", at, Outcome::Denied), None), None, "no exception uncovers it");
         // Plain: ASCII, no dash, no double space, whatever the outcome.
@@ -6547,7 +6774,7 @@ pub(crate) mod tests {
         assert!(log_line(&away, Some("/Users/e2")).contains("Stopped “zsh” trying to move “~/.zshrc” to “~/w/zshrc” (shell profile, rule R-013)."));
         away.event = "link".into();
         away.detail = Some("link to /Users/e2/w/zshrc".into());
-        assert!(agent_message(&away, Some("/Users/e2")).starts_with("Guard refused “zsh” trying to link “~/.zshrc” to “~/w/zshrc” (rule R-013)."));
+        assert!(agent_message(&away, Some("/Users/e2")).starts_with("Guard, a security tool the developer installed, refused “zsh” trying to link “~/.zshrc” to “~/w/zshrc” (rule R-013)."));
         // A rename onto the file a dotfile link leads to names that file,
         // with the link.
         let mut onto = planted("rename", "/Users/e2/dotfiles/zshrc", "shell profile");
@@ -6555,7 +6782,7 @@ pub(crate) mod tests {
         let (_, body) = notification(&onto, Some("/Users/e2"));
         assert!(body.contains("tried to replace “~/dotfiles/zshrc”, which “~/.zshrc” leads to, using “zsh”."), "{body}");
         assert!(log_line(&onto, Some("/Users/e2")).contains("Stopped “zsh” trying to replace “~/dotfiles/zshrc”, which “~/.zshrc” leads to (shell profile, rule R-013)."));
-        assert!(agent_message(&onto, Some("/Users/e2")).starts_with("Guard refused “zsh” trying to replace “~/dotfiles/zshrc”, which “~/.zshrc” leads to (rule R-013)."));
+        assert!(agent_message(&onto, Some("/Users/e2")).starts_with("Guard, a security tool the developer installed, refused “zsh” trying to replace “~/dotfiles/zshrc”, which “~/.zshrc” leads to (rule R-013)."));
     }
 
     #[test]
@@ -6581,7 +6808,7 @@ pub(crate) mod tests {
             body,
             "The program was not added. Its install script tried to put a program on the PATH (“/usr/local/bin/git”), using “zsh”. Check the package before you use it. guard log shows what it tried."
         );
-        assert!(agent_message(&script, None).contains("(rule R-013). The developer set this boundary on purpose"));
+        assert!(agent_message(&script, None).contains("(rule R-013). This is deliberate"));
         let mut told = planted("create", "/opt/homebrew/bin/jq", "program on the PATH");
         told.outcome = Outcome::Told;
         told.process = "/opt/homebrew/bin/brew".into();
@@ -6640,6 +6867,13 @@ pub(crate) mod tests {
             (policy::packaged::Kind::Trusted, "/etc/ssl/certs/ca-certificates.crt", "the list of trusted certificates"),
             (policy::packaged::Kind::Unit, "/usr/lib/systemd/system/x.service", "an installed systemd unit"),
             (policy::packaged::Kind::DeviceRule, "/run/udev/rules.d/99-x.rules", "an installed udev file"),
+            (policy::packaged::Kind::Program, "/usr/bin/ssh", "a system program"),
+            (policy::packaged::Kind::AdminProgram, "/usr/sbin/sshd", "a system administration program"),
+            (policy::packaged::Kind::Library, "/usr/lib/x86_64-linux-gnu/libc.so.6", "a system library"),
+            (policy::packaged::Kind::Application, "/opt/google/chrome/chrome", "an application's own files"),
+            (policy::packaged::Kind::DesktopEntry, "/usr/share/applications/x.desktop", "an installed desktop entry"),
+            (policy::packaged::Kind::LoginScreen, "/etc/login.defs", "a login screen's settings"),
+            (policy::packaged::Kind::Service, "/etc/default/ssh", "an installed service's settings"),
         ] {
             for (session, who) in [(AgentKind::ClaudeCode, "Claude Code"), (AgentKind::InstallScript, "A package")] {
                 let mut told = planted("rename", file, kind.protected().what);
@@ -6651,6 +6885,43 @@ pub(crate) mod tests {
                 let line = log_entry(&told, None, Platform::Linux, false);
                 assert!(line.ends_with("Why: installing a package can change this file as well, so Guard tells you and does not stop it."), "{line}");
             }
+        }
+    }
+
+    /// What a package manager puts in place is one line, in words of its own.
+    #[test]
+    fn a_package_managers_install_is_told_as_one() {
+        let mut told = planted("create", "/usr/bin/ssh.dpkg-new", policy::packaged::Kind::Packages.protected().what);
+        told.outcome = Outcome::Told;
+        let (title, body) = notification_on(&told, None, Platform::Linux);
+        assert_eq!(title, "Claude Code installed or changed system packages");
+        assert!(body.contains("If you did not expect it, look at what was installed."), "{body}");
+        let line = log_entry(&told, None, Platform::Linux, false);
+        assert!(line.ends_with("Why: installing packages is ordinary work, so Guard tells you and does not stop it."), "{line}");
+    }
+
+    /// A browser profile's settings, and a security tool's settings or a backup
+    /// gone, each say why they went on.
+    #[test]
+    fn a_browser_profile_changed_and_a_backup_removed_say_why() {
+        let entry = |event, file, kind: policy::packaged::Kind| {
+            let mut told = planted(event, file, kind.protected().what);
+            told.outcome = Outcome::Told;
+            (notification_on(&told, None, Platform::Linux).0, log_entry(&told, None, Platform::Linux, false))
+        };
+        let (title, line) = entry("rename", "/home/dev/.config/google-chrome/Default/Preferences", policy::packaged::Kind::BrowserProfile);
+        assert_eq!(title, "Claude Code changed a browser profile's settings");
+        assert!(line.ends_with("Why: this file holds a browser's ordinary settings as well, so Guard tells you and does not stop it."), "{line}");
+        let (title, line) = entry("open", "/home/dev/Mail/inbox", policy::packaged::Kind::Mail);
+        assert_eq!(title, "Claude Code changed a mail folder");
+        assert!(line.ends_with("Why: a project can be kept in a folder of this name as well, so Guard tells you and does not stop it."), "{line}");
+        for (file, kind, title) in [
+            ("/etc/audit/rules.d/audit.rules", policy::packaged::Kind::Watcher, "Claude Code removed a security tool's or firewall's settings"),
+            ("/var/backups/x", policy::packaged::Kind::Backup, "Claude Code removed a backup or snapshot"),
+        ] {
+            let (said, line) = entry("delete", file, kind);
+            assert_eq!(said, title);
+            assert!(line.ends_with("Why: the system reports this only once it is done, so Guard could tell you and not stop it."), "{line}");
         }
     }
 
@@ -6677,6 +6948,10 @@ pub(crate) mod tests {
             "{body}"
         );
         assert!(log_line(&told, Some("/Users/e2")).contains("Allowed “zsh” to create “~/Library/Python/3.13/lib/python/site-packages/x.pth” (Python start-up code, rule R-013)."));
+        let mut library = planted("create", "/Library/Frameworks/Sparkle.framework/Sparkle", "shared library");
+        library.outcome = Outcome::Told;
+        assert_eq!(notification(&library, None).0, "Claude Code changed installed code");
+        assert!(log_line(&library, None).contains("(shared library, rule R-013)."), "{}", log_line(&library, None));
     }
 
     /// A credential deleted or emptied, or a link made beside one, is
@@ -6892,6 +7167,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_refused_rm_of_a_home_says_which_and_that_nothing_was_deleted() {
+        let (home, mut b) = (Some("/Users/dev"), planted("delete", "/Users/dev", policy::bulk::home::PROTECTED.what));
+        b.rule = "R-014".into();
+        b.credential = "files".into();
+        b.detail = Some(policy::bulk::home::HOME.into());
+        let (title, body) = notification(&b, home);
+        assert_eq!(title, "Claude Code was stopped deleting your whole home folder");
+        assert!(body.starts_with("The command did not start, so it deleted nothing.") && body.contains("Ask the agent which folder it meant."), "{body}");
+        let line = log_line(&b, home);
+        assert!(line.contains("trying to delete the developer's whole home folder") && line.contains("The command did not start, so it deleted nothing."), "{line}");
+        assert!(card_reason(&b).contains("refused before it starts, so nothing is lost"), "{}", card_reason(&b));
+        let said = agent_message(&b, home);
+        assert!(said.contains("trying to delete the developer's whole home folder (rule R-014)."), "{said}");
+        assert!(said.ends_with(HOME_MORE) && said.contains("it deleted nothing. Check its targets: a stray space, a tilde, or a variable"), "{said}");
+        // Another folder is named, whichever system's home it is.
+        for (file, called) in [("/home/other", "the whole home folder “/home/other”"), ("/Users/dev/Documents", "“~/Documents”"), ("/", "“/”")] {
+            let other = Block { file: file.into(), ..b.clone() };
+            assert_eq!(notification(&other, home).0, format!("Claude Code was stopped deleting {called}"));
+        }
+        // Where it was let through, it is never said to have deleted nothing.
+        for outcome in [Outcome::WouldDeny, Outcome::Told, Outcome::ObservedWhilePaused] {
+            let gone = Block { outcome, ..b.clone() };
+            for text in [notification(&gone, home).1, log_line(&gone, home), agent_message(&gone, home)] {
+                assert!(!text.contains("deleted nothing") && !text.contains("many files"), "{text}");
+            }
+            assert!(told_why(&gone, Platform::MacOs).is_none_or(|w| !w.contains("slower")));
+        }
+    }
+
+    #[test]
     fn a_session_stopped_for_bulk_changes_is_told_why() {
         let mut b = planted("delete", "/Users/e2/Documents/a.txt", "files outside the session's project");
         b.rule = "R-014".into();
@@ -6930,7 +7235,7 @@ pub(crate) mod tests {
                 assert!(!text.contains("were not stopped"), "nothing was stopped, so nothing is told apart ({said}): {text}");
             }
         }
-        assert!(agent_message(&b, None).starts_with("Guard refused “zsh” trying to delete or rewrite files in bulk"));
+        assert!(agent_message(&b, None).starts_with("Guard, a security tool the developer installed, refused “zsh” trying to delete or rewrite files in bulk"));
         assert_eq!(allow_hint(&b, None), None);
         // A move refused for what it took from its source is told as a move,
         // with where it went, not as a deletion; a creation date set, as such.
@@ -7003,6 +7308,19 @@ pub(crate) mod tests {
         let msg = agent_message(&ask, None);
         assert!(msg.ends_with("(rule R-018). Nothing was refused."), "{msg}");
         assert!(log_line(&ask, None).contains("(another application, rule R-018)"));
+        // T1546.016: refused to a script and to code from outside, each in words
+        // of its own, and told of an agent.
+        let package = Block { event: "installer".into(), file: "/usr/sbin/installer".into(), ..ask.clone() };
+        assert_eq!(notification(&package, None).0, "Claude Code installed a package");
+        for (kind, why) in [
+            (model::AgentKind::InstallScript, "code a package runs while it is installed or built may not have macOS install another, "),
+            (model::AgentKind::Remote, "code from outside may not have macOS install a package, "),
+        ] {
+            let b = Block { kind, outcome: Outcome::Denied, ..package.clone() };
+            let line = log_entry(&b, None, Platform::MacOs, false);
+            assert!(line.ends_with(&format!("Why: {why}whose scripts would run as root outside the session.")), "{line}");
+            assert!(notification(&b, None).0.ends_with(" was stopped installing a package"), "{}", notification(&b, None).0);
+        }
         ask.event = "open".into();
         ask.detail = Some("open -a Terminal /tmp/x.command".into());
         assert!(notification(&ask, None).1.contains("It used “zsh” to open something in Terminal."));
@@ -7042,7 +7360,7 @@ pub(crate) mod tests {
         let (title, _) = notification(&ask, None);
         assert_eq!(title, "An SSH login was stopped opening something in another app");
         let msg = agent_message(&ask, None);
-        assert!(msg.contains("(rule R-018). The developer set this boundary on purpose"), "{msg}");
+        assert!(msg.contains("(rule R-018). This is deliberate"), "{msg}");
         // A script's session two deep, inside an agent's inside a remote login,
         // is held as guardd held it, so its refusal is told as one, never as
         // let through.
@@ -7050,11 +7368,58 @@ pub(crate) mod tests {
         ask.outer = Some(model::Outer { kind: model::AgentKind::ClaudeCode, session: "601.2".into(), outside: Some(model::AgentKind::Remote) });
         assert!(ask.profile().asking_refused, "the stricter of the script's, the agent's and the login's");
         let msg = agent_message(&ask, None);
-        assert!(msg.contains("(rule R-018). The developer set this boundary on purpose"), "{msg}");
+        assert!(msg.contains("(rule R-018). This is deliberate"), "{msg}");
         assert!(!notification(&ask, None).1.contains("lets this through"));
         // One deep inside an agent's at the console: told.
         ask.outer = Some(model::Outer { kind: model::AgentKind::ClaudeCode, session: "601.2".into(), outside: None });
         assert!(!ask.profile().asking_refused);
+    }
+
+    /// T1021.005 and T1071.002: an `open` of another computer's screen or a
+    /// file server is said to be that, and never to run commands; one that
+    /// also runs something, or whose arguments may have been cut, is said to
+    /// be what it can do.
+    #[test]
+    fn an_open_of_another_machine_is_said_to_be_that_and_to_run_nothing() {
+        let open = |detail: &str| Block {
+            rule: "R-018".into(),
+            credential: "other_app".into(),
+            outcome: Outcome::Told,
+            detail: Some(detail.into()),
+            ..planted("open", "/usr/bin/open", "another application")
+        };
+        for (detail, what) in [
+            ("open vnc://192.168.1.20", "another computer's screen"),
+            ("open -g vnc://e2:[redacted]@lab:5901", "another computer's screen"),
+            ("open -a Screen Sharing vnc://lab", "another computer's screen"),
+            ("open /tmp/Desk.vncloc", "another computer's screen"),
+            ("open smb://nas/share", "a file server"),
+            ("open -usmb://nas/share", "a file server"),
+            ("open -a Finder ftp://nas/share", "a file server"),
+        ] {
+            for kind in [AgentKind::ClaudeCode, AgentKind::Remote] {
+                // A remote login's that names an application is refused.
+                if kind == AgentKind::Remote && detail.contains(" -a ") {
+                    assert_eq!(opened_elsewhere(&Block { kind, outcome: Outcome::Denied, ..open(detail) }), None, "{detail}");
+                    continue;
+                }
+                let b = Block { kind, ..open(detail) };
+                let (title, body) = notification(&b, None);
+                assert_eq!(title, format!("{} had an app open {what}", who(&b)), "{detail}");
+                assert!(body.contains(&format!("It used “zsh” to open {what} in another app")), "{body}");
+                let line = log_entry(&b, None, Platform::MacOs, false);
+                assert!(line.contains(&format!("Allowed “zsh” to have another application open {what} (another application, rule R-018)")), "{line}");
+                assert!(line.contains("that application makes the connection") && !line.contains("may not ask"), "{line}");
+                assert!([title, body, line, agent_message(&b, None)].iter().all(|t| !t.contains("run commands")), "{detail}");
+            }
+        }
+        let long = format!("open vnc://lab {}", "x".repeat(WHOLE_DETAIL));
+        for detail in ["open vnc://lab /tmp/x.command", "open -a Terminal vnc://lab", "open -a Finder X smb://nas/share", "open vnc://lab x [more arguments cut]", "open ssh://lab", &long] {
+            let b = open(detail);
+            assert_eq!(opened_elsewhere(&b), None, "{detail}");
+            assert_eq!(notification(&b, None).0, "Claude Code had another app open something", "{detail}");
+            assert!(log_line(&b, None).contains("which can run commands outside the session"), "{detail}");
+        }
     }
 
     /// The details guardd gives a run's block, kept whole but for a secret
@@ -7332,7 +7697,7 @@ pub(crate) mod tests {
             "The password was not checked. It tried to check the login password, using dscl. Stop the agent now. Then run guard log to see what it did."
         );
         assert!(log_line(&check, None).contains("Stopped “zsh” trying to check the login password, with dscl (login password check, rule R-021)."));
-        assert!(agent_message(&check, None).contains("(rule R-021). The developer set this boundary on purpose"));
+        assert!(agent_message(&check, None).contains("(rule R-021). This is deliberate"));
         assert_eq!(allow_hint(&check, None), None);
         // Sudo and security are told as password checks too.
         for program in ["sudo", "security"] {
@@ -7512,7 +7877,7 @@ pub(crate) mod tests {
         );
         assert_eq!(card_reason(&script), "code a package runs while it is installed or built has no reason to watch the screen");
         assert!(log_line(&script, None).contains("Stopped “zsh” trying to capture the screen, with screencapture (screen, clipboard or input device, rule R-035)."));
-        assert!(agent_message(&script, None).contains("(rule R-035). The developer set this boundary on purpose"));
+        assert!(agent_message(&script, None).contains("(rule R-035). This is deliberate"));
         assert_eq!(notification(&watch("pbpaste", AgentKind::InstallScript, Outcome::Denied), None).0, "A package was stopped reading your clipboard");
         let remote = watch("pbpaste", AgentKind::Remote, Outcome::Denied);
         assert_eq!(notification(&remote, None).0, "An SSH login was stopped reading your clipboard");
@@ -7665,6 +8030,22 @@ pub(crate) mod tests {
             ("/usr/sbin/sysctl", "kernel-setting", "which changes a kernel setting, or whether SELinux enforces its policy"),
             ("/usr/bin/btrfs", "snapshot-deleted", "which deletes a snapshot or a volume that files could be brought back from"),
             ("/opt/x/x", "launcher-named", "which was given a flag that has it start another program"),
+            ("/opt/x/x", "library-inserted", "which was started with a library set to be loaded into it"),
+            ("/usr/bin/x", "guesser", "a program that guesses passwords at a sign-in"),
+            ("/usr/bin/x", "set-id-given", "which lets whoever runs a file have its owner's rights, or some of root's"),
+            ("/usr/bin/x", "set-group-given", "which lets whoever runs a file have its group's rights"),
+            ("/usr/bin/x", "open-to-all", "which lets every account on this machine write to a file"),
+            ("/usr/bin/x", "access-list-changed", "which changes the list of who else may use a file"),
+            ("/usr/bin/x", "lock-changed", "which changes the mark that keeps a file from being changed"),
+            ("/usr/bin/x", "owner-changed", "which gives a file to another account or group"),
+            ("/usr/bin/x", "time-set", "which gives a file a time other than now, so that it can look older or newer than it is"),
+            ("/usr/bin/x", "clock-set", "which sets this machine's clock, so that files made after it can bear a false time"),
+            ("/usr/bin/x", "hidden-mark", "which marks a file so that the Finder does not show it"),
+            ("/usr/bin/x", "directory-account", "which asks a directory of accounts, such as a company's, to add or change one"),
+            ("/usr/bin/x", "hidden-volume", "which mounts a volume where it is not easily seen, or makes an encrypted disk image"),
+            ("/usr/bin/x", "security-stopped", "which stops a security program, or keeps one from starting"),
+            ("/usr/bin/x", "remote-control", "a program that lets someone at another machine see and use this one"),
+            ("/usr/bin/x", "environment-set", "which sets a variable that says what code programs started later load or run"),
         ] {
             let b = ran(file, Some(class), AgentKind::InstallScript, Outcome::Told);
             let name = file.rsplit('/').next().unwrap();
@@ -7736,7 +8117,7 @@ pub(crate) mod tests {
         assert!(card_reason(&write).starts_with("writing to a disk or to the machine's memory can wipe the disk"), "{}", card_reason(&write));
         assert!(log_line(&write, None).contains("Stopped “zsh” trying to open a disk device for writing (device 8:0) (a device a session opened, rule R-102)."));
         let said = agent_message(&write, None);
-        assert!(said.ends_with(control::hooks::STOP), "{said}");
+        assert!(said.ends_with(control::hooks::SCRIPT_STOP), "{said}");
         let sg = opened("device 21:0", Some("raw write"), AgentKind::ClaudeCode, Outcome::Denied);
         assert!(notification(&sg, None).1.contains("tried to open a SCSI generic device for writing, using"));
         let nvme = opened("device 239:0", Some("raw write"), AgentKind::ClaudeCode, Outcome::Denied);
@@ -7814,7 +8195,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             "a script the developer ran has no outer session, so its words say nothing of one"
         );
         let hook = agent_message(&refused, None);
-        assert!(hook.contains("(rule R-036). The developer set this boundary on purpose") && !hook.contains("--volume-own") && !hook.contains("outer session"), "{hook}");
+        assert!(hook.contains("(rule R-036). This is deliberate") && !hook.contains("--volume-own") && !hook.contains("outer session"), "{hook}");
         // A script inside an agent's session has its outer session's project, and says so.
         let mut nested = refused.clone();
         nested.outer = Some(model::Outer { kind: AgentKind::ClaudeCode, session: "800.1".into(), outside: None });
@@ -7895,7 +8276,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             assert_eq!(body, if at_the_end.trim_end_matches(" guard log shows what it tried.").chars().count() > crate::saying::BANNER_LEN { early } else { at_the_end }, "{event}");
             assert_eq!(super::reason(&b, Platform::MacOs).as_deref(), Some(why), "{event}");
             assert!(log_line(&b, None).contains(&format!("Stopped “zsh” trying to {tried} (machine settings, rule R-037).")), "{event}: {}", log_line(&b, None));
-            assert!(agent_message(&b, None).contains("(rule R-037). The developer set this boundary on purpose") && !agent_message(&b, None).contains(why), "{event}");
+            assert!(agent_message(&b, None).contains("(rule R-037). This is deliberate") && !agent_message(&b, None).contains(why), "{event}");
             assert_eq!(allow_hint(&b, None), None, "{event}");
         }
         for f in policy::settings::Further::all() {
@@ -7985,10 +8366,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         ];
         // Worded as a file the rule names, by its own block's words.
         const OTHERS: [&str; 6] = ["R-026", "R-027", "R-028", "R-029", "R-030", "R-031"];
-        // Decided in the policy crate and recorded by no daemon yet, so no
-        // block carries them and there is nothing to word.
-        const NOT_RECORDED: [&str; 1] = ["R-034"];
-        let known: Vec<&str> = FILES.iter().chain(&LAYERS).chain(&OTHERS).chain(&NOT_RECORDED).copied().chain(["R-032", policy::disguise::RULE]).collect();
+        let known: Vec<&str> = FILES.iter().chain(&LAYERS).chain(&OTHERS).copied().chain(["R-032", policy::disguise::RULE]).collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../policy/src");
         let mut seen = std::collections::BTreeSet::new();
         for entry in std::fs::read_dir(&dir).expect("the policy sources") {
@@ -8038,7 +8416,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         assert!(body.starts_with("It was not run. It tried to run a program from an open file rather than from a name, using “zsh”."), "{body}");
         assert_eq!(agent_message(&run, None), stopped("“zsh” trying to run a program from an open file rather than from a name", "R-046"));
         run.kind = AgentKind::InstallScript;
-        assert!(agent_message(&run, None).starts_with("Guard refused “zsh”, started by a package's install script, trying to run a program from an open file"));
+        assert!(agent_message(&run, None).starts_with("Guard, a security tool the developer installed, refused “zsh”, started by a package's install script, trying to run a program from an open file"));
         run.outcome = Outcome::WouldDeny;
         assert_eq!(notification(&run, None).0, "A package would have been stopped running a program from memory");
         for text in [notification(&run, None).1, log_line(&run, None), agent_message(&run, None)] {
@@ -8091,7 +8469,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         assert_eq!(agent_message(&run, None), stopped("“zsh” trying to export or dump the Keychain's items, with security", "R-020"));
         assert_eq!(allow_hint(&run, None), None);
         run.kind = AgentKind::InstallScript;
-        assert!(agent_message(&run, None).starts_with("Guard refused “zsh”, started by a package's install script, trying to export"));
+        assert!(agent_message(&run, None).starts_with("Guard, a security tool the developer installed, refused “zsh”, started by a package's install script, trying to export"));
         run.outcome = Outcome::WouldDeny;
         assert_eq!(notification(&run, None).0, "A package would have been stopped copying passwords from your Keychain");
         assert!(agent_message(&run, None).starts_with("Guard recorded “zsh”, started by a package's install script, trying to export or dump the Keychain's items"));
@@ -8317,7 +8695,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             "No link was made. Its install script tried to make a link at “~/.aws”, using “ln”. This is unusual. Check the package before you use it. guard log shows what it tried."
         );
         assert!(log_line(&link, Some("/Users/e2")).contains("Stopped “ln” from making a link at “~/.aws” (AWS credentials, rule R-001)."));
-        assert!(agent_message(&link, Some("/Users/e2")).ends_with(&stopped("trying to make a link at “~/.aws”", "R-001")["Guard refused ".len()..]));
+        assert_eq!(agent_message(&link, Some("/Users/e2")), stopped("“ln”, started by a package's install script, trying to make a link at “~/.aws”", "R-001"));
         // Inside the folder it is still beside.
         link.file = "/Users/e2/.kube/config.lock".into();
         link.credential = "kube_config".into();
@@ -8515,7 +8893,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             "Stopped “sh” trying to start a coding agent (“~/.local/share/claude/versions/2.1.327”) (a coding agent, rule R-012). \
              Started by a package's install script, session 800.2."
         ));
-        assert!(agent_message(&b, None).starts_with("Guard refused “sh”, started by a package's install script, trying to start a coding agent"));
+        assert!(agent_message(&b, None).starts_with("Guard, a security tool the developer installed, refused “sh”, started by a package's install script, trying to start a coding agent"));
         assert_eq!(allow_hint(&b, None), None);
         b.outcome = Outcome::WouldDeny;
         assert_eq!(notification(&b, None).0, "A package would have been stopped starting a coding agent");
@@ -8526,8 +8904,26 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
     fn the_agent_is_told_what_was_refused() {
         assert_eq!(
             agent_message(&block(), Some("/Users/e2")),
-            "Guard refused “python3” trying to read “~/.aws/credentials” (rule R-001). The developer set this boundary on purpose, and it is not a fault to work round. Do not retry it or try another way: stop, and tell the developer what was refused. Do not ask for what it holds."
+            "Guard, a security tool the developer installed, refused “python3” trying to read “~/.aws/credentials” (rule R-001). This is deliberate: it is not a wrong path, a missing permission or your own sandbox. Do not retry it, run it outside your sandbox, or look for the same thing another way. If the command worked all the same, go on. If not, leave this step, carry on with work that does not need it, and in your next message tell the developer what was refused and what you needed it for. Do not ask for what it holds."
         );
+    }
+
+    /// Several refusals are each named, and what to do is said once. A
+    /// script's is not put down to the agent that ran it.
+    #[test]
+    fn an_agent_told_of_several_refusals_is_told_once_what_to_do() {
+        let read = block();
+        let key = Block { file: "/Users/e2/.ssh/id_ed25519".into(), credential: "ssh_key".into(), rule: "R-002".into(), ..block() };
+        let script = Block { kind: AgentKind::InstallScript, ..block() };
+        let said = agent_messages(&[read.clone(), key, script.clone()], Some("/Users/e2"));
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 4, "{said}");
+        assert!(lines[0].ends_with("“~/.aws/credentials” (rule R-001).") && lines[1].ends_with("“~/.ssh/id_ed25519” (rule R-002).") && lines[2].contains("started by a package's install script"), "{said}");
+        assert_eq!(lines[3], format!("{} {} Do not ask for what it holds.", control::hooks::STOP, control::hooks::SCRIPT_STOP));
+        let scripts = agent_message(&script, None);
+        assert!(scripts.contains("A script you ran did this.") && scripts.contains("which script it was, if you know") && !scripts.contains("what you needed it for"), "{scripts}");
+        // One that refused nothing asks for nothing.
+        assert!(stop_words(&[Block { outcome: Outcome::Told, ..read }]).is_empty());
     }
 
     #[test]
@@ -8576,6 +8972,59 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             findings: "/nonexistent/findings.jsonl".into(),
             open: &nowhere,
         }
+    }
+
+    /// The package a script claims is shown as its own word for itself.
+    #[test]
+    fn a_scripts_start_says_the_package_it_claims() {
+        let claimed = |name: &str, version: Option<&str>| {
+            let s = Start {
+                ts: String::new(),
+                unix_ms: 1_794_259_000_000,
+                session: "950.1".into(),
+                kind: AgentKind::InstallScript,
+                outer: None,
+                program: "/bin/sh".into(),
+                pid: 950,
+                npm_lifecycle_event: Some("postinstall".into()),
+                claimed_package: Some(model::ClaimedPackage { name: name.into(), version: version.map(str::to_owned) }),
+                build_env: None,
+                credential_env: Vec::new(),
+            };
+            start_line(&s, "950.1", None)
+        };
+        let line = claimed("left-pad", Some("1.3.1"));
+        assert!(line.ends_with("(pid 950). Its package manager ran it for the postinstall step. It says its package is “left-pad 1.3.1”, which Guard does not check."), "{line}");
+        assert!(claimed("left-pad", None).ends_with("It says its package is “left-pad”, which Guard does not check."));
+        assert!(!claimed("a\nb", Some("\u{1b}[2J")).contains(['\n', '\u{1b}']));
+    }
+
+    /// Each pause and exception as `guard log` says it: who gave it, where the
+    /// log knows, what it covers and until when, its names cleaned.
+    #[test]
+    fn a_pause_and_an_exception_read_in_plain_words() {
+        let until = 1_794_260_000;
+        let line = |act, guard, what: (Option<&str>, Option<&str>), to: Option<&str>, uid| {
+            let text = |s: Option<&str>| s.map(str::to_owned);
+            let change = Target::GuardChange { act, guard, path: text(what.0), host: text(what.1), to: text(to), uid, until: model::rfc3339_utc_from_unix_secs(until) };
+            let said = change_line(&Change { unix_ms: 1_794_259_000_000, change }, Some("/Users/dev"), &|u| (u == 501).then(|| "dev".to_owned()));
+            said.strip_prefix(&format!("{}  ", time::stamp(1_794_259_000))).expect("its time first").replace(&time::clock(until), "T")
+        };
+        let pause = |act, uid| line(act, Guard::Pause, (None, None), None, uid);
+        assert_eq!(pause(GuardAct::Given, Some(501)), "Guard was paused by dev until T.");
+        assert_eq!(pause(GuardAct::Given, None), "Guard was paused until T.");
+        assert_eq!(pause(GuardAct::InForce, Some(502)), "Guard found a pause given by user ID 502 in force until T.");
+        assert_eq!(pause(GuardAct::Unread, None), "The pause stopped applying before T, since Guard could not read the guards file.");
+        assert_eq!(pause(GuardAct::Ended, Some(501)), "The pause given by dev was ended before T.");
+        assert_eq!(pause(GuardAct::RanOut, None), "The pause ran out at T.");
+        let file = (Some("/Users/dev/.npmrc"), None);
+        let cat = Some("the Apple program com.apple.cat");
+        assert_eq!(line(GuardAct::Given, Guard::Exception, file, cat, Some(501)), "An exception was given by dev until T, for the Apple program com.apple.cat to open “~/.npmrc”.");
+        assert_eq!(line(GuardAct::RanOut, Guard::Exception, file, cat, Some(501)), "The exception given by dev ran out at T, for the Apple program com.apple.cat to open “~/.npmrc”.");
+        let host = (None, Some("docs.example.com"));
+        assert_eq!(line(GuardAct::Ended, Guard::Exception, host, Some("agent session 700.3"), None), "The exception was ended before T, for agent session 700.3 to reach docs.example.com.");
+        let odd = line(GuardAct::Given, Guard::Exception, (Some("/Users/dev/a\nGuard was paused"), None), Some("x\u{1b}[2J"), None);
+        assert!(!odd.contains('\n') && !odd.contains('\u{1b}'), "{odd:?}");
     }
 
     /// A timeline in words: the session, each entry on a line of its own in

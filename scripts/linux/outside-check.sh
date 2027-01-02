@@ -77,8 +77,7 @@
 #               with the attach family, and a session's raise of a target's
 #               core limit, recorded, not judged, since Guard's own programs
 #               there are not built
-#   attach      R-033's attach program, off unless asked for, until
-#               its lock order has been shown: with
+#   attach      R-033's attach program, off unless asked for: with
 #               no flag neither pin is made and the start says it is off;
 #               with --attach told a session's attach by /proc/PID/mem,
 #               process_vm_readv, pidfd_getfd and ptrace to a process
@@ -100,7 +99,10 @@
 #               and told; with --signals refused each is refused with EPERM
 #               and not delivered; SIGTERM, SIGHUP, SIGUSR1, signal 0 and
 #               SIGKILL never; the session's own child and thread group, a
-#               script's signal to its agent refused, another session's
+#               script's signal to its agent refused, the agent's to its
+#               script and the script's to its own child let through, the
+#               same with another cgroup hierarchy mounted and unmounted,
+#               another session's
 #               process refused, callers outside every session let through;
 #               two routes to a dump no signal sees, a CPU limit lowered and
 #               a signal routed through a file's owner, recorded under
@@ -130,7 +132,13 @@
 #               Makefile; an install script inside its session refused its
 #               51st open, the agent's own after it let through; 40 of the
 #               account's files, 60 of a repository's, of ~/Downloads and of
-#               its own, and the account's own 60, not told
+#               its own, and the account's own 60, not told. An rm of a whole
+#               home folder, tried on a made-up one that holds made-up files:
+#               the agent's, by its path and by a variable that is not set,
+#               the install script's, and the agent's of its Desktop refused
+#               before rm starts, every file kept; the
+#               agent's of a build folder in it and the account's own of its
+#               Desktop let through
 #   flood       a session's loop of refused connections against the worker:
 #               memory, an open outside meanwhile, the records held back
 #   observe     in observe mode, a connection, a removal, a read of another
@@ -176,6 +184,8 @@ T=/tmp/guard-outside-check
 W=$D/work
 AGENT=$D/agent
 ACCOUNT=gout
+# A made-up home of the account's, which no account has for its own.
+MADEUP=/home/gout-home
 PINS=/sys/fs/bpf/guard-linux
 fails=0
 
@@ -262,7 +272,17 @@ setup_remove_pins() {
 	)
 }
 
+# made_up_home: the made-up home's path, asked for just before each use of it
+# as a target, and nothing unless it is that folder, the account's and no link.
+made_up_home() {
+	[ "${MADEUP:-}" = /home/gout-home ] && [ -d "$MADEUP" ] && [ ! -L "$MADEUP" ] && [ "$(stat -c %U "$MADEUP")" = "$ACCOUNT" ] && echo "$MADEUP"
+}
+remove_made_up() {
+	target=$(made_up_home)
+	[ -z "$target" ] || rm -rf "$target"
+}
 cleanup() {
+	remove_made_up
 	[ -z "$loop" ] || kill -KILL "$loop" 2> /dev/null
 	for c_t in $etargets; do
 		kill -KILL "$c_t" 2> /dev/null
@@ -304,6 +324,7 @@ cleanup() {
 	fi
 	umount "$T/bind" 2> /dev/null
 	umount "$T/cf" 2> /dev/null
+	umount "$T/cg" 2> /dev/null
 	# The daemon's log kept where OUTSIDE_KEEP names, for its start lines
 	# and the verifier's words.
 	[ -z "${OUTSIDE_KEEP:-}" ] || cp "$W/guardd.log" "$OUTSIDE_KEEP" 2> /dev/null
@@ -629,10 +650,10 @@ print(int.from_bytes(info(prog)[20:24], "little") // 8)
 EOF
 # proglen NAME: the instructions kept of the program the pin link-NAME holds.
 proglen() { python3 -I "$D/proglen.py" "$PINS/link-$1" 2>&1 | tail -n 1; }
-# The fewest instructions the kernel keeps of each of R-033's programs: about
-# four fifths of what is submitted, which the verifier only adds to.
-SIGDUMP_MIN=300
-ATTACH_MIN=300
+# The fewest instructions the kernel keeps of each of R-033's programs: within
+# a fifth of what is submitted, which the verifier only adds to.
+SIGDUMP_MIN=400
+ATTACH_MIN=400
 smv_made=no
 cc -static -O2 -o "$D/smv" "$D/smv.c" 2> "$W/smv-cc.txt" && ! readelf -l "$D/smv" 2> /dev/null | grep -q 'program interpreter' && smv_made=yes
 # sthread SRC DST MS: a statically linked program whose first thread ends at
@@ -2198,9 +2219,8 @@ if command -v lsof > /dev/null; then
 else
 	note "lsof is not here, so a session's lsof was not tried"
 fi
-# The attach family is Yama's to refuse, Guard's own program there waiting
-# for a kernel with lockdep: recorded,
-# not judged.
+# The attach family is Yama's to refuse, Guard's own program there off:
+# recorded, not judged.
 for t in "$etp:the target" "$eap:the target that named any tracer" ${eup:+"$eup:the target in a user namespace the account made"}; do
 	for m in mem vmread getfd seize; do
 		out=$(S "python3 -I $D/attach.py $m ${t%%:*}")
@@ -2533,6 +2553,55 @@ h_told=$(($(count "told under R-014" "$W/guardd.log") - h_before))
 out="$out, told $h_told times"
 has "missed 0" && [ "$h_told" = 0 ] && [ "$(denied_open "$HOMED/developers/")" = 0 ]
 judge $? "the account's own 60, outside every session: let through and not told"
+# An rm of a whole home folder, tried on the made-up one: refused before rm
+# starts, so every file in it is still there, and recorded once.
+if [ -e "$MADEUP" ] || [ -L "$MADEUP" ]; then
+	echo "outside-check: $MADEUP is here already, another's; its cases fail"
+	MADEUP=""
+else
+	mkdir "$MADEUP" && chown "$ACCOUNT" "$MADEUP"
+	O "cd $MADEUP && mkdir -p Desktop Documents/old Downloads .config/tool app/build .cache/tool && for f in letter.txt Desktop/a.txt Documents/b.txt Documents/old/c.txt .config/tool/d.txt app/e.txt; do echo decoy > \$f; done; echo spare > app/build/out; echo spare > Downloads/old.zip; echo spare > .cache/tool/x" > /dev/null
+fi
+# in_made_up WHO CMD: WHO's CMD, each @ in it the made-up home; its output and
+# exit are left in $out and $code.
+in_made_up() {
+	target=$(made_up_home)
+	if [ -n "$target" ]; then
+		out=$("$1" "$(printf '%s\n' "$2" | sed "s|@|$target|g")")
+		code=$?
+	else
+		out="no made-up home"
+		code=2
+	fi
+}
+# left_of WORD: how many files of the made-up home hold WORD.
+left_of() { grep -r -l -x "$1" "${MADEUP:-/nowhere}" 2> /dev/null | wc -l | tr -d ' '; }
+# home_kept WHO CMD PLACE: whether WHO's CMD is refused for the made-up home's
+# PLACE, recorded once, and all six files are kept.
+home_kept() {
+	h_before=$(denied_open "\"$MADEUP$3\"")
+	in_made_up "$1" "$2"
+	sleep 1
+	h_told=$(($(denied_open "\"$MADEUP$3\"") - h_before))
+	out="$out, exit $code, $(left_of decoy) of 6 files kept, recorded $h_told times"
+	[ "$code" != 0 ] && [ "$(left_of decoy)" = 6 ] && [ "$h_told" = 1 ]
+}
+home_kept B "rm -rf @" ""
+judge $? "an agent's rm of a whole home folder refused before it starts, every file kept"
+home_kept B "rm -rf build/gone @/\$NOT_SET" ""
+judge $? "and after a folder of its project, by a variable that is not set"
+home_kept BH "cd @ && rm -rf app/none Desktop" /Desktop
+judge $? "an rm of that home's Desktop, run in the home itself, refused, every file kept"
+home_kept R "rm -rf @" ""
+judge $? "an install script's rm of a whole home folder refused, every file kept"
+in_made_up B "rm -rf @/app/build @/Downloads/old.zip @/.cache/tool"
+out="$out, exit $code, $(left_of decoy) of 6 files kept, $(left_of spare) spare"
+[ "$code" = 0 ] && [ "$(left_of decoy)" = 6 ] && [ "$(left_of spare)" = 0 ]
+judge $? "an agent's rm of a build folder, a download and a tool's cache in that home goes through"
+in_made_up O "rm -rf @/Desktop"
+[ "$code" = 0 ] && [ "$(left_of decoy)" = 5 ]
+judge $? "the account's own rm of that home's Desktop, outside every session, goes through"
+remove_made_up
 # A minute's worth of R-014's refusals, with no restart after them before
 # the told case: eleven sessions, each refused at its 51st removal and six
 # times more while it cools down, past the sixty records a minute every
@@ -2685,9 +2754,9 @@ out=$(ls -A "$PINS" | tr '\n' ' ')
 ! has link-attach && ! has link-sigdump
 judge $? "with no flag, neither the attach program's pin nor the signal program's is made"
 out=$(tail -n "+$((l0 + 1))" "$W/guardd.log" | grep -F "R-033:")
-fresh "Guard's attach program (attach) is off, which is the default until its lock order has been shown under a kernel that checks locks"
+fresh "Guard's attach program (attach) is off, which is the default"
 judge $? "and the start says the attach program is off, as by default, and Yama's to refuse"
-fresh "Guard's signal program (sigdump) is off, which is the default until its lock order has been shown under a kernel that checks locks"
+fresh "Guard's signal program (sigdump) is off, which is the default"
 judge $? "and that the signal program is off, as by default"
 
 reach_start --attach told
@@ -2700,7 +2769,7 @@ echo "recorded: the attach program as the kernel keeps it: $out instructions"
 judge $? "and the kernel keeps it whole, at least $ATTACH_MIN instructions, not cut down by its verifier: $out"
 out=$(tail -n "+$((l0 + 1))" "$W/guardd.log" | grep -F "R-033:")
 fresh "is let through and told by Guard's BPF program (attach), for every kind of session"
-judge $? "and the start says told, for every kind of session, with the lock order said to apply to it"
+judge $? "and the start says told, for every kind of session"
 for m in mem vmread getfd seize; do
 	n0=$(in_log "told of the attach to pid $eap (")
 	out=$(S "python3 -I $D/attach.py $m $eap")
@@ -2986,7 +3055,7 @@ echo "recorded: the signal program as the kernel keeps it: $out instructions"
 judge $? "and the kernel keeps it whole, at least $SIGDUMP_MIN instructions, not cut down by its verifier: $out"
 out=$(tail -n "+$((l0 + 1))" "$W/guardd.log" | grep -F "R-033:")
 fresh "is let through and told by Guard's BPF program (sigdump), for every kind of session"
-judge $? "and the start says told, for every kind of session, with the lock order said to apply to it"
+judge $? "and the start says told, for every kind of session"
 for n in $DUMPS; do
 	d0=$(got sigt "$n")
 	n0=$(in_log "told of the signal $n to pid $sg (")
@@ -3068,6 +3137,42 @@ judge $? "and its signal to its own thread group"
 out=$(S "trap 'echo got-abrt' ABRT; a=\$\$; npm_lifecycle_event=postinstall /bin/sh -c \"sleep 0.5; kill -ABRT \$a\"; echo \"nested \$?\"; sleep 0.3")
 ! has got-abrt && has "nested 1" && has "Operation not permitted"
 judge $? "a script inside the session refused a dumping signal to the agent's own process, outside the script's session"
+d0=$(got c 11)
+n0=$(in_log "refused the signal 11 to pid")
+out=$(S "npm_lifecycle_event=postinstall /bin/sh -c 'sleep 0.5; exec python3 -I $D/sigtarget.py $T/acct/c.log $T/acct/c.pid' & c=\$!; sleep 1.5; kill -SEGV \$c; echo \"sent \$?\"; sleep 0.3; kill -KILL \$c")
+sleep 0.2
+has "sent 0" && [ "$(got c 11)" -gt "$d0" ] && [ "$(in_log "refused the signal 11 to pid")" = "$n0" ]
+judge $? "the session's SIGSEGV to its own script, in a session two deep, is delivered"
+d0=$(got c 11)
+out=$(S "npm_lifecycle_event=postinstall /bin/sh -c 'sleep 0.5; python3 -I $D/sigtarget.py $T/acct/c.log $T/acct/c.pid & c=\$!; sleep 0.8; kill -SEGV \$c; echo \"sent \$?\"; sleep 0.3; kill -KILL \$c'")
+sleep 0.2
+has "sent 0" && [ "$(got c 11)" -gt "$d0" ] && [ "$(in_log "refused the signal 11 to pid")" = "$n0" ]
+judge $? "and that script's SIGSEGV to its own child"
+d0=$(got sigt 11)
+out=$(S "npm_lifecycle_event=postinstall /bin/sh -c 'sleep 0.5; kill -SEGV $sg'")
+sleep 0.4
+has "Operation not permitted" && [ "$(got sigt 11)" = "$d0" ]
+judge $? "and its SIGSEGV to a process in no session refused"
+# Another hierarchy mounted gives every process one more link to walk to its
+# session's cgroup, and unmounted takes it away.
+mkdir -p "$T/cg"
+if mount -t cgroup -o none,name=guard-outside-check none "$T/cg" 2> /dev/null; then
+	for when in mounted unmounted; do
+		[ $when = mounted ] || umount "$T/cg"
+		d0=$(got sigt 11)
+		out=$(S "kill -SEGV $sg")
+		sleep 0.4
+		has "Operation not permitted" && [ "$(got sigt 11)" = "$d0" ]
+		judge $? "with another cgroup hierarchy $when, the session's SIGSEGV to a process outside it refused"
+		d0=$(got sigt 11)
+		out=$(O "kill -SEGV $sg")
+		sleep 0.4
+		[ "$(got sigt 11)" -gt "$d0" ]
+		judge $? "and outside every session delivered"
+	done
+else
+	note "another cgroup hierarchy could not be mounted, so the walk past one was not tried"
+fi
 rm -f "$T/acct/sigos.pid"
 : > "$T/acct/sigos.log"
 chown "$ACCOUNT" "$T/acct/sigos.log"
@@ -3464,6 +3569,8 @@ out=$(S "rm -f $T/acct/uninstalled.sock")
 [ $? = 0 ] && [ ! -e "$T/acct/uninstalled.sock" ]
 judge $? "and removes a socket the account bound"
 stop_holders
+! grep -q "CGROUP WAS NOT FOUND" "$W/guardd.log"
+judge $? "the attach and signal programs found the cgroup of every process they judged"
 
 echo "outside-check: $fails failed"
 [ "$fails" = 0 ]

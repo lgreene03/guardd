@@ -105,7 +105,7 @@ pub fn decide_secret(
                     peer.pid,
                     peer.exe,
                     whose(t),
-                    control::hooks::STOP
+                    control::hooks::stop(t.kind)
                 ),
             }
         };

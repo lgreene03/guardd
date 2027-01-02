@@ -21,9 +21,14 @@ pub const MESSAGES: Protected = Protected { what: "text messages", ..MAIL };
 /// can name a password and caches of mail.
 const MAIL_ROOTS: [&[&str]; 5] = [&["maildir"], &[".mutt"], &[".neomutt"], &[".config", "neomutt"], &[".config", "mutt"]];
 
-/// Those of Linux alone: mutt's usual folder `~/mail`, which on a Mac is as
-/// likely to be a project; Evolution's mail and accounts; and Geary's mail.
-const LINUX_ROOTS: [&[&str]; 4] = [&["mail"], &[".local", "share", "geary"], &[".local", "share", "evolution", "mail"], &[".config", "evolution", "sources"]];
+/// mutt's and Alpine's usual folders on Linux, `~/Mail` and `~/mail`, which are
+/// as likely to be a project: a read of what is in one is refused, a write is
+/// R-013's to tell of (`packaged`), and the folder is none that is kept in its
+/// place.
+const LINUX_SHARED: &[&str] = &["mail"];
+
+/// Those of Linux alone: that; Evolution's mail and accounts; and Geary's mail.
+const LINUX_ROOTS: [&[&str]; 4] = [LINUX_SHARED, &[".local", "share", "geary"], &[".local", "share", "evolution", "mail"], &[".config", "evolution", "sources"]];
 
 /// Those of macOS alone: Mail's own, with the attachments it opened, and
 /// Outlook's.
@@ -144,7 +149,14 @@ pub(crate) fn credential_folder(platform: Platform, rest: &[&str]) -> Option<Pro
     if platform == Platform::MacOs && rest == MESSAGES_ROOT {
         return Some(MESSAGES);
     }
-    (roots(platform).any(|root| *root == rest) || matches!(thunderbird(platform, rest), Some([_] | [_, "mail" | "imapmail"]))).then_some(MAIL)
+    (roots(platform).any(|root| *root == rest && *root != LINUX_SHARED) || matches!(thunderbird(platform, rest), Some([_] | [_, "mail" | "imapmail"]))).then_some(MAIL)
+}
+
+/// Whether the file at `path` on Linux is in `~/Mail` or `~/mail`, where a
+/// project can be.
+pub fn may_be_a_project(path: &str) -> bool {
+    let parts = crate::normalise(path).unwrap_or_default();
+    crate::below_home(Platform::Linux, &parts).is_some_and(|rest| rest.len() > 1 && rest[0] == LINUX_SHARED[0])
 }
 
 /// The folder at `rest` that a walk of the home enters, and a session may not

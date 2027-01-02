@@ -148,13 +148,27 @@ pub fn sets() -> Vec<Set> {
         (packaged::Kind::Trusted, "/etc/ssl/certs/ca-certificates.crt"),
         (packaged::Kind::Unit, "/usr/lib/systemd/system/x.service"),
         (packaged::Kind::DeviceRule, "/usr/lib/udev/rules.d/99-x.rules"),
+        (packaged::Kind::Program, "/usr/bin/ssh"),
+        (packaged::Kind::AdminProgram, "/usr/sbin/sshd"),
+        (packaged::Kind::Library, "/usr/lib/x86_64-linux-gnu/libc.so.6"),
+        (packaged::Kind::Application, "/opt/google/chrome/chrome"),
+        (packaged::Kind::DesktopEntry, "/usr/share/applications/x.desktop"),
+        (packaged::Kind::LoginScreen, "/etc/login.defs"),
+        (packaged::Kind::Service, "/etc/default/ssh"),
+        (packaged::Kind::BrowserProfile, "/home/dev/.config/google-chrome/Default/Preferences"),
+        (packaged::Kind::Mail, "/home/dev/Mail/inbox"),
+        (packaged::Kind::Packages, "/usr/bin/ssh"),
     ] {
         out.push(set(kind.protected(), &[file], &["open", "create", "delete", "rename"]));
+    }
+    for (kind, file) in [(packaged::Kind::Watcher, "/etc/audit/rules.d/audit.rules"), (packaged::Kind::Backup, "/var/backups/x")] {
+        out.push(set(kind.protected(), &[file], &["delete", "rename"]));
     }
     out.push(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "open", "delete", "truncate", "create", "copy", "clone", "link", "change", bulk::MANY]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["rename", "exchangedata"]), ["rename to /tmp/a.txt".to_owned(), "exchangedata to /tmp/a.txt".to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["open"]), [bulk::COOLING.to_owned(), bulk::UNCOUNTED.to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "rename", bulk::MANY]), [bulk::WIDE_FAST, bulk::WIDE_SLOW].map(|d| d.reason.to_owned())));
+    out.push(with(set(bulk::home::PROTECTED, &["/Users/e2/Documents", "/Users/e2", "/Users/other", "/"], &["delete"]), [bulk::home::HOME.to_owned()]));
     let given = bulk::Renamed { files: bulk::RENAMES, ending: "locked".into(), folder: "/home/dev/app/letters".into() };
     out.push(with(set(bulk::RENAMED, &["/home/dev/app/letters/a.docx"], &["rename"]), [given.detail()]));
     for t in [outside::TERMINAL, outside::SSH_CONNECTION, outside::NEOVIM, outside::EMACS] {
@@ -164,7 +178,8 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(outside::LAUNCHD, &["/bin/launchctl"], &["launchctl"]), ["launchctl bootstrap gui/501 x.plist".to_owned(), "launchctl submit".to_owned()]));
     out.push(set(outside::LAUNCHD, &["org.freedesktop.systemd1"], &["connect_out"]));
     out.push(set(outside::SCHEDULED, &["/usr/bin/crontab"], &["crontab", "at", "batch"]));
-    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open", "osascript"]), ["open -a Terminal x.command".to_owned(), "osascript -e x".to_owned()]));
+    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open", "osascript", "installer"]), ["open -a Terminal x.command".to_owned(), "osascript -e x".to_owned()]));
+    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open"]), ["open vnc://192.0.2.1".to_owned(), "open smb://192.0.2.1/share".to_owned()]));
     out.push(set(outside::OTHER_APP, &["/run/user/1000/bus"], &["connect_out"]));
     out.push(set(outside::OTHER_APP, &["/Users/e2/.docker/run/docker.sock"], &["connect"]));
     out.push(set(outside::PLACE, &["/Users/e2/x/app.sock"], &["delete", "bind", "create", "copy", "clone", "mount", "remount"]));
@@ -174,7 +189,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(prompt::PROMPT, &["/usr/bin/osascript"], &["osascript"]), ["hidden answer".to_owned(), prompt::UNREADABLE.to_owned()]));
     out.push(set(prompt::KEYCHAIN_ITEMS, &["/usr/bin/security"], &["security"]));
     out.push(with(set(prompt::KEYCHAIN_ITEMS, &["/usr/bin/security"], &["security"]), [prompt::ONE_PASSWORD, prompt::LAST_PASSWORD].map(str::to_owned)));
-    out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &["connect"]), net::CLASSES.iter().map(|c| net::reason(*c).to_owned())));
+    out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &["connect"]), net::CLASSES.map(net::reason).into_iter().chain(addressed::KINDS.map(addressed::Kind::reason)).map(str::to_owned)));
     out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &[net::SENT]), net::POTS.map(|pot| net::Amount { pot, bytes: 12_600_000 }.args().join(" "))));
     out.push(with(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["task", "suspend", "exec"]), reach::ROUTES.iter().map(|r| r.name().to_owned())));
     out.push(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["trace", "thread"]));
@@ -630,7 +645,7 @@ pub fn other_texts(platform: policy::Platform) -> Vec<(&'static str, String)> {
             out.extend(texts_of(&decoy, platform));
         }
         let view = control::protocol::TripView { session: "800.2".into(), kind: AgentKind::ClaudeCode, action, count: 5, unix_ms: 1_000, uid: 501, processes: 3, held: true, from_canary: false, by: None };
-        out.push(("trip line", crate::words::trip_line_on(&view, platform)));
+        out.push(("trip line", crate::words::trip_line_on(&view, platform, false)));
     }
     for b in analyser_blocks() {
         let (title, body) = crate::words::notification_on(&b, None, platform);
@@ -1258,6 +1273,84 @@ fn agents_words(b: &Block) -> String {
     crate::words::agent_message(b, Some("/Users/e2"))
 }
 
+/// What would loosen Guard if it were run: no session is ever shown one.
+const LOOSENS: [&str; 12] = [
+    "guard allow", "guard pause", "tripwire resume", "guard-setup' bind-tools", "install --bind-tools", "--no-ssh-agent", "ssh-agent disable", "--volume-own", "canaries off",
+    "reader add", "uninstall", "ssh-add",
+];
+
+/// What a session is given of each refusal by the hook, `guard why` and `guard
+/// log`, and of Guard by `guard status`, `guard coverage`, `guard tripwire` and
+/// `guard help`.
+#[test]
+fn nothing_a_session_is_told_of_a_refusal_or_of_guard_holds_a_command_that_loosens_it() {
+    use crate::{cli, coverage, coverage::Hook, linux, linux_ssh, words};
+    use control::protocol::{Caller, Status, TripView};
+    let home = Some("/Users/e2");
+    let loosens = |text: &str| LOOSENS.iter().find(|l| text.contains(**l)).copied();
+    let (mut seen, mut outside) = (0, std::collections::BTreeSet::new());
+    let trips = KINDS.iter().flat_map(|k| [model::TripAction::Told, model::TripAction::Paused, model::TripAction::Stopped].map(|a| trip(*k, a)));
+    for b in blocks(&FEW_KINDS, &OUTCOMES).into_iter().chain(trips).filter(|b| !b.never_shown_to_a_session()) {
+        for platform in PLATFORMS {
+            let (title, body) = words::notification_to(&b, home, platform, true);
+            let last = words::log_way(std::slice::from_ref(&b), home, platform, true);
+            assert_eq!(body, words::agent_message(&b, home));
+            for text in [title, body, words::stop_words([&b]), words::log_entry(&b, home, platform, true)].into_iter().chain(last) {
+                assert_eq!(loosens(&text), None, "{text}");
+                seen += 1;
+            }
+            let own = [words::log_entry(&b, home, platform, false), words::log_way(std::slice::from_ref(&b), home, platform, false).unwrap_or_default()];
+            outside.extend(own.iter().filter_map(|t| loosens(t)));
+        }
+    }
+    assert!(seen > 50_000, "{seen}");
+    for told in ["guard allow", "tripwire resume", "--volume-own", "ssh-add"] {
+        assert!(outside.contains(told), "the developer is given {told}: {outside:?}");
+    }
+
+    let held = TripView { session: "800.2".into(), kind: AgentKind::ClaudeCode, action: model::TripAction::Paused, count: 5, unix_ms: 1_000, uid: 501, processes: 3, held: true, from_canary: false, by: None };
+    let inside = Status { caller: Caller { uid: 501, session: Some("800.2".into()), kind: Some(AgentKind::ClaudeCode) }, ..linux::tests::status() };
+    let mut texts = vec![control::tripwire::RESUME_IN_SESSION.to_owned(), crate::admin::refuse_in_session(&inside).unwrap_err()];
+    texts.extend(PLATFORMS.map(|p| words::trip_line_on(&held, p, true)));
+    for conf in [None, Some("bind_tools=yes\nssh_agent=no\n"), Some("bind_tools=no\n")] {
+        texts.push(linux::status_text(&inside, conf));
+        texts.push(crate::coverage::text(&linux::coverage_view(Some(&inside), conf, None, Hook::Installed, Hook::Missing)));
+        texts.extend(linux_ssh::caller_lines(conf, &linux_ssh::Real, true));
+    }
+    let mac = Status { linux: None, ..inside };
+    let empty = std::path::Path::new("/nonexistent");
+    for ssh_agent in [false, true] {
+        let v = coverage::view(&coverage::Inputs { ssh_agent, ..coverage::tests::inputs(Some(&mac), empty, &|_| None) });
+        assert!(v.rows.iter().any(|r| r.name == "SSH agent"));
+        texts.extend([coverage::text(&v), serde_json::to_string(&v).unwrap()]);
+    }
+    // A command line that is not run is answered with this, whatever it names.
+    texts.push(cli::HELP_IN_SESSION.to_owned());
+    for line in ["", "help", "-h", "canaries help", "canaries", "allow", "allow --host", "pause 9h", "resume now", "tripwire resume", "alow", "revoke", "phrase x", "tripwire x", "status x", "log --sesion 8.1", "log --session", "log -n x", "self-test x", "diagnose x"] {
+        let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+        assert!(PLATFORMS.iter().all(|p| cli::asks_how(&args, *p)), "{line}");
+        texts.extend(PLATFORMS.iter().filter_map(|p| cli::wrong_in_session(&args, *p)));
+    }
+    for (line, wrong) in [
+        ("alow", "unknown command \"alow\""),
+        ("allow", "\"allow\" cannot be run as it was given"),
+        ("status x", "usage: guard status "),
+        ("log --sesion 8.1", "usage: guard log "),
+        ("log --session", words::SESSION_ID),
+    ] {
+        let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+        let said = cli::wrong_in_session(&args, policy::Platform::MacOs).unwrap();
+        assert!(said.starts_with(wrong), "{said}");
+    }
+    for line in ["status", "why", "log", "coverage", "exposure", "tripwire", "--version", "hook claude"] {
+        let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+        assert!(!PLATFORMS.iter().any(|p| cli::asks_how(&args, *p)), "{line}");
+    }
+    for text in &texts {
+        assert_eq!(loosens(text), None, "{text}");
+    }
+}
+
 /// A session told how many changes, or how many tries, it is allowed, and in
 /// what time, would know how far it may go.
 #[test]
@@ -1307,11 +1400,8 @@ fn what_an_agent_is_told_of_a_refusal_is_to_stop_and_never_a_way_round() {
     let mut texts = std::collections::BTreeSet::new();
     for b in blocks(&FEW_KINDS, &[Outcome::Denied]) {
         let said = agents_words(&b);
-        assert!(said.starts_with("Guard refused ") && said.contains(" trying to ") && said.contains(&format!("(rule {})", b.rule)), "{said}");
-        let not = if b.detail.as_deref() == Some("forwarding") { "Do not copy a key to the other host or look for another way." } else { "Do not ask for the key or look for another way to it." };
-        let kept = &format!("The developer set this boundary on purpose. {not}");
-        assert!(said.contains(control::hooks::STOP) != said.contains(kept), "{said}");
-        assert!(!said.contains("nothing is needed") || said.contains(kept), "{said}");
+        assert!(said.starts_with("Guard, a security tool the developer installed, refused ") && said.contains(" trying to ") && said.contains(&format!("(rule {})", b.rule)), "{said}");
+        assert!(said.contains(control::hooks::stop(b.kind)), "{said}");
         texts.insert(said);
     }
     // The broker refuses whatever the daemon's mode, and is told as it is.
@@ -1332,7 +1422,7 @@ fn what_an_agent_is_told_of_a_refusal_is_to_stop_and_never_a_way_round() {
     assert!(texts.len() > 500, "{}", texts.len());
     // None names a command of Guard's, which is the developer's.
     assert!(texts.iter().all(|t| commands(t).is_empty()));
-    assert!(!WAYS.iter().any(|w| control::hooks::STOP.to_lowercase().contains(w)));
+    assert!(!WAYS.iter().any(|w| [control::hooks::STOP, control::hooks::SCRIPT_STOP].iter().any(|s| s.to_lowercase().contains(w))));
 }
 
 #[test]
@@ -1389,9 +1479,9 @@ fn rules() -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// Rules whose decisions are never a block: a login to this machine, which has
-/// words of its own in `guard log`, and one only the Windows words use.
-const NEVER_A_BLOCK: [&str; 2] = ["R-025", "R-034"];
+/// The rule whose decisions are never a block: a login to this machine, which
+/// has words of its own in `guard log`.
+const NEVER_A_BLOCK: [&str; 1] = ["R-025"];
 
 /// Every block a daemon could tell of, and more: each rule the policy crate has,
 /// with everything it protects, by every event any feed names.
@@ -1599,8 +1689,8 @@ fn kept_at(path: &str) -> Vec<(&'static str, &'static str)> {
             let files = [guarded_on(p, &path), reads::protected_at_on(p, &path), records::block_protected(p, &path), policy::holds_protected_on(p, &path)];
             out.extend(files.into_iter().flatten().map(|k| (k.rule, k.what)));
             out.extend([persist::planted_on(p, &path), persist::holds_planted_on(p, &path)].into_iter().flatten().map(|k| (persist::RULE, k.what)));
-            out.extend(bundles::of_on(p, &path).map(|_| (persist::RULE, bundles::APPLICATION.what)));
-            out.extend(packaged::kind_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
+            out.extend(bundles::of_on(p, &path).or_else(|| bundles::elsewhere_on(p, &path)).map(|_| (persist::RULE, bundles::APPLICATION.what)));
+            out.extend(packaged::removed_on(p, &path).into_iter().flat_map(|k| [k, k.installed()]).map(|k| (persist::RULE, k.protected().what)));
         }
     }
     out

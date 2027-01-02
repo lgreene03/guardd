@@ -13,11 +13,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use lineage::{Exec, OpenRefused, RootRule, Running, Seeded, Tracker};
-use model::{AgentKind, AgentTag, ProcessKey, ProcessToken, Users};
+use model::{AgentKind, AgentTag, ClaimedPackage, ProcessKey, ProcessToken, Users};
 
 use crate::connector::ProcEvent;
 use crate::membership;
 use crate::procfs::{Image, Reader};
+use crate::traces::Standing;
 
 /// How far up a process's parents `adopt` reads before it gives up.
 const MAX_DEPTH: usize = 64;
@@ -188,6 +189,9 @@ struct Entry {
     /// Whether its program is one this daemon saw start, by its exec, or
     /// was forked from one ([`Procs::seen_since_start`]).
     seen: bool,
+    /// What it is by the program it started, or was forked from
+    /// ([`Procs::standing`]).
+    stands: Standing,
 }
 
 /// Guard's own cgroup hierarchy as lineage uses it (`membership.rs`), once
@@ -361,8 +365,12 @@ pub struct Procs<R: Reader> {
     pub counts: Counts,
     /// Sessions started since this was last emptied: the root's pid, its
     /// tag, its executable, for the log, and when it started on the
-    /// connector's clock, 0 if not known.
-    pub started: Vec<(u32, AgentTag, String, u64)>,
+    /// connector's clock, 0 if not known; and for a script's, the package it
+    /// claims.
+    pub started: Vec<(u32, AgentTag, String, u64, Option<ClaimedPackage>)>,
+    /// Sessions whose last process ended since this was last emptied, with
+    /// that process.
+    pub sessions_ended: Vec<(ProcessToken, AgentTag)>,
     /// The users each session's root had as it started, the newest
     /// [`OWNERS`], so that what a short session was refused is still told to
     /// its account once it has ended.
@@ -381,13 +389,16 @@ pub struct Procs<R: Reader> {
     session_execs: Option<Vec<Kept>>,
     /// What the commands sessions run do, where it is told (`commands.rs`).
     pub commands: Option<crate::commands::Commands>,
+    /// What each session was told it ran (R-103), by the worker at a program's
+    /// open and by `commands`, so that neither says again what the other did.
+    pub tools_told: policy::persist::Told,
     /// Guard's cgroup hierarchy, once asked for ([`Procs::use_marks`]).
     marking: Option<Marking>,
     /// Processes that ended lately, by pid, each with the order of its exit
     /// and its session, if it was in one ([`Procs::writer`]), and whether the
-    /// program it ran last was that session's own ([`Procs::ended_own`]); and
-    /// the order, oldest first.
-    ended: HashMap<u32, (u64, Option<AgentTag>, bool)>,
+    /// program it ran last was that session's own ([`Procs::ended_own`]), and
+    /// its standing; and the order, oldest first.
+    ended: HashMap<u32, (u64, Option<AgentTag>, bool, Standing)>,
     ended_order: std::collections::VecDeque<(u64, u32)>,
     ended_seq: u64,
     /// When a process in a session last ended ([`Procs::sessions_lately`]).
@@ -395,6 +406,10 @@ pub struct Procs<R: Reader> {
     /// What each image an interpreter runs was started with, by pid, with
     /// the image's generation ([`Procs::launch`]).
     launches: HashMap<u32, (u32, Launch)>,
+    /// Each running `rm` given a home folder, by pid (R-014), and the homes
+    /// it is judged by.
+    home_rms: HashMap<u32, HomeRm>,
+    homes: std::sync::Arc<crate::script_reads::Homes>,
     /// Processes whose first thread ended while another of theirs ran on,
     /// by pid: the connector tells that thread's exit alone, so each is
     /// ended once no thread of it runs ([`Procs::reap_ended_leaders`]); looked
@@ -463,6 +478,14 @@ pub struct Procs<R: Reader> {
     pub tripwire: Option<crate::tripwire::Trips>,
 }
 
+/// An `rm` given a home folder: its image's generation, the targets refused,
+/// and whether the refusal was said.
+struct HomeRm {
+    generation: u32,
+    targets: Vec<String>,
+    said: bool,
+}
+
 impl<R: Reader> Procs<R> {
     pub fn new(reader: R, rules: Vec<RootRule>) -> Self {
         Procs {
@@ -475,17 +498,21 @@ impl<R: Reader> Procs<R> {
             seeded: false,
             counts: Counts::default(),
             started: Vec::new(),
+            sessions_ended: Vec::new(),
             opened: Vec::new(),
             outside: HashSet::new(),
             warnings: Vec::new(),
             session_execs: None,
             commands: None,
+            tools_told: policy::persist::Told::default(),
             marking: None,
             ended: HashMap::new(),
             ended_order: std::collections::VecDeque::new(),
             ended_seq: 0,
             session_ended: None,
             launches: HashMap::new(),
+            home_rms: HashMap::new(),
+            homes: std::sync::Arc::default(),
             leaders_ended: std::collections::BTreeSet::new(),
             reap_from: 0,
             reaped_at: None,
@@ -505,6 +532,37 @@ impl<R: Reader> Procs<R> {
             unchecked: HashMap::new(),
             refiled: Vec::new(),
             tripwire: None,
+        }
+    }
+
+    /// Judge an `rm` by `homes` too, those the rules cannot name by place.
+    pub fn use_homes(&mut self, homes: std::sync::Arc<crate::script_reads::Homes>) {
+        self.homes = homes;
+    }
+
+    /// Keep what the image of `pid` is, if it is an `rm` given a home folder.
+    fn note_home_rm(&mut self, pid: u32, generation: u32, image: &Image) {
+        let named = |at: &str| self.homes.named_for_rm(at);
+        let targets: Vec<String> = policy::bulk::home::given(&image.path, &image.args)
+            .map(|args| policy::bulk::home::targets(policy::Platform::Linux, (args, crate::procfs::arguments_whole(&image.args)), image.cwd.as_deref(), named).collect())
+            .unwrap_or_default();
+        match targets.is_empty() {
+            true => self.home_rms.remove(&pid),
+            false => self.home_rms.insert(pid, HomeRm { generation, targets, said: false }),
+        };
+    }
+
+    /// The home folder the image `tok` names is an `rm` of, but for one that
+    /// is the session's `own`, and whether its refusal was said, which it is
+    /// once.
+    pub fn home_rm(&self, tok: ProcessToken, own: impl Fn(&str) -> bool) -> Option<(&str, bool)> {
+        let rm = self.home_rms.get(&tok.key.pid).filter(|rm| rm.generation == tok.key.generation)?;
+        rm.targets.iter().find(|at| !own(at)).map(|at| (at.as_str(), rm.said))
+    }
+
+    pub fn say_home_rm(&mut self, tok: ProcessToken) {
+        if let Some(rm) = self.home_rms.get_mut(&tok.key.pid) {
+            rm.said = true;
         }
     }
 
@@ -1641,7 +1699,7 @@ impl<R: Reader> Procs<R> {
                 None => None,
             };
             if let (Some(tag), Some(c)) = (tag, &mut self.commands) {
-                c.add(seen, tag);
+                c.add(seen, tag, &mut self.tools_told);
             }
         }
         self.commands.as_mut().map(crate::commands::Commands::take).unwrap_or_default()
@@ -1717,7 +1775,8 @@ impl<R: Reader> Procs<R> {
             // arguments can be megabytes that cost a session nothing.
             image.args = Vec::new();
             let generation = self.generation();
-            self.table.insert(pid, Entry { generation, ppid: image.ppid, seen: false });
+            let stands = self.reader.standing(pid, &image);
+            self.table.insert(pid, Entry { generation, ppid: image.ppid, seen: false, stands });
             match Launch::of(&image) {
                 Some(l) => self.launches.insert(pid, (generation, l)),
                 None => self.launches.remove(&pid),
@@ -1866,7 +1925,8 @@ impl<R: Reader> Procs<R> {
                     let program = self.reader.exe(child);
                     program.is_some() && program == self.reader.exe(parent)
                 };
-                self.table.insert(child, Entry { generation, ppid: parent, seen });
+                let stands = self.standing(parent);
+                self.table.insert(child, Entry { generation, ppid: parent, seen, stands });
                 self.tracker.on_fork(token(child, generation), parent_token);
                 // A fork runs its parent's image, with its environment.
                 if let Some(own) = self.loading.get(&parent_token.key).cloned() {
@@ -1885,12 +1945,19 @@ impl<R: Reader> Procs<R> {
                 // still inherits its session.
                 let parent = if ppid != 0 && prior.is_none() { Some(self.token_of(ppid)) } else { self.known(ppid) };
                 let generation = self.generation();
-                self.table.insert(pid, Entry { generation, ppid, seen: true });
                 let image = image.unwrap_or_default();
+                // What a package manager runs, a package's own scripts, is at
+                // its work.
+                let stands = match self.table.get(&pid).map(|e| e.stands) {
+                    Some(Standing::Packages) => Standing::Packages,
+                    _ => self.reader.standing(pid, &image),
+                };
+                self.table.insert(pid, Entry { generation, ppid, seen: true, stands });
                 match Launch::of(&image) {
                     Some(l) => self.launches.insert(pid, (generation, l)),
                     None => self.launches.remove(&pid),
                 };
+                self.note_home_rm(pid, generation, &image);
                 let new = token(pid, generation);
                 // Who a handler's marked process runs as, read only for one,
                 // and so only with the remote switch on: sshd's work as root
@@ -2012,7 +2079,8 @@ impl<R: Reader> Procs<R> {
                         ));
                     }
                     self.note_owner(pid, t.root_token);
-                    self.started.push((pid, t, image.path, ts));
+                    let claimed = lineage::claimed_package(t.kind, &image.path, image.package_env.iter().map(Vec::as_slice));
+                    self.started.push((pid, t, image.path, ts, claimed));
                 }
             }
             ProcEvent::Exit { pid } => {
@@ -2025,25 +2093,28 @@ impl<R: Reader> Procs<R> {
                     self.ended_seq += 1;
                     let t = token(pid, e.generation);
                     let own = tag.as_ref().is_some_and(|tag| tag.root_token.key == t.key) || self.is_own(t);
-                    self.ended.insert(pid, (self.ended_seq, tag, own));
+                    self.ended.insert(pid, (self.ended_seq, tag, own, e.stands));
                     self.ended_order.push_back((self.ended_seq, pid));
                     while self.ended_order.len() > ENDED {
                         // An older exit of a pid that ended again since lets
                         // the newer go only by its own place in the order.
                         if let Some((seq, old)) = self.ended_order.pop_front()
-                            && self.ended.get(&old).is_some_and(|(s, _, _)| *s == seq)
+                            && self.ended.get(&old).is_some_and(|(s, ..)| *s == seq)
                         {
                             self.ended.remove(&old);
                         }
                     }
                 }
                 self.launches.remove(&pid);
+                self.home_rms.remove(&pid);
                 self.listeners.remove(&pid);
                 if let Some(e) = self.table.remove(&pid) {
                     let key = ProcessKey { pid, generation: e.generation };
                     self.outside.remove(&key);
                     self.loading.remove(&key);
-                    self.tracker.on_exit(key);
+                    if let Some(session) = self.tracker.on_exit(key) {
+                        self.sessions_ended.push((token(pid, e.generation), session));
+                    }
                     if let Some(m) = &mut self.marking {
                         m.cache.remove(&key);
                         m.unsure.remove(&key);
@@ -2105,7 +2176,7 @@ impl<R: Reader> Procs<R> {
                     }
                     let path = self.reader.exe(pid).unwrap_or_default();
                     self.note_owner(pid, tag.root_token);
-                    self.started.push((pid, tag, path, ts));
+                    self.started.push((pid, tag, path, ts, None));
                 }
             }
         }
@@ -2120,7 +2191,7 @@ impl<R: Reader> Procs<R> {
             None => {
                 // Before the seed: the scan will read it.
                 let generation = self.generation();
-                self.table.insert(pid, Entry { generation, ppid: 0, seen: false });
+                self.table.insert(pid, Entry { generation, ppid: 0, seen: false, stands: Standing::Other });
                 token(pid, generation)
             }
         }
@@ -2142,7 +2213,8 @@ impl<R: Reader> Procs<R> {
                 break;
             };
             let generation = self.generation();
-            self.table.insert(at, Entry { generation, ppid: image.ppid, seen: false });
+            let stands = self.reader.standing(at, &image);
+            self.table.insert(at, Entry { generation, ppid: image.ppid, seen: false, stands });
             let ppid = image.ppid;
             running.push(self.running(token(at, generation), image));
             if ppid == 0 || ppid == at {
@@ -2179,14 +2251,21 @@ impl<R: Reader> Procs<R> {
     /// record, where its exit was read lately: `Some(None)` for one in no
     /// session.
     pub fn ended_session(&self, pid: u32) -> Option<Option<AgentTag>> {
-        self.ended.get(&pid).map(|(_, tag, _)| tag.clone())
+        self.ended.get(&pid).map(|(_, tag, ..)| tag.clone())
     }
 
     /// Whether the program the process `pid` ran when it ended was its
     /// session's own, the first of it or as [`Procs::is_own`] says; None for
     /// one that did not end lately.
     pub fn ended_own(&self, pid: u32) -> Option<bool> {
-        self.ended.get(&pid).map(|(_, _, own)| *own)
+        self.ended.get(&pid).map(|(_, _, own, _)| *own)
+    }
+
+    /// What the process `pid` is by the program it started, as it was noted
+    /// then, while it runs or if it ended lately: never read from `/proc` at the
+    /// time of asking, when it may run another or none.
+    pub fn standing(&self, pid: u32) -> Standing {
+        self.table.get(&pid).map(|e| e.stands).or_else(|| self.ended.get(&pid).map(|(.., stands)| *stands)).unwrap_or_default()
     }
 
     /// Whether the agent's own program sent what `f` says, in the session begun
@@ -2217,7 +2296,7 @@ impl<R: Reader> Procs<R> {
     /// the pids to wrap in between.
     pub fn writer(&mut self, pid: u32) -> Writer {
         if !self.table.contains_key(&pid)
-            && let Some((_, tag, _)) = self.ended.get(&pid)
+            && let Some((_, tag, ..)) = self.ended.get(&pid)
         {
             return tag.clone().map_or(Writer::NoSession, Writer::Session);
         }
@@ -2458,7 +2537,7 @@ impl<R: Reader> Procs<R> {
         self.opened.push(Opened { pid, start: alive.start, ns, tag: tag.clone() });
         let path = self.reader.image(pid).map(|i| i.path).unwrap_or_default();
         self.note_owner(pid, tag.root_token);
-        self.started.push((pid, tag.clone(), path, 0));
+        self.started.push((pid, tag.clone(), path, 0, None));
         Ok(tag)
     }
 
@@ -2780,6 +2859,8 @@ mod tests {
         // hangup.
         RefCell<HashMap<(u32, u32), u64>>,
         RefCell<HashSet<u32>>,
+        // The type and mode of the file at each path.
+        RefCell<HashMap<String, u32>>,
     );
 
     /// A program that starts in the system's loader, with no loader
@@ -2901,6 +2982,14 @@ mod tests {
             }
             self.0.borrow().get(&pid).cloned()
         }
+        /// By its program's name alone.
+        fn standing(&self, _pid: u32, image: &Image) -> Standing {
+            match image.path.rsplit('/').next() {
+                Some("chrome") => Standing::Browser,
+                Some("dpkg") => Standing::Packages,
+                _ => Standing::Other,
+            }
+        }
         /// Each process started at a time its pid and parent give.
         fn alive(&self, pid: u32) -> Option<crate::procfs::Alive> {
             self.image(pid).map(|i| crate::procfs::Alive { ppid: i.ppid, start: u64::from(pid) * 1000 + u64::from(i.ppid) })
@@ -2963,6 +3052,9 @@ mod tests {
         }
         fn pipe(&self, pid: u32, fd: u32) -> Option<u64> {
             self.15.borrow().get(&(pid, fd)).copied()
+        }
+        fn mode(&self, path: &str) -> Option<u32> {
+            self.17.borrow().get(path).copied()
         }
         fn ignores_hangup(&self, pid: u32) -> bool {
             assert_ne!(pid, FAULTY, "a fault in reading a command");
@@ -3142,7 +3234,7 @@ mod tests {
         fake.runs_as(210, (1003, 1003), Some(1003));
         p.apply_at(ProcEvent::Uid { pid: 210, ruid: 1003, euid: 1003 }, 21);
         assert_eq!(kind(&mut p, 210), Some(AgentKind::Remote));
-        let (pid, tag, path, at) = p.started.pop().expect("a session started");
+        let (pid, tag, path, at, _) = p.started.pop().expect("a session started");
         assert_eq!(at, 21, "when it took the account");
         let session = format!("210.{}", p.table[&210].generation);
         assert_eq!((pid, tag.kind, tag.session.as_str(), path.as_str()), (210, AgentKind::Remote, session.as_str(), SSHD));
@@ -3368,8 +3460,8 @@ mod tests {
         fake.set(200, 100, AGENT);
         p.apply_at(ProcEvent::Exec { pid: 200 }, 42);
         assert_eq!(kind(&mut p, 200), Some(AgentKind::ClaudeCode));
-        let (pid, tag, path, at) = p.started.pop().expect("a session started");
-        assert_eq!((pid, tag.kind, path.as_str(), at), (200, AgentKind::ClaudeCode, AGENT, 42), "at its exec");
+        let (pid, tag, path, at, claimed) = p.started.pop().expect("a session started");
+        assert_eq!((pid, tag.kind, path.as_str(), at, claimed), (200, AgentKind::ClaudeCode, AGENT, 42, None), "at its exec");
         p.apply(ProcEvent::Fork { parent: 200, child: 300 });
         // Before its exec, the child is a copy of the agent: in the session.
         assert_eq!(kind(&mut p, 300), Some(AgentKind::ClaudeCode));
@@ -3381,7 +3473,10 @@ mod tests {
         // The agent ends; its child, still running, keeps the session.
         p.apply(ProcEvent::Exit { pid: 200 });
         assert_eq!(kind(&mut p, 300), Some(AgentKind::ClaudeCode));
+        assert!(p.sessions_ended.is_empty());
         p.apply(ProcEvent::Exit { pid: 300 });
+        let (last, ended) = p.sessions_ended.pop().expect("the session ended with its last process");
+        assert_eq!((last.key.pid, ended, p.sessions_ended.len()), (300, tag, 0));
         assert_eq!(p.len(), 2);
         assert_eq!((p.counts.forks, p.counts.execs, p.counts.exits, p.counts.adopted), (2, 2, 2, 0));
     }
@@ -3743,6 +3838,55 @@ mod tests {
         p.apply(ProcEvent::Exec { pid });
     }
 
+    /// R-014: an rm of a home folder is known from its exec, before its loader
+    /// opens anything, and until its process runs another program or ends; no
+    /// other process is taken for it, one given its number later among them.
+    #[test]
+    fn an_rm_of_a_home_is_known_from_its_exec_until_its_image_goes() {
+        let fake = Fake::default();
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = seeded(&fake);
+        p.use_homes(std::sync::Arc::new(crate::script_reads::Homes::new([("/srv/people/dev".to_owned(), "/srv/people/dev".to_owned())])));
+        let none = |_: &str| false;
+        runs(&mut p, &fake, 100, 200, "/usr/bin/rm", &["rm", "-rf", "/home/dev"]);
+        let t = p.token_of(200);
+        assert_eq!(p.home_rm(t, none), Some(("/home/dev", false)));
+        assert_eq!(p.home_rm(t, |at| at == "/home/dev"), None, "one the session made");
+        assert_eq!(p.home_rm(token(200, t.key.generation + 1), none), None, "another image of its number");
+        p.apply(ProcEvent::Exit { pid: 200 });
+        assert_eq!(p.home_rm(t, none), None);
+        runs(&mut p, &fake, 100, 200, "/usr/bin/rm", &["rm", "-rf", "/tmp/x"]);
+        let t = p.token_of(200);
+        assert_eq!(p.home_rm(t, none), None, "an ordinary rm with its number");
+        // Each target but those the session made, and a home found elsewhere,
+        // or a folder above it.
+        runs(&mut p, &fake, 100, 201, "/usr/lib/cargo/bin/coreutils", &["rm", "-rf", "/home/made", "/srv/people/dev/Documents"]);
+        let t = p.token_of(201);
+        assert_eq!(p.home_rm(t, |at| at == "/home/made"), Some(("/srv/people/dev/Documents", false)));
+        runs(&mut p, &fake, 100, 202, "/usr/bin/rm", &["rm", "-rf", "/srv/people"]);
+        let t = p.token_of(202);
+        assert_eq!(p.home_rm(t, none), Some(("/srv/people", false)));
+        runs(&mut p, &fake, 100, 203, "/usr/bin/rm", &["rm", "-rf", "/srv/people/dev/app", "/srv/peo"]);
+        let t = p.token_of(203);
+        assert_eq!(p.home_rm(t, none), None);
+        // Relative to the folder it runs in.
+        p.apply(ProcEvent::Fork { parent: 100, child: 204 });
+        let image = Image { ppid: 100, path: "/usr/bin/rm".into(), args: vec!["rm".into(), "-rf".into(), "../".into()], cwd: Some("/home/dev/app".into()), ..Image::default() };
+        fake.0.borrow_mut().insert(204, image);
+        p.apply(ProcEvent::Exec { pid: 204 });
+        let t = p.token_of(204);
+        assert_eq!(p.home_rm(t, none), Some(("/home/dev", false)));
+        // Said once.
+        p.say_home_rm(t);
+        assert_eq!(p.home_rm(t, none), Some(("/home/dev", true)));
+        // Running another program, it is that program.
+        fake.set(204, 100, "/usr/bin/cat");
+        p.apply(ProcEvent::Exec { pid: 204 });
+        let now = p.token_of(204);
+        assert_eq!((p.home_rm(t, none), p.home_rm(now, none)), (None, None));
+    }
+
     /// R-103: what a session's commands do is told, each kind once for each
     /// session, naming the program that runs what a pipe brings and the one
     /// that started it; the same commands of the developer's own are not, and
@@ -3794,6 +3938,86 @@ mod tests {
         assert_eq!(told(&mut p), [by(308, Class::Unscheduled)]);
         runs(&mut p, &fake, 200, 309, "/usr/bin/crontab", &["crontab", "-r"]);
         assert_eq!(told(&mut p), []);
+
+        // A file given to another account, which only root can do: a real user
+        // of root's with another effective one is not root.
+        for (pid, users, want) in [(310, None, None), (311, Some(((0, 1000), None)), None), (312, Some(((1000, 0), Some(1000))), Some(by(312, Class::OwnerChanged)))] {
+            if let Some(users) = users {
+                fake.8.borrow_mut().insert(pid, users);
+            }
+            runs(&mut p, &fake, 200, pid, "/usr/bin/chown", &["chown", "nobody", "x"]);
+            assert_eq!(told(&mut p), Vec::from_iter(want), "{pid}");
+        }
+        for (pid, args, class) in [
+            (313, &["chmod", "4755", "x"][..], Class::SetIdGiven),
+            (314, &["chmod", "o+w", "x"], Class::OpenToAll),
+            (315, &["touch", "-d", "@0", "x"], Class::TimeSet),
+            (316, &["systemctl", "mask", "sleep.target"], Class::SleepChanged),
+            (317, &["systemctl", "stop", "falco"], Class::SecurityStopped),
+            (318, &["adcli", "create-user", "x"], Class::DirectoryAccount),
+            // Each told by itself, whatever a kind near it said before.
+            (324, &["chmod", "g+s", "x"], Class::SetGroupGiven),
+            (325, &["chattr", "+i", "x"], Class::LockChanged),
+            (326, &["setfacl", "-b", "x"], Class::AccessListChanged),
+            (327, &["date", "-s", "@0"], Class::ClockSet),
+            (328, &["systemctl", "--user", "set-environment", "LD_PRELOAD=/x.so"], Class::EnvironmentSet),
+        ] {
+            runs(&mut p, &fake, 200, pid, &format!("/usr/bin/{}", args[0]), args);
+            assert_eq!(told(&mut p), [by(pid, class)]);
+        }
+        for (pid, args) in [(319, &["chmod", "755", "x"][..]), (320, &["touch", "x"]), (321, &["systemctl", "stop", "postgresql"])] {
+            runs(&mut p, &fake, 200, pid, &format!("/usr/bin/{}", args[0]), args);
+            assert_eq!(told(&mut p), []);
+        }
+    }
+
+    /// A tool that is a script is told once, by the script's name: by the open
+    /// the kernel makes of it where it is run by itself, and by its
+    /// interpreter's arguments where it is not.
+    #[test]
+    fn a_tool_that_is_a_script_is_told_once_and_named() {
+        use policy::footholds::Setting;
+        use policy::tools::Class;
+        let fake = Fake::default();
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = seeded(&fake);
+        runs(&mut p, &fake, 100, 200, AGENT, &["agent-sh"]);
+        p.commands = Some(crate::commands::Commands::default());
+        let tag = p.tag(200).1.expect("a session");
+        let python = |p: &mut Procs<&Fake>, pid, script: &str| {
+            p.apply(ProcEvent::Fork { parent: 200, child: pid });
+            fake.0.borrow_mut().insert(pid, Image { ppid: 200, path: "/usr/bin/python3.12".into(), args: vec!["python3".into(), script.into()], script: Some(script.into()), real_script: Some(script.into()), ..Image::default() });
+            p.apply(ProcEvent::Exec { pid });
+            p.take_commands().into_iter().map(|t| (t.class, t.run.path)).collect::<Vec<_>>()
+        };
+        // Opened to run, and so told, before its interpreter's exec is read.
+        assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/patator", Setting::Told, &mut p.tools_told).is_some());
+        assert_eq!(python(&mut p, 300, "/usr/bin/patator"), []);
+        assert_eq!(python(&mut p, 301, "/home/dev/netexec.py"), [(Class::Guesser, "/home/dev/netexec.py".to_owned())], "another tool of its kind");
+        assert_eq!(python(&mut p, 302, "/home/dev/netexec.py"), []);
+        assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/netexec", Setting::Told, &mut p.tools_told).is_none());
+        assert_eq!(python(&mut p, 303, "/usr/bin/pip"), []);
+        assert!(crate::decide::exec_tool(Some(&tag), "/usr/bin/Xtigervnc", Setting::Told, &mut p.tools_told).is_some());
+        assert_eq!(python(&mut p, 304, "/usr/bin/vncserver"), [], "the script that starts it");
+    }
+
+    /// T1548.001: a folder's set-group-ID bit, and a mode copied from a file
+    /// that has one, by the modes of the files named.
+    #[test]
+    fn a_mode_is_judged_by_the_files_it_is_given_to_and_taken_from() {
+        use policy::tools::Class;
+        let fake = Fake::default();
+        fake.17.borrow_mut().extend([("/w/folder".to_owned(), 0o040_755), ("/usr/bin/su".to_owned(), 0o104_755)]);
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = seeded(&fake);
+        runs(&mut p, &fake, 100, 200, AGENT, &["agent-sh"]);
+        p.commands = Some(crate::commands::Commands::default());
+        for (pid, args, want) in [(300, &["chmod", "g+s", "/w/folder"][..], None), (301, &["chmod", "g+s", "/w/x"], Some(Class::SetGroupGiven)), (302, &["chmod", "--reference=/usr/bin/su", "/w/x"], Some(Class::SetIdGiven))] {
+            runs(&mut p, &fake, 200, pid, "/usr/bin/chmod", args);
+            assert_eq!(p.take_commands().into_iter().map(|t| t.class).collect::<Vec<_>>(), Vec::from_iter(want), "{args:?}");
+        }
     }
 
     /// T1036.011: a kernel thread's name, taken as a program starts or written
@@ -3983,6 +4207,74 @@ mod tests {
             p.note_owner(1, crate::procs::token(1, 9));
         }
         assert_eq!((users(&p), p.owners.len()), ((u32::MAX, u32::MAX), OWNERS), "no longer kept: root's alone");
+    }
+
+    /// What a process is, is what it was as its program started, whatever
+    /// `/proc` says of it later and for a while after it has ended; and what a
+    /// package manager runs is at its work.
+    #[test]
+    fn a_browser_or_a_package_manager_is_known_by_the_program_it_started() {
+        let fake = Fake::default();
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        fake.set(101, 1, "/opt/google/chrome/chrome");
+        let mut p = seeded(&fake);
+        assert_eq!((p.standing(100), p.standing(101)), (Standing::Other, Standing::Browser), "running already");
+        let start = |p: &mut Procs<&Fake>, parent, pid, path: &str| {
+            p.apply(ProcEvent::Fork { parent, child: pid });
+            fake.set(pid, parent, path);
+            p.apply(ProcEvent::Exec { pid });
+        };
+        start(&mut p, 100, 200, "/opt/google/chrome/chrome");
+        fake.set(200, 100, "/opt/google/chrome/chrome (deleted)");
+        assert_eq!(p.standing(200), Standing::Browser, "updated while it runs");
+        p.apply(ProcEvent::Exit { pid: 200 });
+        fake.gone(200);
+        assert_eq!(p.standing(200), Standing::Browser, "ended as it saved");
+        start(&mut p, 101, 201, "/usr/bin/sh");
+        assert_eq!(p.standing(201), Standing::Other, "what a browser runs is another program");
+        p.apply(ProcEvent::Fork { parent: 100, child: 202 });
+        fake.set(202, 100, "/opt/google/chrome/chrome");
+        assert_eq!(p.standing(202), Standing::Other, "no start of it was told of");
+        start(&mut p, 100, 300, "/usr/bin/dpkg");
+        start(&mut p, 300, 301, "/usr/bin/dash");
+        start(&mut p, 301, 302, "/usr/bin/cp");
+        assert_eq!([300, 301, 302].map(|pid| p.standing(pid)), [Standing::Packages; 3]);
+        // The number of one that ended, given to another.
+        p.apply(ProcEvent::Exit { pid: 302 });
+        start(&mut p, 100, 302, "/usr/bin/cp");
+        assert_eq!((p.standing(302), p.standing(999)), (Standing::Other, Standing::Other));
+    }
+
+    /// A removal is told in `guard log` and to the notifier though the `rm` that
+    /// made it has ended, as it usually has: the kind is told once in a session,
+    /// so one that reached no one would be the last said of it.
+    #[test]
+    fn a_removal_by_a_program_that_has_ended_still_reaches_the_person() {
+        let fake = Fake::default();
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = seeded(&fake);
+        runs(&mut p, &fake, 100, 200, AGENT, &["agent-sh"]);
+        runs(&mut p, &fake, 200, 300, "/usr/bin/rm", &["rm"]);
+        p.apply(ProcEvent::Exit { pid: 300 });
+        fake.gone(300);
+        for (path, what) in [("/etc/audit/rules.d/audit.rules", policy::packaged::Kind::Watcher), ("/var/backups/x", policy::packaged::Kind::Backup), ("/usr/bin/ssh", policy::packaged::Kind::Program)] {
+            let writer = p.writer(300);
+            let (decision, tag) = crate::decide::packaged_note(&mut policy::persist::Told::default(), crate::notes::FAN_DELETE, path, || writer, p.standing(300), |_| false).expect("told");
+            let (pid, exe, users) = crate::feed::maker(&p, &Accounts, 300, None, tag.root_token);
+            assert_eq!((pid, users.euid), (200, 200));
+            let target = model::Target::File { path: path.into(), alias_of: None };
+            let asked = crate::decide::Asked { event: model::EventKind::AuthUnlink, pid, token: crate::procs::token(pid, 1), parent: None, exe, target, tag: Some(tag), decision, latency_us: 0 };
+            let b = crate::feed::block_of(&crate::decide::record("t", 1, model::Mode::Enforce, asked), users, None, 1).expect("a block");
+            assert_eq!((b.what.as_str(), b.file.as_str(), b.outcome), (what.protected().what, path, control::protocol::Outcome::Told));
+        }
+        let daemon = include_str!("daemon.rs");
+        let told = &daemon[daemon.find("fn told_removal(").expect("the function")..];
+        let told = &told[..told.find("\n}\n").expect("its end")];
+        for part in ["feed::maker(j.procs, &opener::ProcFs, pid, Proc.alive(pid).map(|a| a.start), tag.root_token)", "if let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false) {"] {
+            assert!(told.contains(part), "{part}");
+        }
     }
 
     /// The program that ran a command is named only while it is the new
@@ -4470,7 +4762,8 @@ mod tests {
         assert_eq!(p.open_session(1001, 1002, AgentKind::CiStep), Err("the process is in a session already"));
         start(&mut p, &fake, 1002, 1003, script("/usr/bin/bash", "/home/runner/work/_temp/0c5e.sh"));
         start(&mut p, &fake, 1003, 1004, script("/usr/bin/node", "/usr/lib/node_modules/npm/bin/npm-cli.js"));
-        start(&mut p, &fake, 1004, 1005, Image { npm_lifecycle_event: Some("postinstall".into()), ..image("/usr/bin/dash") });
+        start(&mut p, &fake, 1004, 1005, Image { npm_lifecycle_event: Some("postinstall".into()), package_env: vec![b"npm_package_name=left-pad".to_vec()], ..image("/usr/bin/dash") });
+        assert_eq!(p.started.last().and_then(|s| s.4.as_ref()).map(|c| c.name.as_str()), Some("left-pad"), "the package the script claims");
         for (pid, who) in [(900, "the runner"), (1000, "sudo"), (1001, "guard-session as root")] {
             assert_eq!(kind(&mut p, pid), None, "{who}");
         }

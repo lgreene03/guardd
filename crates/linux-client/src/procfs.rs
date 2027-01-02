@@ -28,6 +28,9 @@ pub struct Image {
     pub npm_lifecycle_event: Option<String>,
     /// The package marker variables set, joined as lineage joins them.
     pub build_env: Option<String>,
+    /// Its environment's entries that name a package
+    /// ([`lineage::PACKAGE_VARIABLES`]), each cut, for the decision log.
+    pub package_env: Vec<Vec<u8>>,
     /// An interpreter's script, as a path from `/`.
     pub script: Option<String>,
     /// That script's real path.
@@ -559,6 +562,13 @@ pub fn parse_environ(bytes: &[u8]) -> (Option<String>, Option<String>) {
     (lifecycle, (!set.is_empty()).then(|| set.join(MARKER_SEPARATOR)))
 }
 
+/// An environment's entries that name a package, each no longer than any
+/// that is kept whole.
+pub fn package_env(environ: &[u8]) -> Vec<Vec<u8>> {
+    let names_one = |e: &&[u8]| lineage::PACKAGE_VARIABLES.iter().any(|n| e.strip_prefix(n.as_bytes()).is_some_and(|rest| rest.first() == Some(&b'=')));
+    environ.split(|b| *b == 0).filter(names_one).take(lineage::PACKAGE_VARIABLES.len()).map(|e| e[..e.len().min(256)].to_vec()).collect()
+}
+
 /// The first of a process's arguments, of which no more than this is read: the
 /// process may hold a great many, and a kernel thread's name is short.
 fn first_word(cmdline: impl std::io::Read) -> Option<String> {
@@ -576,6 +586,12 @@ pub fn parse_cmdline(bytes: &[u8]) -> Vec<String> {
         return Vec::new();
     }
     bytes.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
+}
+
+/// Whether `args`, as [`parse_cmdline`] gives them, are all there were: what
+/// is read of them is at most [`MAX_READ`].
+pub fn arguments_whole(args: &[String]) -> bool {
+    args.iter().map(|a| a.len() + 1).sum::<usize>() < MAX_READ
 }
 
 /// The script an interpreter runs and its real path, from its executable,
@@ -820,9 +836,19 @@ pub trait Reader {
     fn pipe(&self, _pid: u32, _fd: u32) -> Option<u64> {
         None
     }
+    /// The type and mode of the file at `path`, no link followed on the way to
+    /// it; None where it cannot be read so.
+    fn mode(&self, _path: &str) -> Option<u32> {
+        None
+    }
     /// Whether it ignores SIGHUP, as `nohup` leaves the program it runs.
     fn ignores_hangup(&self, _pid: u32) -> bool {
         false
+    }
+    /// What it is by `image`, the program it starts
+    /// ([`crate::traces::standing`]).
+    fn standing(&self, _pid: u32, _image: &Image) -> crate::traces::Standing {
+        crate::traces::Standing::Other
     }
     /// The name it goes by now, its first argument, which it can write over.
     fn shown_as(&self, pid: u32) -> Option<String> {
@@ -869,6 +895,10 @@ fn own_pid_namespace() -> Option<u64> {
 pub struct Proc;
 
 impl Reader for Proc {
+    fn standing(&self, pid: u32, image: &Image) -> crate::traces::Standing {
+        crate::traces::standing(pid, image)
+    }
+
     fn pids(&self) -> Vec<u32> {
         let Ok(dir) = std::fs::read_dir("/proc") else {
             return Vec::new();
@@ -1013,6 +1043,22 @@ impl Reader for Proc {
         parse_pipe(std::fs::read_link(format!("/proc/{pid}/fd/{fd}")).ok()?.to_str()?)
     }
 
+    #[cfg(target_os = "linux")]
+    fn mode(&self, path: &str) -> Option<u32> {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::fs::MetadataExt;
+        let path = std::ffi::CString::new(path).ok()?;
+        // SAFETY: a zeroed open_how is valid; its fields are set below.
+        let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+        how.flags = (libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) as u64;
+        how.resolve = libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_MAGICLINKS;
+        // SAFETY: a NUL-terminated path and an open_how of the size given.
+        let fd = unsafe { libc::syscall(libc::SYS_openat2, libc::AT_FDCWD, path.as_ptr(), &how, size_of::<libc::open_how>()) };
+        // SAFETY: a descriptor just made, owned from here.
+        let file = (fd >= 0).then(|| unsafe { std::fs::File::from_raw_fd(fd as i32) })?;
+        file.metadata().ok().map(|m| m.mode())
+    }
+
     fn ignores_hangup(&self, pid: u32) -> bool {
         read_capped(Path::new(&format!("/proc/{pid}/status"))).is_some_and(|s| sighup_ignored(&s))
     }
@@ -1040,6 +1086,7 @@ impl Reader for Proc {
             .unwrap_or_default();
         let environ = read_capped(Path::new(&format!("{base}/environ")));
         let (npm_lifecycle_event, build_env) = environ.as_deref().map(parse_environ).unwrap_or_default();
+        let package_env = environ.as_deref().map(package_env).unwrap_or_default();
         let args = read_capped(Path::new(&format!("{base}/cmdline"))).map(|c| parse_cmdline(&c)).unwrap_or_default();
         let cwd = std::fs::read_link(format!("{base}/cwd")).ok().and_then(|p| p.into_os_string().into_string().ok());
         let (script, real_script) = script_of(&path, &args, cwd.as_deref());
@@ -1050,7 +1097,7 @@ impl Reader for Proc {
         // environment not read whole is said cut.
         let (loading, environ_cut) = environment(environ.as_deref());
         let history_off = environ.as_deref().is_some_and(policy::commands::history_off);
-        Some(Image { ppid, path, npm_lifecycle_event, build_env, script, real_script, node_option, loading, environ_cut, args, history_off, cwd })
+        Some(Image { ppid, path, npm_lifecycle_event, build_env, package_env, script, real_script, node_option, loading, environ_cut, args, history_off, cwd })
     }
 }
 
@@ -1421,6 +1468,9 @@ mod tests {
             MARKER_VARIABLES.iter().copied().filter(|m| *m == "PIP_REQ_TRACKER" || *m == "UV_INTERNAL__BUILD_DIR").collect();
         assert_eq!(markers, Some(want.join(MARKER_SEPARATOR)));
         assert_eq!(parse_environ(b"HOME=/home/dev\0PATH=/usr/bin\0"), (None, None));
+        let long = [b"A=1\0npm_package_name=left-pad\0npm_package_names=x\0CARGO_PKG_VERSION=".to_vec(), vec![b'9'; 5000]].concat();
+        let kept = package_env(&long);
+        assert_eq!((kept.len(), kept[0].as_slice(), kept[1].len()), (2, &b"npm_package_name=left-pad"[..], 256));
         // A name that only starts as a marker's, and an entry with no `=`.
         assert_eq!(parse_environ(b"PIP_REQ_TRACKERX=1\0junk\0"), (None, None));
         assert_eq!(parse_environ(b"DENO_INTERNAL_IS_LIFECYCLE_SCRIPT=1").1.as_deref(), Some("DENO_INTERNAL_IS_LIFECYCLE_SCRIPT"));

@@ -220,6 +220,15 @@ impl Homes {
         std::borrow::Cow::Borrowed(path)
     }
 
+    /// `path` as the rules name it, a folder above a home elsewhere as the
+    /// folder of homes, for what an `rm` of it would delete.
+    pub fn named_for_rm(&self, path: &str) -> String {
+        match self.other.iter().any(|(home, _)| home.strip_prefix(path).is_some_and(|rest| rest.starts_with('/'))) {
+            true => "/home".to_owned(),
+            false => self.named(path).into_owned(),
+        }
+    }
+
     /// [`is_secret`] of `path` as the rules name it.
     pub fn is_secret(&self, path: &str) -> bool {
         is_secret(&self.named(path))

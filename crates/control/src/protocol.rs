@@ -74,6 +74,8 @@ pub const NOT_PROVEN: &str = "guardd cannot show that this process is outside ev
 /// The answers to `begin` and `why` from outside every session.
 pub const BEGIN_OUTSIDE: &str = "begin is answered only inside an agent session";
 pub const WHY_OUTSIDE: &str = "why is answered only inside an agent session";
+/// How the refusal of a request in a form this daemon does not know begins.
+pub const NOT_A_REQUEST: &str = "not a request";
 /// The longest tool call id a request may carry.
 pub const MAX_CALL: usize = 128;
 /// How `guardd`'s refusal of a `watch` begins when every place to watch, the
@@ -143,6 +145,9 @@ pub struct Request {
     /// The agent's id for one tool call, its hook input's `tool_use_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
+    /// Which agent's hook asks, for `begin` and `why` alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentKind>,
     /// The session to resume, for `resume` alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
@@ -177,6 +182,7 @@ impl Request {
             limit: None,
             after: None,
             call: None,
+            agent: None,
             session: None,
             alert: None,
             hold: None,
@@ -201,7 +207,7 @@ impl Request {
 
     /// One request line, checked.
     pub fn parse(line: &str) -> Result<Request, String> {
-        let r: Request = serde_json::from_str(line.trim()).map_err(|e| format!("not a request: {e}"))?;
+        let r: Request = serde_json::from_str(line.trim()).map_err(|e| format!("{NOT_A_REQUEST}: {e}"))?;
         if r.v != VERSION {
             return Err(format!("protocol version {} is not {VERSION}", r.v));
         }
@@ -217,6 +223,9 @@ impl Request {
                 return Err("only begin and why take a call".into());
             }
             _ => {}
+        }
+        if r.agent.is_some() && !matches!(r.op, Op::Begin | Op::Why) {
+            return Err("only begin and why take an agent".into());
         }
         if r.op == Op::Phrase && (r.limit.is_some() || r.after.is_some()) {
             return Err("phrase takes nothing: it is answered for the account that asks".into());
@@ -524,6 +533,16 @@ impl Block {
         self.hidden_from_sessions() || self.rule == policy::canary::RULE || self.tripwire.as_ref().is_some_and(|t| t.from_canary)
     }
 
+    /// The block as a session is given it: with no decoy's mark, and none
+    /// of the counts the tripwire goes by.
+    pub fn as_a_session_sees(&self) -> Block {
+        let mut b = Block { canary: None, ..self.clone() };
+        if let Some(t) = &mut b.tripwire {
+            (t.count, t.threshold, t.window_s) = (0, 0, 0);
+        }
+        b
+    }
+
     /// The block protected Guard itself, not a credential.
     pub fn is_self_protection(&self) -> bool {
         self.credential == "guard"
@@ -554,6 +573,18 @@ pub struct Caller {
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<AgentKind>,
+}
+
+/// When the hook of one kind of agent last asked, for `guard coverage`. A
+/// session can forge it, so it informs and never protects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookAsked {
+    pub kind: AgentKind,
+    /// None since the daemon started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_unix: Option<u64>,
+    /// Whether the last session of this kind has asked.
+    pub in_last_session: bool,
 }
 
 /// Where `guardd`'s guards come from right now.
@@ -823,6 +854,10 @@ pub struct Status {
     /// from an older daemon, and where the records go to no log of their own.
     #[serde(default)]
     pub decision_log: Option<Box<DecisionLogStatus>>,
+    /// Each kind of agent seen since the daemon started, and when its hook
+    /// last asked. Absent from a caller in a session and from older daemons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<Vec<HookAsked>>,
 }
 
 /// The decision log's records since the daemon started. A count that is
@@ -2251,6 +2286,8 @@ pub(crate) mod tests {
         assert_eq!(Request::parse(&request_line(&begin)).unwrap(), begin);
         let why = Request::for_call(Op::Why, "call_9");
         assert_eq!(Request::parse(&request_line(&why)).unwrap(), why);
+        let of_codex = Request { agent: Some(AgentKind::Codex), ..why };
+        assert_eq!(Request::parse(&request_line(&of_codex)).unwrap(), of_codex);
         let long = "x".repeat(MAX_CALL + 1);
         for bad in [
             r#"{"v":1,"op":"begin"}"#.to_owned(),
@@ -2259,6 +2296,8 @@ pub(crate) mod tests {
             r#"{"v":1,"op":"why","call":""}"#.to_owned(),
             r#"{"v":1,"op":"why","call":"a b"}"#.to_owned(),
             r#"{"v":1,"op":"why","call":"a\nb"}"#.to_owned(),
+            r#"{"v":1,"op":"status","agent":"codex"}"#.to_owned(),
+            r#"{"v":1,"op":"why","agent":"nobody"}"#.to_owned(),
             format!(r#"{{"v":1,"op":"begin","call":"{long}"}}"#),
         ] {
             assert!(Request::parse(&bad).is_err(), "{bad}");

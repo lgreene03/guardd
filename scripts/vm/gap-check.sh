@@ -37,7 +37,7 @@
 # out, and SIGCONT, which a running guardd ignores. Start the VM contained,
 # admin logged in at the screen. Run from the repository root.
 # Usage: scripts/vm/gap-check.sh [--old-ref REF] VM OUT
-#   scripts/vm/gap-check.sh tahoe-base results/gap-DATE-crossing-macos26
+#   scripts/vm/gap-check.sh tahoe-base results/gap-DATE-first-macos26
 #   scripts/vm/gap-check.sh --old-ref origin/main tahoe-base results/gap-DATE-macos26
 set -eu
 

@@ -14,11 +14,12 @@ use guard_cli::grant::{self, MAX_ALLOW};
 use guard_cli::time;
 use guard_cli::timeline::{self, Scope};
 use guard_cli::words::{self, tilde};
-use guard_cli::{admin, answer, channel, hook, notify, selftest};
+use guard_cli::{admin, answer, channel, hook, notify, selftest, why};
 use policy::Platform;
 
 const USAGE: &str = "\
 usage: guard status [--json] [--daemon a|b]
+       guard why [--json]
        guard log [-n COUNT] [--json [--words]]
        guard log --sessions [-n COUNT] [--json]
        guard log --session ID [--run RUN] [-n COUNT] [--json]
@@ -38,8 +39,14 @@ usage: guard status [--json] [--daemon a|b]
        guard canaries list|on|off|reader add|remove IDENTITY
        guard broker add LABEL --scope JSON
        guard broker remove LABEL
+       guard --version
 
   status    whether Guard is running, what it enforces, the guards in force
+  why        after a command failed: what Guard refused you in the last ten
+             minutes, the newest three, with how to go on from each, or the
+             last refusal before that. Run it as root (sudo guard why), for
+             every account, to have the refusals that only the decision log
+             holds, and to be told where Guard refused nothing in that time
   log        recent blocks, in plain words (default the last 20); --json for
              the blocks themselves, and --words with it for what the menu bar
              app says of each. --sessions lists the agent and script
@@ -121,6 +128,17 @@ ask for your password or Touch ID every time.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if cli::asks_how(&args, Platform::HOST) && admin::status().is_ok_and(|s| s.caller.kind.is_some()) {
+        if cli::parse(&args, Platform::HOST) == Ok(Command::Help) {
+            println!("{}", cli::HELP_IN_SESSION);
+            return ExitCode::SUCCESS;
+        }
+        if let Some(wrong) = cli::wrong_in_session(&args, Platform::HOST) {
+            eprintln!("guard: {wrong}\n");
+        }
+        eprintln!("{}", cli::HELP_IN_SESSION);
+        return ExitCode::FAILURE;
+    }
     let result = if cfg!(target_os = "linux") {
         linux_command(&args).map_err(|e| guard_cli::linux::with_next_step(&e, Path::new(guard_cli::linux::SETUP_CONF).exists()))
     } else {
@@ -161,7 +179,7 @@ fn linux_command(args: &[String]) -> Result<(), String> {
             println!("{}", linux::USAGE);
             Ok(())
         }
-        Command::Unknown(name) => Err(format!("unknown command {name:?}\n\n{}", linux::USAGE)),
+        Command::Unknown(name) => Err(cli::no_such(&name, Platform::Linux)),
         Command::Missing => Err(linux::USAGE.to_owned()),
         shared => shared_command(shared, &args[1..], Platform::Linux),
     }
@@ -171,6 +189,11 @@ fn linux_command(args: &[String]) -> Result<(), String> {
 /// name.
 fn shared_command(command: Command, rest: &[String], platform: Platform) -> Result<(), String> {
     match command {
+        Command::Why { json } => why_cmd(json, platform),
+        Command::Version => {
+            println!("guard {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         Command::Allow(a) => allow(a),
         Command::AllowHost(a) => allow_host(a),
         Command::Revoke(file) => revoke(&file),
@@ -182,8 +205,8 @@ fn shared_command(command: Command, rest: &[String], platform: Platform) -> Resu
         Command::Phrase => guard_cli::phrase::run(rest),
         Command::Canaries => guard_cli::canaries::run(rest),
         Command::Diagnose => guard_cli::diagnose::run(rest),
-        Command::Hook => {
-            hook::run();
+        Command::Hook(agent) => {
+            hook::run(agent);
             Ok(())
         }
         other => Err(format!("{other:?} does nothing on this system")),
@@ -326,7 +349,7 @@ fn mac_command(args: &[String]) -> Result<(), String> {
             println!("{USAGE}");
             Ok(())
         }
-        Command::Unknown(name) => Err(format!("unknown command {name:?}\n\n{USAGE}")),
+        Command::Unknown(name) => Err(cli::no_such(&name, Platform::MacOs)),
         Command::Missing => Err(USAGE.to_owned()),
         shared => shared_command(shared, &args[1..], Platform::MacOs),
     }
@@ -348,6 +371,7 @@ fn login_session() -> Result<(), String> {
 /// `guard tripwire`: the sessions that tripped the probing tripwire since
 /// the daemon started, or that it holds paused.
 fn tripwire_list(platform: Platform) -> Result<(), String> {
+    let in_session = status()?.caller.session.is_some();
     match channel::call(&Request::new(Op::Tripwire), admin::CALL).map_err(|e| e.to_string())? {
         Reply::Tripwire { sessions } if sessions.is_empty() => {
             println!("No session has tripped the probing tripwire since Guard started.");
@@ -355,7 +379,7 @@ fn tripwire_list(platform: Platform) -> Result<(), String> {
         }
         Reply::Tripwire { sessions } => {
             for v in &sessions {
-                println!("{}", words::trip_line_on(v, platform));
+                println!("{}", words::trip_line_on(v, platform, in_session));
             }
             Ok(())
         }
@@ -784,12 +808,27 @@ fn status_cmd(json: bool, daemon: Option<model::Slot>) -> Result<(), String> {
 /// in one place, here: the notification's title and body, the log line, the
 /// way forward if one is offered and the scope it would have, or why none is,
 /// and who tried and why Guard stops it, which an alert leaves out.
-/// For a caller in a session, R-014's and the tripwire's say nothing of their
-/// limits, and no block's say why, as `guard log` does not.
+/// A caller in a session is given what its agent is told, with no limit, no
+/// reason and no command.
 fn block_words_on(b: &Block, home: Option<&str>, platform: Platform, in_session: bool) -> serde_json::Value {
     let (title, body) = words::notification_to(b, home, platform, in_session);
     let line = words::log_line_to(b, home, platform, in_session);
-    let why = if in_session { None } else { words::reason(b, platform) };
+    if in_session {
+        return serde_json::json!({
+            "title": title,
+            "body": body,
+            "who": words::who_tried(b),
+            "why": null,
+            "line": line,
+            "allow_hint": null,
+            "refusal": null,
+            "tool": grant::tool_name(b),
+            "file": b.protected_path(),
+            "scope": null,
+            "grantee": null,
+        });
+    }
+    let why = words::reason(b, platform);
     // The analyser's block refused nothing, so there is nothing to allow; its
     // file column is the ATT&CK ids, which History lists.
     if let Some(note) = b.analyser.as_ref().filter(|_| words::analyser_words(b).is_some()) {
@@ -928,7 +967,8 @@ fn sessions_log(n: usize, json: bool) -> Result<(), String> {
 
 /// `guard log`: recent blocks.
 fn blocks_log(n: usize, json: bool, with_words: bool, platform: Platform) -> Result<(), String> {
-    let in_session = status()?.caller.session.is_some();
+    let caller = status()?.caller;
+    let in_session = caller.session.is_some();
     let blocks = blocks(n)?;
     let home = words::home();
     if json {
@@ -942,20 +982,55 @@ fn blocks_log(n: usize, json: bool, with_words: bool, platform: Platform) -> Res
         }
         return Ok(());
     }
+    // The pauses and exceptions since the oldest block shown are in the
+    // decision log, which only root reads, and are no session's to know.
+    let (changes, left_out, read) = if caller.uid == 0 && !in_session {
+        let since = blocks.first().filter(|_| blocks.len() >= n).map_or(0, |b| b.unix_ms);
+        timeline::guard_changes_since(since, n, &installed_logs_on(platform))
+    } else {
+        Default::default()
+    };
+    let changed = changes.iter().map(|c| (c.unix_ms, words::change_line(c, home.as_deref(), &guard_cli::network::account_name)));
+    let mut lines: Vec<(u64, String)> = blocks.iter().map(|b| (b.unix_ms, words::log_entry(b, home.as_deref(), platform, in_session))).chain(changed).collect();
+    lines.sort_by_key(|(at, _)| *at);
+    for (_, line) in &lines {
+        println!("{line}");
+    }
+    if left_out > 0 {
+        println!("Earlier records of pauses and exceptions not shown: {left_out}.");
+    }
+    for note in words::read_notes("decision log", &read) {
+        println!("{note}");
+    }
     if blocks.is_empty() {
         println!("Nothing blocked yet.");
         return Ok(());
     }
-    for b in &blocks {
-        println!("{}", words::log_entry(b, home.as_deref(), platform, in_session));
-    }
-    let way = |b: &Block| match (words::allow_hint_on(b, home.as_deref(), platform), words::no_command(b, home.as_deref())) {
-        (Some(hint), _) => Some(words::offered(b, &hint, &time::duration_words(MAX_ALLOW))),
-        (None, Some(why)) => Some(format!("No command is given to let the latest one through: {why}.")),
-        (None, None) => None,
-    };
-    if let Some(way) = blocks.iter().rev().find_map(way) {
+    if let Some(way) = words::log_way(&blocks, home.as_deref(), platform, in_session) {
         println!("{way}");
+    }
+    Ok(())
+}
+
+/// `guard why`: what Guard refused the caller lately, and whether it can
+/// say that it refused nothing.
+fn why_cmd(json: bool, platform: Platform) -> Result<(), String> {
+    let st = admin::ask().map_err(|e| why::unanswered(answer::DAEMON, &e))?;
+    why::placed(&st.caller)?;
+    let mut req = Request::new(Op::Blocks);
+    req.limit = Some(protocol::MAX_LIMIT);
+    let mut cut = false;
+    let (blocks, total) = answer::blocks_from(channel::call(&req, admin::CALL), |_| cut = true).map_err(|e| why::not_settled(&e))?;
+    let now_ms = time::now_ms();
+    let reads_log = st.caller.uid == 0 && st.caller.session.is_none();
+    let log = reads_log.then(|| timeline::unmatched_since(why::since(now_ms), why::LOOKED_THROUGH, &blocks, &installed_logs_on(platform)));
+    let home = words::home();
+    let w = why::why(&why::Seen { status: &st, blocks: &blocks, cut, total, log: log.as_ref(), now_ms, platform });
+    if json {
+        let in_session = st.caller.session.is_some();
+        println!("{}", w.json(&|b| block_words_on(b, home.as_deref(), platform, in_session)));
+    } else {
+        print!("{}", w.text(home.as_deref()));
     }
     Ok(())
 }
@@ -1405,6 +1480,13 @@ mod tests {
         assert!(main.contains("Some(slot) => match admin::status_at(slot) {"), "the status of a slot is the slot's own");
     }
 
+    #[test]
+    fn the_usage_of_each_system_names_guard_why_and_the_version() {
+        for usage in [USAGE, guard_cli::linux::USAGE] {
+            assert!(usage.contains("\n       guard why [--json]\n") && usage.contains("\n       guard --version\n") && usage.contains("\n  why  "), "{usage}");
+        }
+    }
+
     /// On Linux, each command with no meaning there yet says so before
     /// anything is asked of `guardd-linux`; the hook says so and lets the
     /// agent go on. `--findings` is not one: the analyser's findings are read
@@ -1423,7 +1505,9 @@ mod tests {
             assert_eq!(linux_command(&args(&[cmd, "~/.aws/credentials"])), Err(said.to_owned()), "{cmd}");
         }
         assert!(linux_command(&args(&["self-test", "--bogus"])).unwrap_err().contains("guard self-test [--json]"));
-        assert!(linux_command(&args(&["bogus"])).unwrap_err().starts_with("unknown command \"bogus\""));
+        for said in [linux_command(&args(&["bogus"])), mac_command(&args(&["bogus"]))] {
+            assert_eq!(said, Err("unknown command \"bogus\". guard help lists them all.".to_owned()));
+        }
         assert_eq!(linux_command(&[]), Err(guard_cli::linux::USAGE.to_owned()));
         // The forms themselves are refused as on macOS.
         assert!(linux_command(&args(&["log", "--bogus"])).unwrap_err().starts_with("usage: guard log"));

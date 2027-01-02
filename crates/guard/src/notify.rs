@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use control::paths;
 use control::protocol::{Block, CallError, Connection, HEARTBEAT, Login, Op, Outcome, Reply, Request, Touch, WATCHERS_FULL};
-use model::{AgentKind, Notified};
+use model::Notified;
 use policy::Platform;
 
 use crate::saying;
@@ -176,7 +176,7 @@ impl Grouper {
         // child keeps exactly that shape. `root_actor` closes it: only the
         // genuine run, where the probe is the session's own root, carries it
         // true.
-        let laundered_probe = b.kind == AgentKind::InstallScript && b.outer.is_none() && b.root_actor && b.process == paths::PROBE;
+        let laundered_probe = crate::selftest::probe_at_root(b.kind, b.outer.as_ref(), b.root_actor, &b.process);
         if notified == Notified::Never || laundered_probe || !told || words::agents_login(b) {
             return Action::Skip;
         }
@@ -205,6 +205,7 @@ impl Grouper {
                 match b.outcome {
                     Outcome::Told if words::renamed_many(b).is_some() => "R-014 renamed",
                     Outcome::Told => "R-014 told",
+                    _ if b.detail.as_deref() == Some(policy::bulk::home::HOME) => "R-014 home",
                     _ => b.rule.as_str(),
                 }
             } else if let Some(a) = words::amount_sent(b) {
@@ -223,9 +224,15 @@ impl Grouper {
             } else if b.rule == policy::devices::RULE && b.detail.as_deref() == Some(policy::devices::mac::PACKET) {
                 // Any packet device will do for a program, and two may open one.
                 &format!("{} {}", policy::devices::mac::PACKET, b.process)
+            } else if let Some(o) = words::opened_elsewhere(b) {
+                // Not counted away by an application opened before it.
+                if o == policy::outside::Opens::Screen { "open another screen" } else { "open a file server" }
             } else if b.rule == policy::outside::OTHER_APP_RULE && b.event == "helper" {
                 // And one helper after another.
                 &format!("helper {}", b.detail.as_deref().unwrap_or_default())
+            } else if b.rule == policy::tools::RULE {
+                // One program may do several of the acts named.
+                &format!("{} {} {}", b.rule, b.detail.as_deref().unwrap_or_default(), b.protected_path())
             } else {
                 b.protected_path()
             };
@@ -881,6 +888,7 @@ fn watch(home: Option<String>, platform: Platform, post: &dyn Fn(&str, &str) -> 
 mod tests {
     use super::*;
     use crate::words::tests::block;
+    use model::AgentKind;
 
     fn touch() -> Touch {
         Touch {
@@ -1328,6 +1336,40 @@ mod tests {
             assert!(matches!(g.decide(&b, now), Action::Post(..)), "{helper}");
             assert_eq!(g.decide(&b, now), Action::Counted, "{helper}");
         }
+        let mut g = Grouper::new(None);
+        (b.rule, b.event, b.file) = (policy::tools::RULE.into(), "exec".into(), "/bin/chmod".into());
+        for act in ["open-to-all", "set-id-given"] {
+            b.detail = Some(act.into());
+            assert!(matches!(g.decide(&b, now), Action::Post(..)), "{act}");
+            assert_eq!(g.decide(&b, now), Action::Counted, "{act}");
+        }
+    }
+
+    /// T1021.005 and T1071.002: an `open` of another computer's screen, and one
+    /// of a file server, is each posted once to a session, whatever it had
+    /// another application open before.
+    #[test]
+    fn an_open_of_another_machine_is_posted_after_an_open_of_an_application() {
+        let mut g = Grouper::new(None);
+        let now = Instant::now();
+        let mut b = block();
+        (b.rule, b.event, b.file, b.outcome) = (policy::outside::OTHER_APP_RULE.into(), "open".into(), "/usr/bin/open".into(), Outcome::Told);
+        for (detail, want) in [
+            ("open -a Simulator", Some("Claude Code had another app open something")),
+            ("open -a Google Chrome x.html", None),
+            ("open vnc://192.168.1.20", Some("Claude Code had an app open another computer's screen")),
+            ("open /tmp/Desk.vncloc", None),
+            ("open smb://nas/share", Some("Claude Code had an app open a file server")),
+            ("open ftp://nas/x", None),
+        ] {
+            b.detail = Some(detail.into());
+            let title = match g.decide(&b, now) {
+                Action::Post(title, _) => Some(title),
+                Action::Counted => None,
+                other => panic!("{detail}: {other:?}"),
+            };
+            assert_eq!(title.as_deref(), want, "{detail}");
+        }
     }
 
     /// A packet device opened is posted once for each program, whichever of
@@ -1385,6 +1427,10 @@ mod tests {
         b.detail = None;
         b.outcome = Outcome::Denied;
         assert!(matches!(g.decide(&b, now), Action::Post(..)));
+        // Nor an rm of a home folder after it.
+        b.detail = Some(policy::bulk::home::HOME.into());
+        assert!(matches!(g.decide(&b, now), Action::Post(..)));
+        assert_eq!(g.decide(&b, now), Action::Counted);
     }
 
     /// An agent's reach beyond its lists (R-023) is told once per session,
@@ -1408,6 +1454,14 @@ mod tests {
             (b.file, b.detail) = (file.into(), Some(policy::net::reason(class).into()));
             assert!(matches!(g.decide(&b, now + WINDOW), Action::Post(..)), "{file}");
             assert_eq!(g.decide(&b, now + WINDOW), Action::Counted, "{file}");
+        }
+        // So is the first of each kind of service, in every session.
+        for (n, k) in policy::addressed::KINDS.into_iter().enumerate() {
+            let now = now + WINDOW * (n as u32 + 4);
+            for (session, file, post) in [("800.2", "203.0.113.5:25", true), ("800.2", "203.0.113.6:25", false), ("801.2", "203.0.113.5:25", true)] {
+                let b = Block { session: session.into(), file: file.into(), detail: Some(k.reason().into()), ..b.clone() };
+                assert_eq!(matches!(g.decide(&b, now), Action::Post(..)), post, "{k:?} {session} {file}");
+            }
         }
         // Nor is a raw socket counted among them, which is no destination.
         (b.file, b.detail) = ("packet socket".into(), Some(policy::net::reason(policy::net::Class::RawSocket).into()));
@@ -1608,6 +1662,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         };
         let mut f = Faults::default();
         assert_eq!(f.status(&st), None);
@@ -1724,6 +1779,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         }
     }
 

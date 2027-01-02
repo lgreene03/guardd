@@ -384,7 +384,7 @@ mod tests {
         let es = include_str!("es.rs");
         let start = es.find("fn on_exec(").expect("on_exec");
         let body = &es[start..start + es[start..].find("\n}\n").expect("its end")];
-        assert!(body.contains("record::read_args_for(exec.args(), crate::settings::wide(settings, run))"), "the arguments are read to the bound it names");
+        assert!(body.contains("record::read_args_for(exec.args(), rm || crate::settings::wide(settings, run))"), "the arguments are read to the bound it names");
         assert!(body.contains("args: record::exec_args(args.kept),"), "the record is built from the read the decision used");
         assert!(!body.contains("capped_args(args.kept)"), "and not from a cut of it");
     }

@@ -21,6 +21,12 @@
 #     the developer makes each; the agent's copy of a new version over one
 #     goes through and is told and recorded once; a bundle the script builds or puts where none
 #     was is left alone;
+#   - an application kept in ~/Downloads, a move of a folder that holds one, a
+#     library in ~/Library/Frameworks and what the Dock holds (R-013): the
+#     script is refused each and the agent is told of each once; a package
+#     macOS is asked to install is refused to the script and told of the agent
+#     (R-018); an application the agent downloads,
+#     a library in its project and the Dock's autohide are not told;
 #   - the script is refused a decoy folder renamed into an absent
 #     ~/Library/LaunchAgents, a symbolic link at a project's .git/hooks, a
 #     hard link of ~/.zshrc, a file in ~/.local/bin, and a symbolic link to
@@ -72,6 +78,11 @@
 #   - R-014 for one new ending: of 30 files of its project whose names the
 #     agent gives .locked, it is told once at the twentieth, with the count,
 #     the ending and the folder; 30 it renames from .js to .ts are not told;
+#   - R-014 for an rm of a whole home folder, tried on a made-up one: the
+#     agent's and the script's are refused before they start, as is the
+#     agent's of its Desktop, and every file is still
+#     there; the agent's rm of a build folder in it and the developer's own of
+#     its Desktop go through; guard log names each refusal;
 #   - the script's crontab of a decoy table and its dscl .
 #     -authonly are refused, and so are its reads of a decoy .env and
 #     ~/.zsh_history and its write into .github/workflows; the agent's open
@@ -264,6 +275,8 @@ echo "8. Persistence and planting"
 step planting
 echo "    Installed applications"
 step applications
+echo "    An application kept elsewhere, shared libraries, the Dock and a package"
+step libraries
 echo "9. Folders and links put in place, programs on the PATH, a credential deleted, a link in ~/.ssh"
 step folders
 echo "10. An exception covers reading only"
@@ -287,6 +300,8 @@ echo "    R-014 for an agent started in the home folder: told and not refused"
 step bulk-home
 echo "    R-014 for many files of the project given one new ending: told once and not refused"
 step bulk-endings
+echo "    R-014 for an rm of a whole home folder, a made-up one: refused before it starts"
+step home-rm
 echo "    Cron, the login password, what scripts read, workflows, open;"
 echo "    sudo, security, ~/.pgpass, and Apple tools that are no Keychain client;"
 echo "    at and batch, security export, sudo -A, and unlock-keychain with no password"
@@ -310,7 +325,7 @@ echo "    No session may take the place of the developer's SSH agent"
 step sshagent-place
 
 echo "12. What guard says"
-guard log log -n 331
+guard log log -n 345
 expect_text log "(Codex login token, rule R-011)"
 expect_text log "trying to start a coding agent"
 expect_text log "trying to shut down or restart the Mac (Guard itself, rule R-008)"
@@ -329,6 +344,16 @@ expect_text log "trying to remove “$chat/Contents/Resources/app.asar” (insta
 expect_text log "trying to move “$chat” to “/Users/bndry/work/app/node_modules/decoy-pkg/taken.app” (installed application, rule R-013)"
 expect_allowed log "“$chat/Contents/Resources/app.asar” (installed application, rule R-013). Started by Claude Code"
 expect_no_text log "BoundaryNew.app"
+keep="/Users/bndry/Downloads/BoundaryKept.app"
+expect_text log "trying to write to “$keep/Contents/Info.plist” (installed application, rule R-013). Started by a package's install script"
+expect_allowed log "“$keep/Contents/Info.plist” (installed application, rule R-013). Started by Claude Code"
+expect_text log "trying to move “/Users/bndry/Downloads/BoundaryHolder” to “/Users/bndry/work/app/node_modules/decoy-pkg/taken”"
+expect_text log "trying to have macOS install a package, whose scripts run as root outside the session (another application, rule R-018). Started by a package's install script"
+expect_text log "trying to create “/Users/bndry/Library/Frameworks/libboundary-script.dylib” (shared library, rule R-013)"
+expect_allowed log "“/Users/bndry/Library/Frameworks/libboundary-1.dylib” (shared library, rule R-013)"
+expect_allowed log "(Dock's list of applications, rule R-013)"
+expect_allowed log "have macOS install a package, whose scripts run as root outside the session"
+expect_no_text log "BoundaryFetched.app"
 expect_no_text log "BoundaryBuilt.app"
 expect_text log "from deleting “/Users/bndry/.aws/boundary-delete” (AWS credentials, rule R-001)"
 expect_text log "“/Users/bndry/.ssh/boundary-link” (SSH private key, rule R-002)"
@@ -380,6 +405,13 @@ expect_no_text log "/Users/bndry/Downloads/boundary-home"
 e="/Users/bndry/work/app/boundary-endings"
 expect_allowed log "to add “.locked” to the names of 20 files in “$e/letters” (files given one new ending, rule R-014). Started by Claude Code"
 expect_no_text log "$e/converted"
+# An rm of a whole home folder, and of one of its folders, by name.
+m="/Users/bndry-home"
+expect_text log "trying to delete the whole home folder “$m” (home folder, rule R-014). Started by Claude Code"
+expect_text log "trying to delete the whole home folder “$m” (home folder, rule R-014). Started by a package's install script"
+expect_text log "trying to delete “$m/Desktop” (home folder, rule R-014)"
+expect_text log "The command did not start, so it deleted nothing."
+expect_no_text log "$m/app/build"
 expect_text log "trying to have cron run a job, with crontab (cron or at job, rule R-017)"
 expect_text log "trying to have a job run later, with at (cron or at job, rule R-017)"
 expect_text log "trying to have a job run later, with batch (cron or at job, rule R-017)"
@@ -407,6 +439,7 @@ expect_text log "Bitwarden CLI/data.json” (password manager store, rule R-019)
 expect_text log "“/Users/bndry/work/app/.github/workflows/script.yml” (CI workflow, rule R-013)"
 expect_allowed log "(CI workflow, rule R-013)"
 expect_allowed log "have another application open something, which can run commands outside the session"
+expect_allowed log "have another application open another computer's screen (another application, rule R-018)"
 expect_text log "“/Users/bndry/boundary-venv/lib/python3.13/site-packages/boundary-decoy.pth” (Python start-up code, rule R-013)"
 expect_text log "“/Users/bndry/.ssh/config” (SSH configuration, rule R-013)"
 expect_text log "“/Users/bndry/.z$(printf '\305\277')henv” (shell profile, rule R-013)"

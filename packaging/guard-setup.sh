@@ -809,12 +809,19 @@ installed_forward() {
 		echo false
 	fi
 }
+# KEY of FILE, the installed configuration unless given, of plutil's TYPE:
+# nothing when it has none. On macOS 15 plutil writes its error where the value
+# goes, so its output counts only where it succeeded.
+installed_value() {
+	[ -f "${3:-$config}" ] || return 0
+	iva_v="$(plutil -extract "$1" raw -expect "$2" -o - "${3:-$config}" 2> /dev/null)" || return 0
+	printf '%s\n' "$iva_v"
+}
 # The installed configuration's foothold switch for KIND (guardd's
 # footholds.KIND): off, told or refused, and nothing when it has none or
 # says anything else, which guardd reads as off.
 installed_foothold() {
-	v=""
-	[ ! -f "$config" ] || v="$(plutil -extract "footholds.$1" raw -expect string -o - "$config" 2> /dev/null || true)"
+	v="$(installed_value "footholds.$1" string)"
 	case "$v" in
 	off | told | refused) echo "$v" ;;
 	esac
@@ -859,12 +866,12 @@ foothold_status() {
 # The installed configuration's tripwire FIELD, of plutil's TYPE: nothing
 # when it has none.
 installed_tripwire() {
-	[ ! -f "$config" ] || plutil -extract "tripwire.$1" raw -expect "$2" -o - "$config" 2> /dev/null || true
+	installed_value "tripwire.$1" "$2"
 }
 # The installed configuration's analyser FIELD, of plutil's TYPE (action, or
 # per_day): nothing when it has none.
 installed_analyser() {
-	[ ! -f "$config" ] || plutil -extract "analyser.$1" raw -expect "$2" -o - "$config" 2> /dev/null || true
+	installed_value "analyser.$1" "$2"
 }
 # The installed configuration's analyser detectors, one a line, at most 64
 # read: more than the twelve there are, which the check that follows refuses.
@@ -927,17 +934,17 @@ EOF
 # other_process_read, session_root, path_lookalike, session_tools or
 # disguise or traces): nothing when it has none.
 installed_other_process() {
-	[ ! -f "$config" ] || plutil -extract "$1" raw -expect string -o - "$config" 2> /dev/null || true
+	installed_value "$1" string
 }
 # The installed configuration's network FIELD, of plutil's TYPE: nothing
 # when it has none.
 installed_network() {
-	[ ! -f "$config" ] || plutil -extract "network.$1" raw -expect "$2" -o - "$config" 2> /dev/null || true
+	installed_value "network.$1" "$2"
 }
 # The installed configuration's volumes FIELD, of plutil's TYPE: nothing
 # when it has none.
 installed_volumes() {
-	[ ! -f "$config" ] || plutil -extract "volumes.$1" raw -expect "$2" -o - "$config" 2> /dev/null || true
+	installed_value "volumes.$1" "$2"
 }
 # Whether $1, named by $2, is a mount point the configuration can hold: an
 # absolute path of valid UTF-8, no longer than 1024 bytes, with no control
@@ -3280,10 +3287,10 @@ remote_last() {
 # Guard's SSH agent. The installed configuration's developer and fronted
 # agent, if it has the section.
 installed_agent_uid() {
-	[ ! -f "$config" ] || plutil -extract ssh_agent.accounts.0.uid raw -expect integer -o - "$config" 2> /dev/null || true
+	installed_value ssh_agent.accounts.0.uid integer
 }
 installed_agent_upstream() {
-	[ ! -f "$config" ] || plutil -extract ssh_agent.accounts.0.upstream raw -expect string -o - "$config" 2> /dev/null || true
+	installed_value ssh_agent.accounts.0.upstream string
 }
 
 # The developer whose agent goes behind the proxy, as a uid: WHO, a name or
@@ -4050,6 +4057,9 @@ cmd_install() {
 	if [ "$grant" = yes ] && ! sip_off; then
 		die "--grant-full-disk-access-in-vm is only for test VMs with System Integrity Protection off; grant it in System Settings instead"
 	fi
+	# A setting that cannot be read would be taken for one never made.
+	[ ! -f "$config" ] || valid_json "$config" \
+		|| die "$config is damaged, so the settings in it cannot be kept. Nothing was changed. Put the file back from a backup, or remove Guard and install it again with the settings you want"
 	forward_kept=no
 	if [ -z "$forward" ]; then
 		forward="$(installed_forward)"
@@ -5429,7 +5439,7 @@ analyser_status() {
 	[ -f "$analyse_config" ] || return 0
 	ast_push="$(installed_analyse_push)"
 	for ast_d in $analyser_detectors; do
-		ast_state="$(plutil -extract "detectors.$ast_d" raw -expect string -o - "$analyse_config" 2> /dev/null || true)"
+		ast_state="$(installed_value "detectors.$ast_d" string "$analyse_config")"
 		ast_listed=no
 		case "
 $ast_hold

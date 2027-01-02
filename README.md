@@ -23,11 +23,11 @@ By default, inside a session, Guard:
   - writing to startup items and shell profiles;
   - `sudo` and the other usual ways of becoming root (on Linux an agent that may use Docker can still become root through it, and you are only told);
   - stopping or changing Guard (on Linux a session that is already root still can, in some ways);
-  - deleting or rewriting many files outside the project at once;
+  - deleting or rewriting many files outside the project at once, and an `rm` of a whole home folder;
 - **tells** you of a change to an editor’s settings or a git hook in the project, a session’s first connection to a server, and, on Linux, a burst of commands that look round the machine;
 - **lets a credential’s own tool work** where it can tell that tool from an impostor, such as `git`, `ssh` through your agent, and on macOS GitHub’s own `gh` and Amazon’s own `aws`.
 
-You see each refusal as a notification and in `guard log`, Claude Code and Codex are told why, and you can allow one file for a while.
+You see each refusal as a notification and in `guard log`, and you can allow one file for a while. Guard gives Claude Code and Codex a hook that tells them why; `guard coverage` says when it last ran, since an agent’s other settings [can leave it out](docs/guide/limits.md#things-it-does-only-in-part).
 
 | | macOS | Linux |
 |---|---|---|
@@ -42,8 +42,8 @@ Measured against the MITRE ATT&CK techniques that apply to each system, **most o
 
 | Techniques | Refused | Told | Partial | Nothing |
 |---|---|---|---|---|
-| macOS, of 357 | 37 | 25 | 238 | 57 |
-| Linux, of 356 | 22 | 34 | 261 | 39 |
+| macOS, of 357 | 37 | 40 | 223 | 57 |
+| Linux, of 356 | 22 | 47 | 248 | 39 |
 
 Refused and told mean that the usual ways to do it are, and each row names what is left. Partial means that only some of them are. The counts take in a technique with anything built against it, however little, and with settings that are off by default. They are not a share of attacks stopped. [Where each system stands](docs/where-each-os-stands.md) says what the counts hold, what is built in each area, and what has run in a virtual machine or on the host alone.
 

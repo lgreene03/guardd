@@ -1522,8 +1522,9 @@ pub fn run(config: Config) -> i32 {
         let index = Arc::clone(&index);
         move |dev, ino| index.lock().unwrap_or_else(PoisonError::into_inner).lookup(dev, ino).map(|(p, _)| p)
     };
-    let _guards_reloader = ::control::guards::spawn(::control::paths::GUARDS.into(), policy::Platform::Linux, life, Arc::clone(&guard_state), noted)
+    let guards_reloader = ::control::guards::spawn(::control::paths::GUARDS.into(), policy::Platform::Linux, life, Arc::clone(&guard_state), noted)
         .map_err(|e| log.warning(format!("cannot start the guards thread, so no exception and no pause applies: {e}")));
+    let guard_changes = guards_reloader.as_ref().map(::control::guards::Reloader::changes).unwrap_or_default();
     let shared = Arc::new(report::Shared {
         guards: Arc::clone(&guard_state),
         fixed: report::Fixed {
@@ -2427,6 +2428,7 @@ pub fn run(config: Config) -> i32 {
     // and the CI steps open before a restart, given back before the seed so
     // that what runs in them is in them again.
     let mut procs = Procs::new(Proc, config.roots.clone());
+    procs.use_homes(Arc::clone(&reads_homes));
     // The handlers lineage marks by, for the switches that are on: sshd's
     // and the content handlers'. With every switch off, none, and lineage is
     // as before.
@@ -2631,6 +2633,7 @@ pub fn run(config: Config) -> i32 {
     watchdog.doing(Part::Rest);
     no_cores(&mut procs, &log);
     procs.started.clear();
+    procs.sessions_ended.clear();
     // The probing tripwire: its blocks to the report socket's feed, the
     // sessions it holds kept beside the decision log, and those held
     // before this start held again.
@@ -3033,8 +3036,6 @@ pub fn run(config: Config) -> i32 {
     // How many of the bus proxy's refusals were told, for each session and
     // name, in its minute.
     let mut bus_told = crate::bus_ask::Told::default();
-    // The programs each session was told it ran (R-103).
-    let mut tool_told = policy::persist::Told::default();
     // The worker.
     let mut seq = 0u64;
     let mut programs = decide::ProgramBudget::default();
@@ -3057,7 +3058,7 @@ pub fn run(config: Config) -> i32 {
     // One bounded drain, for the open it is given or for none.
     macro_rules! drain_once {
         ($open:expr) => {
-            drain(&connector, &mut procs, &mut membership, &mut projects, &mut notes, &counters, &log, &run_id, &mut seq, config.mode, &mut steps, $open)
+            drain(&connector, &mut procs, &mut membership, &mut projects, &mut notes, &counters, &log, &run_id, &mut seq, config.mode, &mut steps, $open, &shared, &mut programs)
         };
     }
     macro_rules! step_over {
@@ -3082,6 +3083,11 @@ pub fn run(config: Config) -> i32 {
         } else if procs.tripwire.is_some() && crate::tripwire::paused_dirty() {
             // Nothing held: the paused map emptied, once.
             crate::tripwire::worker::sweep(&mut procs);
+        }
+        for change in ::control::guards::take(&guard_changes) {
+            seq += 1;
+            let (own, exe) = (procs.token_of(self_pid as u32), opener::program(std::fs::read_link("/proc/self/exe").ok().map(Into::into)));
+            log.record(decide::guard_change(&run_id, seq, config.mode, change, own, exe));
         }
         if let Some(n) = asides.borrow_mut().untold.said(Instant::now()) {
             log.info(logging::not_told_line(n));
@@ -3507,6 +3513,15 @@ pub fn run(config: Config) -> i32 {
             };
             Some(opener::Seen::of(pid, tid, look, crowded))
         });
+        // R-014: an rm of a home folder, which cannot start without the
+        // libraries its loader opens; the events read above gave its
+        // arguments. An open of anything else comes once it has started.
+        let home_rm = tag
+            .as_ref()
+            .filter(|_| !exec)
+            .and_then(|t| procs.home_rm(tok, |at| notes.as_ref().is_some_and(|n| n.folders.made_by(t, at)) || policy::bulk::home::a_steps_keys(t, at)))
+            .filter(|_| decide::opens_a_library(path_of(fd).as_deref().map(OsStrExt::as_bytes)))
+            .map(|(at, said)| (at.to_owned(), said));
         // What to answer, and what to record: a refusal, or any decision on
         // a protected file.
         let mut record: Option<(EventKind, Target, policy::Decision)> = None;
@@ -3635,7 +3650,7 @@ pub fn run(config: Config) -> i32 {
                 let raw = path_of(fd);
                 let path = raw.clone().and_then(|p| p.into_string().ok()).unwrap_or_default();
                 let run = selfprotect::exec_run(fd, Some(tid), gids);
-                let d = decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut tool_told);
+                let d = decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut procs.tools_told);
                 // R-045: a program a session runs that tells by its name or
                 // place, where nothing else decided; let through and told.
                 let d = match crate::disguise::exec(d, t, raw.as_deref().map_or(&[][..], OsStrExt::as_bytes), || crate::disguise::head_at(fd)) {
@@ -3652,6 +3667,12 @@ pub fn run(config: Config) -> i32 {
                     record = Some((EventKind::AuthExec, Target::Process(target), d));
                 }
                 d
+            }
+            (Some(_), false) if let Some((at, said)) = &home_rm => {
+                if !said {
+                    record = Some((EventKind::AuthUnlink, Target::File { path: at.clone(), alias_of: None }, policy::bulk::home::REFUSED));
+                }
+                policy::bulk::home::REFUSED
             }
             (Some(t), false) => {
                 // Through a mount this daemon does not have, as a session's
@@ -3711,7 +3732,13 @@ pub fn run(config: Config) -> i32 {
                 );
                 // A file the session keeps readable below a closed path, its
                 // step's own script: let through, and nothing recorded.
-                let (p, d) = if decide::readable_open(p, name, alias.as_ref().map(|a| a.0), sessions.readable(&t.session)) {
+                let mut own_mail = |at: &str| {
+                    let _ = project_for(&mut projects, &mut procs, t);
+                    is_ground(&projects, notes.as_ref(), t, at)
+                };
+                let (p, d) = if decide::readable_open(p, name, alias.as_ref().map(|a| a.0), sessions.readable(&t.session))
+                    || decide::mail_not_read(p, name, alias.as_ref().map(|a| a.0), &mut own_mail, || decide::holds_something(fd), || opener.reads())
+                {
                     (None, policy::Decision::ALLOW)
                 } else {
                     (p, d)
@@ -3910,7 +3937,7 @@ pub fn run(config: Config) -> i32 {
                                 }
                                 // One that installing a package writes too,
                                 // told once for each kind.
-                                None => match decide::packaged_write(&mut lock(&packaged_told), t, name, || opener.access()) {
+                                None => match decide::packaged_write(&mut lock(&packaged_told), t, name, procs.standing(pid), || decide::kept_from(fd, pid), || opener.access(), |at| is_its_own(&projects, notes.as_ref(), t, at)) {
                                     Some((pd, at)) => {
                                         record = Some((EventKind::AuthOpen, Target::File { path: at, alias_of: None }, pd));
                                         pd
@@ -4046,7 +4073,7 @@ pub fn run(config: Config) -> i32 {
         // file is open, and its record made after the answer. At the default
         // level nothing is read or made.
         let kept = match (&record, config.log_level) {
-            (None, LogLevel::Sessions | LogLevel::All) => decide::level_target(config.log_level, tag.as_ref(), exec, path_of(fd).as_deref().map(OsStrExt::as_bytes), pid, tok),
+            (None, LogLevel::Sessions | LogLevel::All) => decide::level_target(config.log_level, tag.as_ref(), exec, path_of(fd).as_deref().map(OsStrExt::as_bytes), pid, tok).filter(|_| home_rm.is_none()),
             _ => None,
         };
         let answer = || {
@@ -4063,6 +4090,9 @@ pub fn run(config: Config) -> i32 {
             None => opener::Facts::read(&opener::ProcFs, pid, tid, who),
         };
         let (ours, facts) = opener::answer_and_note(read, record.is_some(), refusal, told, answer, &mut sessions, &mut jobs);
+        if ours && home_rm.is_some() {
+            procs.say_home_rm(tok);
+        }
         // SAFETY: the event's descriptor, which the worker took and alone closes.
         unsafe { libc::close(fd) };
         step_over!();
@@ -4075,7 +4105,7 @@ pub fn run(config: Config) -> i32 {
         if tag.is_some() {
             session_answers.add(spent);
         }
-        if ours && !allow {
+        if ours && !allow && !home_rm.is_some_and(|(_, said)| said) {
             counters.refused.fetch_add(1, Ordering::Relaxed);
         }
         let kept = kept.filter(|(_, target)| match (target, &tag) {
@@ -4959,6 +4989,8 @@ fn drain(
     mode: Mode,
     steps: &mut Steps,
     open: Option<crate::watchdog::Key>,
+    shared: &crate::report::Shared,
+    programs: &mut decide::ProgramBudget,
 ) -> (bool, u64) {
     let mut going = std::mem::take(&mut membership.drain);
     let crate::step::Went { done, more, last } = going.go_on(&mut Working { connector, procs: &mut *procs, membership: &mut *membership, counters, log }, steps);
@@ -4987,11 +5019,17 @@ fn drain(
     // (`Procs::started_root`), the decision log keeping no reason.
     procs.started_root.clear();
     let started = std::mem::take(&mut procs.started);
-    for (pid, tag, path, at) in started {
+    for (pid, tag, path, at, claimed) in started {
         note_project(projects, pid, &tag, at);
+        if let Some(users) = Some(tag.kind).filter(|k| ::control::hooks::has_hook(*k)).and_then(|_| opener::Facts::read(&opener::ProcFs, pid, pid, true).users) {
+            lock(&shared.feed).asked.started(users.euid, tag.kind, &tag.session);
+        }
         if let Some(n) = notes {
             n.folders.started(&tag, procs.parent_token(pid).map(|t| t.key));
             note_top(projects, n, &tag);
+        }
+        if !programs.admit_session(&tag, Instant::now()) {
+            continue;
         }
         let project = projects.of(&tag.session).map(str::to_owned);
         *seq += 1;
@@ -5006,7 +5044,13 @@ fn drain(
             decision: policy::Decision { would: Verdict::Log, rule: None, reason: "a session starts" },
             latency_us: 0,
         };
-        log.record(decide::started(run, *seq, mode, asked, project.as_deref()));
+        log.record(decide::started(run, *seq, mode, asked, project.as_deref(), claimed));
+    }
+    for (last, session) in std::mem::take(&mut procs.sessions_ended) {
+        if programs.admit_session(&session, Instant::now()) {
+            *seq += 1;
+            log.record(decide::ended(run, *seq, mode, last, session));
+        }
     }
     // Again, for the sessions noted above, which may have started before it.
     if std::mem::take(&mut membership.missed)
@@ -5964,8 +6008,8 @@ fn traced(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     }
 }
 
-/// R-013 on a note of a file that installing a package changes too, made,
-/// removed or renamed: told once for each session and kind, never undone.
+/// R-013 on a note of a file that installing a package or a browser changes
+/// too, made, removed or renamed: told once for each session and kind, never undone.
 fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     let (Some(dir), Some(name)) = (&note.dir, &note.name) else { return };
     let at = {
@@ -5974,7 +6018,9 @@ fn packaged_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
     };
     let Some(at) = at else { return };
     let path = format!("{}/{}", at.trim_end_matches('/'), String::from_utf8_lossy(name));
-    let told = decide::packaged_note(&mut lock(&n.packaged), &path, || j.procs.writer(note.pid as u32));
+    let pid = note.pid as u32;
+    let stands = j.procs.standing(pid);
+    let told = decide::packaged_note(&mut lock(&n.packaged), note.mask, &path, || j.procs.writer(pid), stands, |tag| is_its_own(j.projects, Some(&*n), tag, &path));
     if let Some((decision, tag)) = told {
         told_removal(n, j, note, tag, path, decision);
     }
@@ -6024,13 +6070,15 @@ fn renamed_noted(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note) {
 }
 
 /// A removal, or another change known once it is made, told: its line in the
-/// journal, its record in the decision log, and its block for `guard log` and the notifier where the process that made
-/// it can still be read, which a short-lived one, `rm`, usually cannot be.
+/// journal, its record in the decision log, and its block for `guard log` and
+/// the notifier. Where the process that made it has ended, as `rm` has, they are
+/// under the session's first process ([`feed::maker`]).
 fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: AgentTag, path: String, decision: policy::Decision) {
+    use crate::procfs::Reader;
     let pid = note.pid as u32;
+    let (pid, exe, users) = feed::maker(j.procs, &opener::ProcFs, pid, Proc.alive(pid).map(|a| a.start), tag.root_token);
     *j.seq += 1;
     let (tok, _) = j.procs.tag(pid);
-    let facts = opener::Facts::read(&opener::ProcFs, pid, pid, true);
     let event = match note.mask {
         m if m & notes::FAN_DELETE != 0 => EventKind::AuthUnlink,
         m if m & notes::FAN_CREATE != 0 => EventKind::AuthCreate,
@@ -6041,7 +6089,7 @@ fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: Age
         pid,
         token: tok,
         parent: j.procs.parent_token(pid),
-        exe: facts.exe.clone(),
+        exe: exe.clone(),
         target: Target::File { path: path.clone(), alias_of: None },
         tag: Some(tag.clone()),
         decision,
@@ -6050,13 +6098,11 @@ fn told_removal(n: &mut Notes, j: &mut Judging<'_>, note: &notes::Note, tag: Age
     let mut r = decide::record(j.run, *j.seq, j.mode, asked);
     r.tripwire = crate::tripwire::worker::charge(
         j.procs,
-        &crate::tripwire::Charge { tag: &tag, rule: decision.rule.unwrap_or(policy::traces::RULE), program: &facts.exe, target: path.as_bytes(), pid, refused: false, place: None, canary: false, own_block: true, dyld_env: false, root_actor: false, root_live: false, root_cli: false },
+        &crate::tripwire::Charge { tag: &tag, rule: decision.rule.unwrap_or(policy::traces::RULE), program: &exe, target: path.as_bytes(), pid, refused: false, place: None, canary: false, own_block: true, dyld_env: false, root_actor: false, root_live: false, root_cli: false },
     );
-    let (full, plain) = crate::traces::removal_lines(&decision, note.mask, pid, &facts.exe, &path, &tag);
+    let (full, plain) = crate::traces::removal_lines(&decision, note.mask, pid, &exe, &path, &tag);
     j.log.session_line(full, plain);
-    if let (Some(users), true) = (facts.users, facts.uid.is_some())
-        && let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false)
-    {
+    if let Some(b) = feed::block_shaped(&r, users, None, now_ms(), false) {
         lock(&n.shared.feed).offer(b);
     }
     j.log.record(r);
@@ -6462,6 +6508,20 @@ fn cwd_of(root: u32) -> Option<String> {
 fn own_for(projects: &mut Projects, procs: &mut Procs<Proc>, folders: &crate::folders::Folders, all_read: bool, tag: &AgentTag) -> policy::persist::Own {
     let _ = project_for(projects, procs, tag);
     folders.own(projects.own(&tag.session), all_read)
+}
+
+/// [`decide::is_ground`], by the folders the notes have told of.
+fn is_ground(projects: &Projects, notes: Option<&Notes>, tag: &AgentTag, path: &str) -> bool {
+    let known = |own: policy::persist::Own| match notes {
+        Some(n) => n.folders.own(own, n.all_read()),
+        None => policy::persist::Own { top: None, ..own },
+    };
+    decide::is_ground(projects, known, tag, path)
+}
+
+/// [`is_ground`], or an application in `/opt` whose folder the session made.
+fn is_its_own(projects: &Projects, notes: Option<&Notes>, tag: &AgentTag, path: &str) -> bool {
+    is_ground(projects, notes, tag, path) || notes.zip(decide::opt_folder(path)).is_some_and(|(n, app)| n.folders.made_by(tag, app))
 }
 
 /// Note the top folder of the repository an agent's session starts in, by

@@ -30,11 +30,12 @@
 //!   Guard's. Each told or refused by its own switch, off by default.
 //!
 //! The caller is a session's when its cgroup in Guard's own version 1
-//! hierarchy is below that hierarchy's root, as `bpf_task_get_cgroup1`
-//! gives it, or when the daemon's window map holds its process with the
-//! start it had, matched by start as well as pid so a pid the kernel has
-//! since reused is not mistaken for the root still waiting to be moved
-//! into its session.
+//! hierarchy is below that hierarchy's root, or when the daemon's window map
+//! holds its process with the start it had, matched by start as well as pid so
+//! a pid the kernel has since reused is not mistaken for the root still
+//! waiting to be moved into its session. The cgroup is what
+//! `bpf_task_get_cgroup1` gives or, for the programs on attach and on signals,
+//! what [`cgroup_unlocked`] reads.
 //!
 //! The listener is judged by what the kernel keeps in its socket, never by
 //! the path the caller gave: its bound name, which `unix_bind_bsd` stores
@@ -270,6 +271,9 @@ pub struct Kernel {
     pub listen: Result<ListenNums, Vec<String>>,
     /// What the tripwire's hold program needs, read apart too.
     pub signal: Result<SignalNums, Vec<String>>,
+    /// What the programs called with one of the kernel's locks held need to
+    /// find a task's cgroup with no lock, read apart too.
+    pub links: Result<LinkNums, Vec<String>>,
     /// What R-033's two programs do with a session's dumping signal and its
     /// attach to a process outside it: told, refused, or in observe mode a
     /// would-be refusal; a program that is off is not loaded at all.
@@ -430,6 +434,51 @@ impl GuardNums {
         let (setattr_dentry, setattr_attr) = (arg("dentry"), arg("attr"));
         let g = GuardNums { setattr_dentry, setattr_attr, attr_valid: n.off(&[("iattr", "ia_valid")], 0) };
         if n.missing.is_empty() { Ok(g) } else { Err(n.missing) }
+    }
+}
+
+/// Where the kernel keeps the cgroup a task is in, one for each hierarchy:
+/// `task_struct.cgroups` is its `struct css_set`, whose `cgrp_links` heads a
+/// list of `struct cgrp_cset_link`, one for each, which names the css_set and
+/// the cgroup; a cgroup's root has its hierarchy's identifier.
+#[derive(Clone, Debug)]
+pub struct LinkNums {
+    pub task_cgroups: i16,
+    /// `css_set.cgrp_links`, a `list_head`, whose first member is the next.
+    pub cset_links: i16,
+    pub link_cgrp: i16,
+    pub link_cset: i16,
+    /// `cgrp_cset_link.cgrp_link`, the `list_head` in that list.
+    pub link_entry: i16,
+    pub cgroup_root: i16,
+    pub root_hierarchy: i16,
+    /// The BTF identifier of `struct cgroup`, for `bpf_rdonly_cast`.
+    pub cgroup: i32,
+}
+
+impl LinkNums {
+    /// Each, by name from `btf`; every name it lacks, listed.
+    pub fn from_btf(btf: &Btf) -> Result<LinkNums, Vec<String>> {
+        let mut n = Need { btf, missing: Vec::new() };
+        let l = LinkNums {
+            task_cgroups: n.off(&[("task_struct", "cgroups")], 0),
+            cset_links: n.off(&[("css_set", "cgrp_links"), ("list_head", "next")], 0),
+            link_cgrp: n.off(&[("cgrp_cset_link", "cgrp")], 0),
+            link_cset: n.off(&[("cgrp_cset_link", "cset")], 0),
+            link_entry: n.off(&[("cgrp_cset_link", "cgrp_link"), ("list_head", "next")], 0),
+            cgroup_root: n.off(&[("cgroup", "root")], 0),
+            root_hierarchy: n.off(&[("cgroup_root", "hierarchy_id")], 0),
+            cgroup: n.struct_id("cgroup"),
+        };
+        if n.missing.is_empty() && l.size() > LINK_MAX {
+            n.missing.push(format!("cgrp_cset_link's members within {LINK_MAX} bytes"));
+        }
+        if n.missing.is_empty() { Ok(l) } else { Err(n.missing) }
+    }
+
+    /// The bytes of a link that hold the members read.
+    fn size(&self) -> i16 {
+        self.link_cgrp.max(self.link_cset).max(self.link_entry) + 8
     }
 }
 
@@ -680,6 +729,9 @@ pub const PENDING_FULL: u32 = 4;
 /// map, since the mark itself is made whatever the network switch and
 /// the daemon must read this whatever it is too.
 pub const UNIXRECVD_FULL: u32 = 5;
+/// Callers, and targets, whose cgroup [`cgroup_unlocked`] did not find.
+pub const CALLER_UNFOUND: u32 = 6;
+pub const TARGET_UNFOUND: u32 = 7;
 
 /// The pending map's value: the process's start after boot, in clock ticks,
 /// as `/proc` gives it, and when its last fork or exec was sent to the
@@ -878,6 +930,7 @@ impl Kernel {
                 noting: true,
                 net_conf: super::net::NetConf::default(),
                 signal: SignalNums::from_btf(btf),
+                links: LinkNums::from_btf(btf),
                 signals: Verdict::Told,
                 attach: Verdict::Told,
                 fd_exec: FdExecNums::from_btf(btf),
@@ -1075,6 +1128,19 @@ pub(super) const PNOW: i16 = REC - 240;
 /// map held of the inode.
 const TONLY: i16 = REC - 256;
 const TBITS: i16 = REC - 264;
+/// [`cgroup_unlocked`]'s, where a vacated place's key is in the programs that
+/// keep places: a link as read, and the level, the identifier and the parent's
+/// identifier of the cgroup found.
+const LINK: i16 = VKEY;
+const LINK_MAX: i16 = 40;
+const CLEVEL: i16 = LINK + LINK_MAX;
+const CID: i16 = CLEVEL + 8;
+const CUP: i16 = CID + 8;
+const _: () = assert!(CUP + 8 <= BVAL);
+/// And how many links it has read in this walk, and how many walks it has made,
+/// where R-022's names key is in its own programs.
+const WALKED: i16 = NKEY;
+const TRIED: i16 = NKEY + 8;
 
 /// The place of a record's field on the stack.
 pub(super) fn rec(field: usize) -> i16 {
@@ -1190,9 +1256,146 @@ fn unapplied(a: &mut Asm, k: &Kernel, f: &Fds, p: &str, yes: &str, no: &str, old
         .goto(yes.clone());
 }
 
+/// How many links of a css_set [`cgroup_unlocked`] reads at most, one for each
+/// hierarchy mounted, and how many times it reads them in all.
+pub const LINKS: usize = 32;
+pub const TRIES: usize = 4;
+
+/// The task in R7's cgroup in Guard's hierarchy, found with no lock: its level
+/// in R8 and its identifier in R9, and for a `target` its parent's identifier
+/// at [`CUP`], each 0 for none. For the programs called with the target's
+/// `alloc_lock` or with `tasklist_lock` held, which must not wait for
+/// `css_set_lock` as `bpf_task_get_cgroup1` does (`task_get_cgroup1`,
+/// `kernel/cgroup/cgroup-v1.c`).
+///
+/// The locks those programs still take are a hash map's, of its bucket and its
+/// free list (`kernel/bpf/hashtab.c`, `kernel/bpf/bpf_lru_list.c`,
+/// `kernel/bpf/percpu_freelist.c`), and the ring buffer's
+/// (`kernel/bpf/ringbuf.c`). Each is a raw spinlock or, on 7.0 for all but the
+/// lists of `bpf_lru_list.c`, a resilient one, inside which the kernel takes
+/// neither of those two. `bpf_task_release` may free a task, which it leaves to
+/// `call_rcu`, as `free_pid` does inside `tasklist_lock`.
+///
+/// Uses R0 to R5, [`K4`], [`K8`] and [`LINK`] on; `l` begins its labels.
+///
+/// What it rests on, in `kernel/cgroup/cgroup.c` of Linux 6.8 and 7.0. A
+/// program that may not sleep runs in an RCU section. A task holds a use of the
+/// css_set it points at, and `put_css_set_locked` takes one with no use left
+/// out of the table, so it is never used again, and frees it after a grace
+/// period: a css_set the task points at both before and after the walk was in
+/// use throughout. Its links, though, are freed at once: with it, by
+/// `put_css_set_locked`, which the second read of `task->cgroups` shows, the
+/// task having been moved first; and by `cgroup_destroy_root` when another
+/// hierarchy is removed, with the task still pointing at the css_set. Each
+/// link is therefore copied by `bpf_probe_read_kernel`, which no address makes
+/// fault or wait, and is used only if it names this css_set: one freed and
+/// used again for another does not, unless the processor reorders reads and the
+/// hierarchy is removed in that instant, which needs root. One used again for this same css_set does,
+/// at another place in the list, so that the walk may pass over Guard's link,
+/// and a processor that reorders reads may see a link just added by
+/// `link_css_set`, when a hierarchy is mounted, with members still 0. Every
+/// css_set is linked to every hierarchy mounted (`cgroup_setup_root`,
+/// `find_css_set`), so a list that ends with no link of Guard's was changed
+/// under the walk. On any of these the walk starts again. A cgroup outlives
+/// its links by a grace period (`css_release_work_fn`, `cgroup_free_root`), so
+/// the one a link names is there to read.
+///
+/// A walk that finds none in [`TRIES`], as of a list with Guard's link past the
+/// first [`LINKS`], gives no cgroup, and is counted. The caller is then judged
+/// by the window map, as a task in no cgroup is, and passes if that holds no
+/// entry for it; a target is then in no session, so that a session's act on it
+/// is refused or told.
+///
+/// The walk and its restart each jump backward, counted at [`WALKED`] and
+/// [`TRIED`] by numbers the verifier knows at every turn, so that it follows
+/// each to its end: a run reads at most [`TRIES`] times [`LINKS`] links.
+fn cgroup_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, f: &Fds, l: &str, target: bool) {
+    let w = |name: &str| format!("{l}_{name}");
+    let none = |a: &mut Asm| {
+        for to in [CLEVEL, CID, CUP] {
+            a.op(store_imm(DW, R10, to, 0));
+        }
+    };
+    a.op(store_imm(DW, R10, TRIED, 0)).label(w("try"));
+    none(a);
+    a.op(store_imm(DW, R10, WALKED, 0)).op(load(DW, R8, R7, n.task_cgroups)); // R8 = its css_set
+    at(a, R1, LINK + n.link_entry);
+    a.op(mov_imm(R2, 8))
+        .op(mov(R3, R8))
+        .op(alu_imm(Alu::Add, R3, i32::from(n.cset_links)))
+        .op(call(k.helper.probe_read_kernel)) // the first link
+        .jump_imm(Cond::Ne, R0, 0, w("again"))
+        .label(w("link"))
+        .op(load(DW, R9, R10, LINK + n.link_entry)) // R9 = the next link's place in the list
+        .op(mov(R1, R8))
+        .op(alu_imm(Alu::Add, R1, i32::from(n.cset_links)))
+        .jump_reg(Cond::Eq, R9, R1, w("again")) // the list's head again: its end, and no link of Guard's
+        .op(load(DW, R1, R10, WALKED))
+        .jump_imm(Cond::Eq, R1, LINKS as i32, w("again")) // longer than is read
+        .op(alu_imm(Alu::Add, R1, 1))
+        .op(store(DW, R10, WALKED, R1));
+    at(a, R1, LINK);
+    a.op(mov_imm(R2, i32::from(n.size())))
+        .op(mov(R3, R9))
+        .op(alu_imm(Alu::Add, R3, -i32::from(n.link_entry)))
+        .op(call(k.helper.probe_read_kernel)) // the link, or none at an address not the kernel's
+        .jump_imm(Cond::Ne, R0, 0, w("again"))
+        .op(load(DW, R1, R10, LINK + n.link_cset))
+        .jump_reg(Cond::Ne, R1, R8, w("again")) // another css_set's: freed and used again
+        .op(load(DW, R1, R10, LINK + n.link_cgrp))
+        .jump_imm(Cond::Eq, R1, 0, w("again"))
+        .op(mov_imm(R2, n.cgroup))
+        .op(kcall(k.kfunc.rdonly_cast)) // R0 = its cgroup
+        .op(load(DW, R1, R0, n.cgroup_root))
+        .jump_imm(Cond::Eq, R1, 0, w("again"))
+        .op(load(W, R1, R1, n.root_hierarchy))
+        .jump_imm(Cond::Ne, R1, k.hierarchy, w("link"))
+        .op(load(W, R1, R0, k.off.cgroup_level))
+        .op(store(DW, R10, CLEVEL, R1))
+        .op(load(DW, R1, R0, k.off.cgroup_kn)) // its kernfs node
+        .jump_imm(Cond::Eq, R1, 0, w("walked"))
+        .op(load(DW, R1, R1, k.off.kn_id))
+        .op(store(DW, R10, CID, R1));
+    if target {
+        a.op(load(DW, R1, R0, k.off.cgroup_parent)) // the cgroup above it
+            .jump_imm(Cond::Eq, R1, 0, w("walked"))
+            .op(load(DW, R1, R1, k.off.css_cgroup))
+            .jump_imm(Cond::Eq, R1, 0, w("walked"))
+            .op(load(DW, R1, R1, k.off.cgroup_kn))
+            .jump_imm(Cond::Eq, R1, 0, w("walked"))
+            .op(load(DW, R1, R1, k.off.kn_id))
+            .op(store(DW, R10, CUP, R1));
+    }
+    // An atomic operation that gives the old value, and that succeeds, is a
+    // full barrier, so the read below is not made before those above.
+    a.label(w("walked"))
+        .op(store_imm(DW, R10, K8, 0))
+        .op(mov_imm(R0, 0))
+        .op(mov_imm(R1, 0))
+        .op(cmpxchg(R10, K8, R1))
+        .op(load(DW, R1, R7, n.task_cgroups))
+        .jump_reg(Cond::Eq, R1, R8, w("settled"))
+        .label(w("again"))
+        .op(load(DW, R1, R10, TRIED))
+        .op(alu_imm(Alu::Add, R1, 1))
+        .op(store(DW, R10, TRIED, R1))
+        .jump_imm(Cond::Ne, R1, TRIES as i32, w("try"));
+    none(a);
+    bump(a, k, f, if target { TARGET_UNFOUND } else { CALLER_UNFOUND }, w("settled"));
+    a.label(w("settled")).op(load(DW, R8, R10, CLEVEL)).op(load(DW, R9, R10, CID));
+}
+
+/// [`who`] for a program called with one of the kernel's locks held: the
+/// caller's cgroup by [`cgroup_unlocked`], and the rest the same.
+fn who_unlocked(a: &mut Asm, k: &Kernel, n: &LinkNums, f: &Fds, outside: &'static str) {
+    a.op(call(k.helper.get_current_task_btf)).op(mov(R7, R0)); // R7 = the calling task
+    cgroup_unlocked(a, k, n, f, "wc", false);
+    a.jump_imm(Cond::Sgt, R8, 2, "who_cgroup"); // deeper than a session is: none
+    who_judged(a, k, f, outside, false, "");
+}
+
 fn who_in(a: &mut Asm, k: &Kernel, f: &Fds, outside: &str, pending: bool, l: &str) {
     let w = |name: &str| format!("{l}{name}");
-    let judged = if pending { w("who_judged") } else { w("who_session") };
     a.op(call(k.helper.get_current_task_btf)) // R0 = the calling task
         .op(mov(R1, R0))
         .op(mov_imm(R2, k.hierarchy))
@@ -1208,10 +1411,18 @@ fn who_in(a: &mut Asm, k: &Kernel, f: &Fds, outside: &str, pending: bool, l: &st
         .label(w("who_release"))
         .op(mov(R1, R7))
         .op(kcall(k.kfunc.cgroup_release)) // the cgroup let go
-        .jump_imm(Cond::Sgt, R8, 2, w("who_cgroup")) // deeper than a session is: none
-        // The daemon's window map, by the process's number, two deep too,
-        // where an agent's cgroup inside a remote login is.
-        .label(w("who_window"))
+        .jump_imm(Cond::Sgt, R8, 2, w("who_cgroup")); // deeper than a session is: none
+    who_judged(a, k, f, outside, pending, l);
+}
+
+/// The rest of [`who_in`], with the depth of the caller's cgroup in Guard's
+/// hierarchy in R8 and its identifier in R9, 0 for none.
+fn who_judged(a: &mut Asm, k: &Kernel, f: &Fds, outside: &str, pending: bool, l: &str) {
+    let w = |name: &str| format!("{l}{name}");
+    let judged = if pending { w("who_judged") } else { w("who_session") };
+    // The daemon's window map, by the process's number, two deep too, where
+    // an agent's cgroup inside a remote login is.
+    a.label(w("who_window"))
         .op(call(k.helper.get_current_pid_tgid))
         .op(alu_imm(Alu::Rsh, R0, 32)) // R0 = the process, its thread group
         .op(store(W, R10, K4, R0))
@@ -2602,7 +2813,7 @@ pub fn build(p: Prog, k: &Kernel, f: &Fds) -> Result<Vec<Insn>, String> {
             if k.helper.get_func_arg == 0 {
                 return Err("this kernel's BTF lacks the helper bpf_get_func_arg".into());
             }
-            guard_signal(&mut a, k, f, sn);
+            guard_signal(&mut a, k, f, sn, links(k)?);
         }
         Prog::FdExec => {
             let e = k.fd_exec.as_ref().map_err(|m| format!("this kernel's BTF lacks {}", m.join(", ")))?;
@@ -2618,13 +2829,19 @@ pub fn build(p: Prog, k: &Kernel, f: &Fds) -> Result<Vec<Insn>, String> {
                 if k.helper.get_func_arg == 0 {
                     return Err("this kernel's BTF lacks the helper bpf_get_func_arg".into());
                 }
-                sig_dump(&mut a, k, f, sn);
+                sig_dump(&mut a, k, f, sn, links(k)?);
             } else {
-                attach(&mut a, k, f, sn);
+                attach(&mut a, k, f, sn, links(k)?);
             }
         }
     }
     a.assemble()
+}
+
+/// What a program called with one of the kernel's locks held finds a cgroup
+/// by, or why it is not built.
+fn links(k: &Kernel) -> Result<&LinkNums, String> {
+    k.links.as_ref().map_err(|m| format!("this kernel's BTF lacks {}", m.join(", ")))
 }
 
 /// `SIGCONT`, Linux's own number on every architecture Guard runs on.
@@ -2716,9 +2933,10 @@ const _: () = {
 /// refused (R-033, `policy::reach`). The signal is tested first, against
 /// the ten dumping signals' mask, with no call at all, so every other
 /// signal on the machine, `SIGTERM` and `SIGKILL` among them, is let through
-/// after a few instructions and never asks for a cgroup, whose lock every
-/// ask takes. Then [`reach`].
-fn sig_dump(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
+/// after a few instructions and never asks for a cgroup. Then [`reach`]. A
+/// signal to a process group is sent with `tasklist_lock` held for reading
+/// (`kill_pgrp_info` and `kill_something_info`, `kernel/signal.c`).
+fn sig_dump(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums, n: &LinkNums) {
     a.op(mov(R6, R1))
         .op(load(DW, R1, R6, sn.kill_sig))
         // An int's slot: its low 32 bits alone.
@@ -2733,11 +2951,7 @@ fn sig_dump(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
         // a URB's completion, where `current` is whatever task was
         // interrupted and the sender is named by the credentials alone;
         // `check_kill_permission` passes none (`kernel/signal.c`, Linux
-        // 6.8). Let through, as no session's call is judged by it. A call
-        // from interrupt context would not hang on `css_set_lock` either:
-        // every site of it in `kernel/cgroup/cgroup.c`, 6.8, takes it with
-        // interrupts disabled; the order against the locks around the hook
-        // is still unverified under a kernel that checks locks.
+        // 6.8). Let through, as no session's call is judged by it.
         //
         // The credentials are read as a number by `bpf_get_func_arg`, never
         // loaded from the context: on Linux 7.0.0-44 the verifier types a
@@ -2754,7 +2968,7 @@ fn sig_dump(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
     a.op(call(k.helper.get_func_arg))
         .op(load(DW, R1, R10, PNOW))
         .jump_imm(Cond::Ne, R1, 0, "allow");
-    reach(a, k, f, sn.kill_task, policy::reach::Route::DumpSignal, Some(sn.kill_sig));
+    reach(a, k, f, n, sn.kill_task, policy::reach::Route::DumpSignal, Some(sn.kill_sig));
 }
 
 /// On `security_ptrace_access_check(child, mode)`: a session's attach-mode
@@ -2762,13 +2976,15 @@ fn sig_dump(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
 /// read or write of `/proc/PID/mem`, `process_vm_readv`, `process_vm_writev`
 /// and `pidfd_getfd` all pass, told or refused (R-033). A mode without
 /// `PTRACE_MODE_ATTACH` is let through before anything is asked, so a read
-/// of `/proc` by any process never takes the cgroups' lock. Then [`reach`].
-fn attach(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
+/// of `/proc` by any process costs a few instructions. Then [`reach`]. The
+/// target's `alloc_lock` is held (`ptrace_attach` and `ptrace_may_access`,
+/// `kernel/ptrace.c`).
+fn attach(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums, n: &LinkNums) {
     a.op(mov(R6, R1))
         .op(load(DW, R1, R6, sn.trace_mode))
         .op(alu_imm(Alu::And, R1, PTRACE_MODE_ATTACH))
         .jump_imm(Cond::Eq, R1, 0, "allow");
-    reach(a, k, f, sn.trace_child, policy::reach::Route::Attach, None);
+    reach(a, k, f, n, sn.trace_child, policy::reach::Route::Attach, None);
 }
 
 /// The target of a check of another process's memory or control, the task
@@ -2780,9 +2996,9 @@ fn attach(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
 /// is asked. The target is reached by its number, its group leader's start
 /// held to the argument's, so that a number given to another process since
 /// lets the call through, and its cgroup compared with the caller's at the
-/// caller's depth, as [`proc_open`] compares one. `signal` is where the
-/// signal lies, for the record.
-fn reach(a: &mut Asm, k: &Kernel, f: &Fds, task: i16, route: policy::reach::Route, signal: Option<i16>) {
+/// caller's depth, as [`proc_open`] compares one, each found with no lock.
+/// `signal` is where the signal lies, for the record.
+fn reach(a: &mut Asm, k: &Kernel, f: &Fds, n: &LinkNums, task: i16, route: policy::reach::Route, signal: Option<i16>) {
     let verdict = if route == policy::reach::Route::Attach { k.attach } else { k.signals };
     zero(a);
     a.op(load(DW, R7, R6, task))
@@ -2796,7 +3012,7 @@ fn reach(a: &mut Asm, k: &Kernel, f: &Fds, task: i16, route: policy::reach::Rout
     a.op(call(k.helper.get_current_pid_tgid))
         .op(alu_imm(Alu::Rsh, R0, 32))
         .jump_reg(Cond::Eq, R0, R8, "allow"); // the caller's own process
-    who(a, k, f, "allow");
+    who_unlocked(a, k, n, f, "allow");
     // The target again, `who` having used the registers.
     a.op(load(DW, R7, R6, task))
         .jump_imm(Cond::Eq, R7, 0, "allow")
@@ -2811,32 +3027,15 @@ fn reach(a: &mut Asm, k: &Kernel, f: &Fds, task: i16, route: policy::reach::Rout
         .jump_imm(Cond::Eq, R1, 0, "rc_let_go")
         .op(load(DW, R1, R1, k.off.task_start))
         .jump_reg(Cond::Ne, R1, R9, "rc_let_go") // its number another process's since
-        .op(store(DW, R10, rec(record::COOKIE), R1)) // its start, so the daemon names only that process
-        // Its cgroup in Guard's hierarchy, as identifiers at depths 1 and 2.
-        .op(mov(R1, R7))
-        .op(mov_imm(R2, k.hierarchy))
-        .op(kcall(k.kfunc.task_get_cgroup1))
-        .jump_imm(Cond::Eq, R0, 0, "rc_known")
-        .op(mov(R8, R0))
-        .op(load(W, R9, R8, k.off.cgroup_level))
-        .op(load(DW, R1, R8, k.off.cgroup_kn))
-        .jump_imm(Cond::Eq, R1, 0, "rc_cgroup_go")
-        .op(load(DW, R1, R1, k.off.kn_id)) // R1 = its identifier
-        .jump_imm(Cond::Eq, R9, 1, "rc_at_one")
-        .jump_imm(Cond::Ne, R9, 2, "rc_cgroup_go")
-        .op(store(DW, R10, LID2, R1))
-        .op(load(DW, R1, R8, k.off.cgroup_parent)) // the cgroup above it
-        .jump_imm(Cond::Eq, R1, 0, "rc_cgroup_go")
-        .op(load(DW, R1, R1, k.off.css_cgroup))
-        .jump_imm(Cond::Eq, R1, 0, "rc_cgroup_go")
-        .op(load(DW, R1, R1, k.off.cgroup_kn))
-        .jump_imm(Cond::Eq, R1, 0, "rc_cgroup_go")
-        .op(load(DW, R1, R1, k.off.kn_id))
+        .op(store(DW, R10, rec(record::COOKIE), R1)); // its start, so the daemon names only that process
+    // Its cgroup in Guard's hierarchy, as identifiers at depths 1 and 2.
+    cgroup_unlocked(a, k, n, f, "rc", true);
+    a.jump_imm(Cond::Eq, R8, 1, "rc_at_one")
+        .jump_imm(Cond::Ne, R8, 2, "rc_known")
+        .op(store(DW, R10, LID2, R9))
+        .op(load(DW, R9, R10, CUP)) // the cgroup above it
         .label("rc_at_one")
-        .op(store(DW, R10, LID1, R1))
-        .label("rc_cgroup_go")
-        .op(mov(R1, R8))
-        .op(kcall(k.kfunc.cgroup_release))
+        .op(store(DW, R10, LID1, R9))
         .label("rc_known")
         .op(mov(R1, R7))
         .op(kcall(k.kfunc.task_release))
@@ -4828,8 +5027,9 @@ fn guard_gone(a: &mut Asm, k: &Kernel, p: &Places, f: &Fds) {
 /// verifier takes as never NULL. A process's signal to its own thread group,
 /// as `abort` and `raise` send one, is let through. Then the target's
 /// program's file, by its memory's `exe_file`, and its place in the guard
-/// map; the caller's session last.
-fn guard_signal(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
+/// map; the caller's session last, found with no lock, as `tasklist_lock` may
+/// be held.
+fn guard_signal(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums, n: &LinkNums) {
     a.op(mov(R6, R1));
     zero(a);
     a.op(load(DW, R1, R6, sn.kill_sig))
@@ -4858,7 +5058,7 @@ fn guard_signal(a: &mut Asm, k: &Kernel, f: &Fds, sn: &SignalNums) {
         .jump_imm(Cond::Eq, R8, 0, "allow");
     guard_bits(a, k, f, R8, "allow");
     a.op(alu_imm(Alu::And, R9, GUARD_FILE as i32)).jump_imm(Cond::Eq, R9, 0, "allow");
-    who(a, k, f, "allow");
+    who_unlocked(a, k, n, f, "allow");
     place_of(a);
     a.op(store_imm(W, R10, rec(record::END), record::GUARD_SIGNAL as i32))
         .op(load(DW, R1, R6, sn.kill_sig))
@@ -5164,6 +5364,7 @@ pub mod tests {
             // `security_task_kill(p, info, sig, cred)`, and
             // `security_ptrace_access_check(child, mode)`.
             signal: Ok(SignalNums { kill_task: 0, kill_sig: 16, kill_cred: 24, trace_child: 0, trace_mode: 8 }),
+            links: Ok(LinkNums { task_cgroups: 104, cset_links: 16, link_cgrp: 0, link_cset: 8, link_entry: 32, cgroup_root: 32, root_hierarchy: 24, cgroup: 2005 }),
             signals: Verdict::Refused,
             attach: Verdict::Refused,
             // `security_inode_setattr(idmap, dentry, attr)`, and `iattr`'s
@@ -5257,7 +5458,18 @@ pub mod tests {
         files: HashMap<u64, u64>,
         kctx: HashMap<u64, u64>,
         held: Rc<RefCell<i64>>,
-        /// How many times a program asked for a task's cgroup.
+        /// The head of each css_set's list of links, by which a walk of one
+        /// is counted as an ask.
+        link_heads: std::collections::HashSet<u64>,
+        /// The css_set of a task in no session, at the root of Guard's
+        /// hierarchy, and the cgroup of another hierarchy's that every css_set
+        /// has a link to.
+        outside_cset: u64,
+        elsewhere: u64,
+        /// The root of Guard's hierarchy, as each of its cgroups names it.
+        guard_root: u64,
+        /// How many times a program asked for a task's cgroup, by the kernel's
+        /// function or by walking its css_set.
         pub cgroup_asks: Rc<RefCell<u32>>,
         /// How many times a program read kernel memory by `bpf_probe_read_kernel`.
         pub probe_reads: Rc<RefCell<u32>>,
@@ -5301,6 +5513,8 @@ pub mod tests {
         pub device_raw: policy::footholds::Setting,
         /// The character majors NVMe's nodes have, none by default.
         pub dev_raw_majors: Vec<u32>,
+        /// How many instructions the last run took.
+        pub steps: usize,
     }
 
     impl World {
@@ -5383,6 +5597,10 @@ pub mod tests {
                 files: HashMap::new(),
                 kctx: HashMap::new(),
                 held: Rc::new(RefCell::new(0)),
+                link_heads: std::collections::HashSet::new(),
+                outside_cset: 0,
+                elsewhere: 0,
+                guard_root: 0,
                 cgroup_asks: Rc::new(RefCell::new(0)),
                 probe_reads: Rc::new(RefCell::new(0)),
                 rewritten: Rc::new(RefCell::new(None)),
@@ -5404,15 +5622,60 @@ pub mod tests {
                 device_capture: policy::footholds::Setting::Told,
                 device_raw: policy::footholds::Setting::Refused,
                 dev_raw_majors: Vec::new(),
+                steps: 0,
             };
+            w.guard_root = w.hierarchy(61);
+            let other = w.hierarchy(1);
+            w.elsewhere = w.cgroup_of(other, 1, 0x7001, None);
+            let top = w.cgroup(0, 1, None);
+            w.outside_cset = w.cset(&[w.elsewhere, top]);
             w.current = w.task(4242, 500, None);
             w
         }
 
-        /// A cgroup at `level` with the identifier `id`, below `parent`.
+        /// The root of the hierarchy identified `id`.
+        pub fn hierarchy(&mut self, id: u32) -> u64 {
+            let root = self.m.alloc(32);
+            self.m.put_u32(root + kernel().links.unwrap().root_hierarchy as u64, id);
+            root
+        }
+
+        /// A css_set linked to each of `cgroups`, in that order, as
+        /// `link_css_set` adds each at the tail.
+        pub fn cset(&mut self, cgroups: &[u64]) -> u64 {
+            let n = kernel().links.unwrap();
+            let cset = self.m.alloc(64);
+            let entries: Vec<u64> = cgroups
+                .iter()
+                .map(|cg| {
+                    let link = self.m.alloc(48);
+                    self.m.put_u64(link + n.link_cgrp as u64, *cg);
+                    self.m.put_u64(link + n.link_cset as u64, cset);
+                    link + n.link_entry as u64
+                })
+                .collect();
+            let head = cset + n.cset_links as u64;
+            self.m.list(head, &entries);
+            self.link_heads.insert(head);
+            cset
+        }
+
+        /// `task` pointed at `cset`.
+        pub fn in_cset(&mut self, task: u64, cset: u64) {
+            self.m.put_u64(task + kernel().links.unwrap().task_cgroups as u64, cset);
+        }
+
+        /// A cgroup of Guard's hierarchy at `level` with the identifier `id`,
+        /// below `parent`.
         pub fn cgroup(&mut self, level: u32, id: u64, parent: Option<u64>) -> u64 {
+            self.cgroup_of(self.guard_root, level, id, parent)
+        }
+
+        /// The same in the hierarchy whose root is `root`.
+        pub fn cgroup_of(&mut self, root: u64, level: u32, id: u64, parent: Option<u64>) -> u64 {
             let k = kernel().off;
             let cg = self.m.alloc(64);
+            self.m.put_u64(cg + kernel().links.unwrap().cgroup_root as u64, root);
             let kn = self.m.alloc(16);
             self.m.put_u32(cg + k.cgroup_level as u64, level);
             self.m.put_u64(cg + k.cgroup_kn as u64, kn);
@@ -5447,12 +5710,13 @@ pub mod tests {
                 self.m.put_u32(sb + k.sb_dev as u64, dev);
             }
             self.tasks.insert(nr, t);
+            self.in_cset(t, self.outside_cset);
             t
         }
 
         /// The calling task's cgroup.
         pub fn caller_in(&mut self, cg: u64) {
-            self.cgroups.insert(self.current, cg);
+            self.in_cgroup(self.current, cg);
         }
 
         /// The calling task.
@@ -5463,10 +5727,13 @@ pub mod tests {
         /// The calling task in no cgroup of Guard's, outside every session.
         pub fn caller_out(&mut self) {
             self.cgroups.remove(&self.current);
+            self.in_cset(self.current, self.outside_cset);
         }
 
         pub fn in_cgroup(&mut self, task: u64, cg: u64) {
             self.cgroups.insert(task, cg);
+            let cset = self.cset(&[self.elsewhere, cg]);
+            self.in_cset(task, cset);
         }
 
         /// A Unix socket bound to `name`, listening, recorded as `peer`'s
@@ -5613,17 +5880,20 @@ pub mod tests {
                 }),
             );
             let reads = Rc::clone(&self.probe_reads);
+            let (heads, walks) = (self.link_heads.clone(), Rc::clone(&self.cgroup_asks));
             helpers.insert(
                 k.helper.probe_read_kernel,
                 Box::new(move |m, a| {
                     *reads.borrow_mut() += 1;
+                    if heads.contains(&a[2]) {
+                        *walks.borrow_mut() += 1;
+                    }
                     assert!(a[1] <= 112, "a read of {} bytes", a[1]);
                     // As the kernel's: an address no region holds faults,
                     // the destination zeroed.
-                    let mapped = m.mapped(a[2]);
-                    let data = if mapped { m.read(a[2], a[1] as usize) } else { vec![0; a[1] as usize] };
+                    let data = m.program_read(a[2], a[1] as usize);
                     m.write(a[0], &data);
-                    if mapped { 0 } else { (-14i64) as u64 }
+                    if m.mapped(a[2]) { 0 } else { (-14i64) as u64 }
                 }),
             );
             let fam = k.off.sk_family;
@@ -5707,6 +5977,7 @@ pub mod tests {
             );
             let ran = vm::run(&code, &mut self.m, ctx, &mut helpers, &mut kfuncs).expect("the program runs");
             assert_eq!(*self.held.borrow(), 0, "every task and cgroup held was let go");
+            self.steps = ran.steps;
             ran.r0 as i64
         }
 
@@ -5856,6 +6127,7 @@ pub mod tests {
                 self.m.write(t + off as u64, &v);
             }
             self.m.put_u64(t + k.task_leader as u64, leader);
+            self.in_cset(t, self.outside_cset);
             let signal = u64::from_le_bytes(self.m.read(leader + k.task_signal as u64, 8).try_into().unwrap());
             let live = u32::from_le_bytes(self.m.read(signal + k.signal_live as u64, 4).try_into().unwrap());
             self.m.put_u32(signal + k.signal_live as u64, live + 1);
@@ -9893,6 +10165,444 @@ pub mod tests {
         }
     }
 
+    // ---- a task's cgroup found with no lock ----
+
+    /// The programs called with one of the kernel's locks held: those on
+    /// `security_ptrace_access_check`, called with the target's `alloc_lock`,
+    /// and on `security_task_kill`, called for a group with `tasklist_lock`.
+    fn under_a_lock() -> Vec<crate::outside::load::ProgSpec> {
+        let hooks = ["security_ptrace_access_check", "security_task_kill"];
+        crate::outside::load::every_program().into_iter().filter(|p| p.target.is_some_and(|t| hooks.contains(&t))).collect()
+    }
+
+    /// No program called with one of the kernel's locks held asks for a cgroup
+    /// by the kernel functions that take or may take `css_set_lock`, in either
+    /// form; each calls the functions and helpers named here and no other, so
+    /// that one added later has its locks looked at first.
+    #[test]
+    fn no_program_called_under_a_lock_asks_for_a_cgroup_by_the_kernels_function() {
+        use std::collections::BTreeSet;
+        let mut k = kernel();
+        let specs = under_a_lock();
+        assert_eq!(specs.iter().map(|p| p.name).collect::<BTreeSet<_>>(), BTreeSet::from(["attach", "gsig", "holdcont", "holdtrace", "sigdump"]));
+        let h = k.helper.clone();
+        let maps = BTreeSet::from([h.map_lookup_elem, h.map_update_elem]);
+        for lsm in [true, false] {
+            k.lsm_form = lsm;
+            for p in &specs {
+                let code = build(p.prog, &k, &fds()).expect("assembled");
+                let called = |src: u8| code.iter().filter(|i| i.code == 0x85 && i.src == src).map(|i| i.imm).collect::<BTreeSet<i32>>();
+                let (funcs, helpers) = (called(2), called(0));
+                assert!(!funcs.contains(&k.kfunc.task_get_cgroup1) && !funcs.contains(&k.kfunc.cgroup_release), "{}", p.name);
+                let judged = maps.iter().copied().chain([h.get_current_task_btf, h.get_current_pid_tgid, h.probe_read_kernel, h.ktime_get_ns, h.ringbuf_output]);
+                let (want_funcs, want_helpers): (BTreeSet<i32>, BTreeSet<i32>) = match p.prog {
+                    Prog::HoldCont | Prog::HoldTrace => (BTreeSet::new(), BTreeSet::from([h.map_lookup_elem])),
+                    Prog::Attach => (BTreeSet::from([k.kfunc.rdonly_cast, k.kfunc.task_from_pid, k.kfunc.task_release]), judged.collect()),
+                    Prog::SigDump => (BTreeSet::from([k.kfunc.rdonly_cast, k.kfunc.task_from_pid, k.kfunc.task_release]), judged.chain([h.get_func_arg]).collect()),
+                    _ => (BTreeSet::from([k.kfunc.rdonly_cast]), judged.chain([h.get_func_arg]).collect()),
+                };
+                assert_eq!((funcs, helpers), (want_funcs, want_helpers), "{}", p.name);
+            }
+        }
+    }
+
+    /// The programs that do ask by it, and so take `css_set_lock`, are on these
+    /// functions of the kernel's and no other, so that a program on another has
+    /// the locks held there looked at first.
+    ///
+    /// Three are called with a socket's spinlock held, on Linux 6.8 and 7.0. A
+    /// Unix socket's state lock (`net/unix/af_unix.c`) is held around
+    /// `security_unix_stream_connect` by `unix_stream_connect`, both sockets',
+    /// and around `security_unix_may_send` by `unix_dgram_connect`, both, and
+    /// `unix_dgram_sendmsg`, the receiver's; and an SCTP socket's
+    /// (`bh_lock_sock`, `sctp_rcv`) around `security_sctp_bind_connect` for an
+    /// address a peer adds (`sctp_process_asconf_param`). So `stream`, `netbus`,
+    /// `datagram` and `netassoc` take `css_set_lock` inside one of these. The
+    /// other order is never taken: `css_set_lock` is held in `kernel/cgroup`
+    /// alone, with interrupts off, so that the network's code never runs there
+    /// by an interrupt, and what is called inside it moves tasks between
+    /// css_sets, counts them, wakes waiters, takes a task's signal lock and its
+    /// run queue's, and marks a cgroup's files changed (`kernfs_notify`), none of which takes a socket's lock.
+    ///
+    /// The rest are called with none of the kernel's spinlocks held, but with
+    /// at most a lock that sleeps, a folder's or a socket's own.
+    #[test]
+    fn the_programs_that_ask_by_the_kernels_function_are_on_hooks_whose_locks_are_known() {
+        use std::collections::BTreeSet;
+        let k = kernel();
+        let asks = |p: &crate::outside::load::ProgSpec| build(p.prog, &k, &fds()).is_ok_and(|code| code.iter().any(|i| i.code == 0x85 && i.src == 2 && i.imm == k.kfunc.task_get_cgroup1));
+        let every = crate::outside::load::every_program();
+        let asking: Vec<_> = every.iter().filter(|p| asks(p)).collect();
+        let inside: BTreeSet<&str> = asking.iter().filter(|p| ["security_unix_stream_connect", "security_unix_may_send", "security_sctp_bind_connect"].contains(&p.target.unwrap_or(""))).map(|p| p.name).collect();
+        assert_eq!(inside, BTreeSet::from(["datagram", "netassoc", "netbus", "stream"]));
+        let hooks: BTreeSet<&str> = asking.iter().map(|p| p.target.unwrap_or(p.name)).collect();
+        let known = [
+            "inet6_bind", "inet_bind", "inet_csk_listen_start", "security_bprm_check", "security_file_open", "security_file_receive", "security_inode_link", "security_inode_mknod",
+            "security_inode_rename", "security_inode_rmdir", "security_inode_setattr", "security_inode_setxattr", "security_inode_symlink", "security_inode_unlink", "security_path_truncate",
+            "security_sctp_bind_connect", "security_socket_connect", "security_socket_listen", "security_socket_post_create", "security_socket_sendmsg", "security_socket_setsockopt",
+            "security_unix_may_send", "security_unix_stream_connect", "vfs_mknod",
+        ];
+        assert_eq!(hooks, BTreeSet::from(known));
+    }
+
+    /// The css_set is read again only after every read of the walk is done:
+    /// between the last of them and it lies an atomic operation that gives the
+    /// old value and succeeds, comparing a 0 just stored with 0, which the
+    /// kernel makes a full barrier (`Documentation/atomic_t.txt`).
+    #[test]
+    fn a_full_barrier_lies_between_a_walks_last_read_and_the_css_set_read_again() {
+        let k = kernel();
+        let cgroups = k.links.clone().unwrap().task_cgroups;
+        for (p, walks) in [(Prog::Attach, 2), (Prog::SigDump, 2), (Prog::GSig, 1)] {
+            let code = build(p, &k, &fds()).expect("assembled");
+            let reads: Vec<usize> = (0..code.len()).filter(|i| code[*i] == load(DW, R8, R7, cgroups) || code[*i] == load(DW, R1, R7, cgroups)).collect();
+            assert_eq!(reads.len(), 2 * walks, "{p:?}: each walk's first read and its last");
+            for again in reads.chunks(2).map(|r| r[1]) {
+                assert_eq!(code[again - 4..again], [store_imm(DW, R10, K8, 0), mov_imm(R0, 0), mov_imm(R1, 0), cmpxchg(R10, K8, R1)], "{p:?}");
+            }
+        }
+    }
+
+    /// A world whose caller is in Guard's cgroup `cg` and a program of
+    /// Guard's outside every session, 901: what each program that finds a
+    /// cgroup with no lock returns for the caller's act on it.
+    fn judge_each(w: &mut World) -> [i64; 3] {
+        let target = w.tasks.get(&901).copied().unwrap_or_else(|| {
+            gkeep(w, GDEV, 70, GUARD_FILE);
+            let t = w.task(901, 20, Some((GDEV, 70)));
+            let root = w.cgroup(0, 1, None);
+            w.in_cgroup(t, root);
+            t
+        });
+        let (attach, kill) = (w.args(&[target, MODE_PTRACE]), w.args(&[target, 0, 11, 0]));
+        [w.run(Prog::Attach, attach), w.run(Prog::SigDump, kill), w.run(Prog::GSig, kill)]
+    }
+    const EACH_REFUSED: [i64; 3] = [-(EPERM as i64); 3];
+
+    /// The caller's cgroup is found wherever Guard's hierarchy is in the
+    /// css_set's list, which holds one link for each hierarchy, up to the last
+    /// the walk reads; past it the caller is judged by the window map alone, as
+    /// is one whose list has no link to Guard's hierarchy, and each is counted.
+    #[test]
+    fn a_callers_cgroup_is_found_wherever_guards_hierarchy_is_in_the_list() {
+        for before in [0, 1, 2, 7, LINKS - 1, LINKS, LINKS + 5] {
+            for after in [0, 1, 3] {
+                let mut w = World::new();
+                let cg = w.cgroup(1, 0x51, None);
+                let mut list = Vec::new();
+                for i in 0..before + after {
+                    let other = w.hierarchy(100 + i as u32);
+                    // As deep, and its identifier the same, as another
+                    // hierarchy's may be.
+                    list.push(w.cgroup_of(other, 1, 0x51, None));
+                }
+                list.insert(before, cg);
+                let (me, cset) = (w.current_task(), w.cset(&list));
+                w.in_cset(me, cset);
+                let found = before < LINKS;
+                assert_eq!(judge_each(&mut w), if found { EACH_REFUSED } else { [0; 3] }, "{before} before, {after} after");
+                let r = w.records();
+                assert_eq!(r.len(), if found { 3 } else { 0 });
+                assert!(r.iter().all(|e| (e.level, e.cgid, e.window) == (1, 0x51, false)));
+                // Held by a window, the caller is judged whatever the list.
+                w.window(4242, 500);
+                assert_eq!(judge_each(&mut w), EACH_REFUSED, "{before} before, {after} after: a window's");
+                assert_eq!(unfound(&mut w), if found { (0, 0) } else { (6, 0) }, "{before} before, {after} after");
+            }
+        }
+        let mut w = World::new();
+        let (me, elsewhere) = (w.current_task(), w.elsewhere);
+        let (other, empty) = (w.cset(&[elsewhere]), w.cset(&[]));
+        for (i, (cset, what)) in [(other, "no link to Guard's hierarchy"), (empty, "an empty list"), (0, "no css_set")].into_iter().enumerate() {
+            w.in_cset(me, cset);
+            assert_eq!(judge_each(&mut w), [0; 3], "{what}");
+            assert_eq!(unfound(&mut w), (3 * (i as u64 + 1), 0), "{what}");
+        }
+        let root = w.cgroup(0, 1, None);
+        w.caller_in(root);
+        assert_eq!(judge_each(&mut w), [0; 3], "at the hierarchy's root");
+        let deep = w.cgroup(3, 0x99, None);
+        w.caller_in(deep);
+        assert_eq!(judge_each(&mut w), EACH_REFUSED, "deeper than a session is made, judged as in one");
+        assert_eq!(w.records()[0].level, 3);
+        assert_eq!(unfound(&mut w), (9, 0), "a cgroup found is not counted");
+    }
+
+    /// The callers and the targets counted as not found.
+    fn unfound(w: &mut World) -> (u64, u64) {
+        (count(w, CALLER_UNFOUND), count(w, TARGET_UNFOUND))
+    }
+
+    /// A caller two deep is judged by its own session, and a target two deep
+    /// by its own and the one around it, whatever hierarchies come first; a
+    /// target in no cgroup of Guard's, or past the links read, is in no session
+    /// and refused to one.
+    #[test]
+    fn a_session_two_deep_is_found_for_the_caller_and_for_the_target() {
+        let mut w = World::new();
+        let (a, b) = (w.hierarchy(7), w.hierarchy(8));
+        let others = [w.cgroup_of(a, 1, 0x51, None), w.cgroup_of(b, 2, 0x52, None)];
+        let agent = w.cgroup(1, 0x51, None);
+        let script = w.cgroup(2, 0x52, Some(agent));
+        let me = w.current_task();
+        let (of_agent, of_script) = (w.cset(&[others[0], others[1], agent]), w.cset(&[others[0], others[1], script]));
+        let (ta, ts, none) = (w.task(907, 10, None), w.task(908, 10, None), w.task(909, 10, None));
+        w.in_cset(ta, of_agent);
+        w.in_cset(ts, of_script);
+        w.in_cset(me, of_script);
+        assert_eq!((attach_to(&mut w, ts, 2), signal(&mut w, ts, 6)), (0, 0), "the script's own");
+        assert!(w.records().is_empty());
+        for t in [ta, none] {
+            assert_eq!((attach_to(&mut w, t, 2), signal(&mut w, t, 6)), (-i64::from(EPERM), -i64::from(EPERM)));
+        }
+        assert!(w.records().iter().all(|e| (e.level, e.cgid) == (2, 0x52)));
+        w.in_cset(me, of_agent);
+        for t in [ta, ts] {
+            assert_eq!((attach_to(&mut w, t, 2), signal(&mut w, t, 6)), (0, 0), "the agent's own, and its script's");
+        }
+        assert!(w.records().is_empty());
+        let mut long = vec![others[0]; LINKS];
+        long.push(agent);
+        let long = w.cset(&long);
+        w.in_cset(ta, long);
+        assert_eq!(unfound(&mut w), (0, 0));
+        assert_eq!((attach_to(&mut w, ta, 2), signal(&mut w, ta, 6)), (-i64::from(EPERM), -i64::from(EPERM)), "past the links read: in no session, the safe way round");
+        assert_eq!(unfound(&mut w), (0, 2), "each judgement's target counted");
+    }
+
+    /// The most a run costs: every walk of a css_set longer than is read, and
+    /// none that settles, for the caller and for the target. Each program ends
+    /// in a few thousand instructions, as it does of a list that is a ring
+    /// with no way back to its head.
+    #[test]
+    fn a_walk_ends_whatever_the_list_holds() {
+        let n = kernel().links.unwrap();
+        for ring in [false, true] {
+            let mut w = session_world();
+            let (me, other) = (w.current_task(), w.elsewhere);
+            let sets = [w.cset(&[other; LINKS + 9]), w.cset(&[other; LINKS + 9])];
+            if ring {
+                for s in sets {
+                    // The second link's next is the first again.
+                    let first = u64::from_le_bytes(w.m.read(s + n.cset_links as u64, 8).try_into().unwrap());
+                    let second = u64::from_le_bytes(w.m.read(first, 8).try_into().unwrap());
+                    w.m.put_u64(second, first);
+                }
+            }
+            w.in_cset(me, sets[0]);
+            w.window(4242, 500);
+            gkeep(&mut w, GDEV, 70, GUARD_FILE);
+            let t = w.task(905, 10, Some((GDEV, 70)));
+            w.in_cset(t, sets[0]);
+            w.m.meanwhile = Some(Box::new(move |m, addr| {
+                for (i, s) in sets.iter().enumerate() {
+                    if addr == s + n.cset_links as u64 {
+                        m.put_u64(me + n.task_cgroups as u64, sets[1 - i]);
+                        m.put_u64(t + n.task_cgroups as u64, sets[1 - i]);
+                    }
+                }
+            }));
+            let (attach, kill) = (w.args(&[t, MODE_PTRACE]), w.args(&[t, 0, 11, 0]));
+            // The caller's and the target's walks; Guard's own asks for the
+            // caller's alone.
+            for (p, ctx, walks) in [(Prog::Attach, attach, 2), (Prog::SigDump, kill, 2), (Prog::GSig, kill, 1)] {
+                assert_eq!(w.run(p, ctx), -i64::from(EPERM));
+                assert!(w.steps > walks * TRIES * LINKS * 20 && w.steps < walks * TRIES * LINKS * 40, "{p:?}: {} steps", w.steps);
+            }
+            assert_eq!(unfound(&mut w), (3, 2));
+        }
+    }
+
+    /// What is done to a css_set's links as `put_css_set_locked` and
+    /// `cgroup_destroy_root` free them: each made what `list_del` and a later
+    /// use of its memory leave, naming another css_set and a cgroup of Guard's
+    /// hierarchy that is a session's.
+    fn free_links(m: &mut Machine, cset: u64, wrong: u64) {
+        let n = kernel().links.unwrap();
+        let word = |m: &mut Machine, at: u64| u64::from_le_bytes(m.read(at, 8).try_into().unwrap());
+        let head = cset + n.cset_links as u64;
+        let mut entry = word(m, head);
+        while entry != head && m.mapped(entry) {
+            let next = word(m, entry);
+            let link = entry - n.link_entry as u64;
+            m.put_u64(link + n.link_cgrp as u64, wrong);
+            m.put_u64(link + n.link_cset as u64, 0xffff_8000_dead_0000);
+            m.put_u64(entry, 0xdead_0000_0000_0100);
+            entry = next;
+        }
+    }
+
+    /// A task moved while its links are read, its old css_set's freed under
+    /// the walk before each read of it in turn: what is found is where it is
+    /// now, never where it was nor what the freed links say.
+    #[test]
+    fn a_css_set_that_changes_once_under_the_walk_is_read_again() {
+        let n = kernel().links.unwrap();
+        // The list's head; the first link, its cgroup's root and that root's
+        // identifier; the second's, the cgroup's level, kernfs node and
+        // identifier; and the task's css_set again.
+        const READS: usize = 11;
+        for at in 1..=READS {
+            for into_session in [true, false] {
+                for (p, sig) in [(Prog::Attach, MODE_PTRACE), (Prog::SigDump, 0), (Prog::GSig, 0)] {
+                    let mut w = World::new();
+                    let (agent, root, wrong) = (w.cgroup(1, 0x51, None), w.cgroup(0, 1, None), w.cgroup(1, 0x66, None));
+                    let (from, to) = if into_session { (root, agent) } else { (agent, root) };
+                    let (me, elsewhere) = (w.current_task(), w.elsewhere);
+                    let (old, new) = (w.cset(&[elsewhere, from]), w.cset(&[elsewhere, to]));
+                    w.in_cset(me, old);
+                    gkeep(&mut w, GDEV, 70, GUARD_FILE);
+                    let target = w.task(901, 20, Some((GDEV, 70)));
+                    let ctx = w.args(&[target, sig, 11, 0]);
+                    let seen = Rc::new(RefCell::new(0));
+                    let reads = Rc::clone(&seen);
+                    let head = old + n.cset_links as u64;
+                    w.m.meanwhile = Some(Box::new(move |m, addr| {
+                        if addr == head || *reads.borrow() > 0 {
+                            *reads.borrow_mut() += 1;
+                        }
+                        if *reads.borrow() == at {
+                            m.put_u64(me + n.task_cgroups as u64, new);
+                            free_links(m, old, wrong);
+                        }
+                    }));
+                    let got = w.run(p, ctx);
+                    assert!(*seen.borrow() >= at);
+                    assert_eq!(got == -i64::from(EPERM), into_session, "read {at}, {p:?}, into a session {into_session}");
+                    assert!(w.records().iter().all(|e| (e.level, e.cgid) == (1, 0x51)), "never the freed link's");
+                }
+            }
+        }
+    }
+
+    /// A task moved at every walk: the walk ends after [`TRIES`], the caller
+    /// judged as one in no cgroup, by the window map, and a target as one in no
+    /// session, refused to a session.
+    #[test]
+    fn a_css_set_that_never_settles_ends_the_walk_as_no_cgroup() {
+        let n = kernel().links.unwrap();
+        // `task` given the other of two css_sets at each walk's first read.
+        let restless = |w: &mut World, task: u64, cg: u64| {
+            let elsewhere = w.elsewhere;
+            let sets = [w.cset(&[elsewhere, cg]), w.cset(&[elsewhere, cg])];
+            w.in_cset(task, sets[0]);
+            w.m.meanwhile = Some(Box::new(move |m, addr| {
+                for (i, s) in sets.iter().enumerate() {
+                    if addr == s + n.cset_links as u64 {
+                        m.put_u64(task + n.task_cgroups as u64, sets[1 - i]);
+                    }
+                }
+            }));
+        };
+        let mut w = session_world();
+        let (t, _) = outsider(&mut w);
+        let (me, agent) = (w.current_task(), w.cgroup(1, 0x51, None));
+        restless(&mut w, me, agent);
+        assert_eq!(attach_to(&mut w, t, 2), 0, "no cgroup, and no window: outside");
+        assert_eq!(*w.cgroup_asks.borrow(), TRIES as u32, "read so many times and no more");
+        assert_eq!(judge_each(&mut w), [0; 3]);
+        w.window(4242, 500);
+        assert_eq!(judge_each(&mut w), EACH_REFUSED, "a window's process judged by it");
+        assert_eq!(unfound(&mut w), (7, 0));
+        w.records();
+
+        let mut w = session_world();
+        let t = w.task(905, 10, None);
+        let agent = w.cgroup(1, 0x51, None);
+        restless(&mut w, t, agent);
+        assert_eq!((attach_to(&mut w, t, 2), signal(&mut w, t, 6)), (-i64::from(EPERM), -i64::from(EPERM)), "a target in no session, the safe way round");
+        assert_eq!(*w.cgroup_asks.borrow(), 2 * (1 + TRIES as u32), "the caller's once, the target's so many times");
+        assert_eq!(unfound(&mut w), (0, 2));
+    }
+
+    /// Another hierarchy mounted or removed while the links are read, the task
+    /// at the same css_set throughout: a link just added, its members not seen
+    /// yet, and one freed and used for another css_set are never taken for the
+    /// task's; one used again at this list's end leads past Guard's. The walk
+    /// starts again and finds its cgroup.
+    #[test]
+    fn a_link_added_or_freed_while_the_task_stays_is_never_taken_for_its_own() {
+        let n = kernel().links.unwrap();
+        // The list's head, which is made below.
+        const HEAD: u64 = 1;
+        for (what, cgrp, cset, next) in [
+            ("a link with no cgroup yet", Some(0), None, None),
+            ("a link with no members yet", Some(0), Some(0), Some(0)),
+            ("a link with no next yet", None, None, Some(0)),
+            ("a link freed", None, None, Some(0xdead_0000_0000_0100)),
+            ("a link used again for another css_set", None, Some(0xffff_8000_dead_0000), None),
+            ("a link used again at this list's end", None, None, Some(HEAD)),
+        ] {
+            let mut w = World::new();
+            let agent = w.cgroup(1, 0x51, None);
+            let wrong = w.cgroup(0, 1, None);
+            let (me, elsewhere) = (w.current_task(), w.elsewhere);
+            let mine = w.cset(&[elsewhere, agent]);
+            w.in_cset(me, mine);
+            let head = mine + n.cset_links as u64;
+            let first = u64::from_le_bytes(w.m.read(head, 8).try_into().unwrap()) - n.link_entry as u64;
+            let whole = w.m.read(first, 48);
+            if cset.is_some() && cgrp.is_none() {
+                w.m.put_u64(first + n.link_cgrp as u64, wrong);
+            }
+            for (at, v) in [(n.link_cgrp, cgrp), (n.link_cset, cset), (n.link_entry, next)] {
+                if let Some(v) = v {
+                    w.m.put_u64(first + at as u64, if v == HEAD { head } else { v });
+                }
+            }
+            let broken = w.m.read(first, 48);
+            let mut walks = 0;
+            w.m.meanwhile = Some(Box::new(move |m, addr| {
+                if addr == head {
+                    walks += 1;
+                    // Whole again from the second walk on.
+                    m.write(first, if walks % 2 == 0 { &whole } else { &broken });
+                }
+            }));
+            assert_eq!(judge_each(&mut w), EACH_REFUSED, "{what}");
+            assert!(w.records().iter().all(|e| (e.level, e.cgid) == (1, 0x51)), "{what}");
+            assert_eq!(unfound(&mut w), (0, 0), "{what}");
+        }
+    }
+
+    /// The walk's numbers from the kernel's BTF, and a kernel that lacks one,
+    /// or whose links are longer than the room for them: the three programs
+    /// that need them are not built, each missing name said, and every other is.
+    #[test]
+    fn a_kernel_whose_btf_lacks_a_link_member_builds_none_of_the_three_and_says_which() {
+        // The hooks' arguments are read apart from these, and given here.
+        let read = |omit: &str| Kernel { signal: kernel().signal, ..Kernel::from_btf(&Btf::parse(&kernel_blob(omit)).unwrap(), 61, 10_000_000).expect("the other programs' numbers") };
+        let k = read("");
+        let n = k.links.clone().expect("every name the walk needs");
+        assert_eq!((n.task_cgroups, n.cset_links, n.link_cgrp, n.link_cset, n.link_entry), (2900, 320, 0, 8, 32));
+        assert_eq!((n.cgroup_root, n.root_hierarchy), (312, 12));
+        assert!(n.cgroup > 0 && n.size() == LINK_MAX);
+        let three = [Prog::SigDump, Prog::Attach, Prog::GSig];
+        for p in three {
+            assert!(build(p, &k, &fds()).is_ok(), "{p:?}: {:?}", build(p, &k, &fds()).err());
+        }
+        for (omit, said) in [
+            ("task_struct.cgroups", "task_struct.cgroups"),
+            ("css_set.cgrp_links", "css_set.cgrp_links"),
+            ("list_head.next", "list_head.next"),
+            ("cgrp_cset_link.cgrp", "cgrp_cset_link.cgrp"),
+            ("cgrp_cset_link.cset", "cgrp_cset_link.cset"),
+            ("cgrp_cset_link.cgrp_link", "cgrp_cset_link.cgrp_link"),
+            ("cgroup.root", "cgroup.root"),
+            ("cgroup_root.hierarchy_id", "cgroup_root.hierarchy_id"),
+            ("a long cgrp_cset_link", "cgrp_cset_link's members within 40 bytes"),
+        ] {
+            let k = read(omit);
+            let missing = k.links.as_ref().expect_err("no walk");
+            assert!(missing.iter().any(|m| m == said), "{omit}: {missing:?}");
+            for p in three {
+                let why = build(p, &k, &fds()).expect_err("not built");
+                assert!(why.contains("this kernel's BTF lacks") && why.contains(said), "{why}");
+            }
+            assert!([Prog::HoldCont, Prog::HoldTrace, Prog::ProcOpen, Prog::Stream].iter().all(|p| build(*p, &k, &fds()).is_ok()), "{omit}: the others stand");
+        }
+    }
+
     // ---- R-046's program for a run from an open file ----
 
     /// A `struct linux_binprm` holding `name` as the kernel keeps a program's
@@ -11299,9 +12009,14 @@ pub mod tests {
         let names = b.aggregate(5, "", 16, &[("__d_name", qstr, 0), ("d_name", qstr, 0)], omit);
         b.st("dentry", 200, &[("d_parent", ptr, 24), ("", names, 32), ("d_inode", ptr, 48)], omit);
         let css = b.st("cgroup_subsys_state", 200, &[("cgroup", ptr, 0), ("parent", ptr, 96)], omit);
-        b.st("cgroup", 2000, &[("self", css, 0), ("kn", ptr, 288), ("level", int, 300)], omit);
+        b.st("cgroup", 2000, &[("self", css, 0), ("kn", ptr, 288), ("level", int, 300), ("root", ptr, 312)], omit);
+        let list = b.st("list_head", 16, &[("next", ptr, 0), ("prev", ptr, 8)], omit);
+        b.st("cgroup_root", 3000, &[("kf_root", ptr, 0), ("hierarchy_id", int, 12)], omit);
+        b.st("css_set", 500, &[("subsys", ptr, 0), ("cgrp_links", list, 320)], omit);
+        let pad = if omit == "a long cgrp_cset_link" { 64 } else { 0 };
+        b.st("cgrp_cset_link", 48, &[("cgrp", ptr, 0), ("cset", ptr, 8), ("cset_link", list, 16), ("cgrp_link", list, 32 + pad)], omit);
         b.st("kernfs_node", 128, &[("id", long, 72)], omit);
-        b.st("task_struct", 9000, &[("mm", ptr, 2000), ("group_leader", ptr, 2400), ("tgid", int, 2504), ("start_boottime", long, 2600), ("signal", ptr, 2700), ("thread_pid", ptr, 2800), ("self_exec_id", long, 3000)], omit);
+        b.st("task_struct", 9000, &[("mm", ptr, 2000), ("group_leader", ptr, 2400), ("tgid", int, 2504), ("start_boottime", long, 2600), ("signal", ptr, 2700), ("thread_pid", ptr, 2800), ("cgroups", ptr, 2900), ("self_exec_id", long, 3000)], omit);
         b.st("signal_struct", 1000, &[("live", int, 4)], omit);
         b.st("mm_struct", 1500, &[("exe_file", ptr, 1000)], omit);
         let path = b.st("path", 16, &[("mnt", ptr, 0), ("dentry", ptr, 8)], omit);
@@ -12408,14 +13123,16 @@ pub mod tests {
 
     /// A hostile name or a null where a program expects a pointer costs no
     /// more than the program's own length: every guard program is a straight
-    /// run of instructions with no jump backward, the longest of them well
+    /// run of instructions with no jump backward, but for the signal program's
+    /// counted walk of a css_set's links, the longest of them well
     /// under the interpreter's bound, and a dentry whose name is a mebibyte
     /// long is read for at most the record's room of it.
     #[test]
     fn the_guard_programs_are_bounded_and_a_hostile_name_is_cut_to_the_records_room() {
         let (k, f) = (kernel(), fds());
-        // No cycle among the instructions: each run takes each at most once.
-        let acyclic = |code: &[Insn]| {
+        // The jumps that go back to an instruction on the way to them: with
+        // none, each run takes each instruction at most once.
+        let loops = |code: &[Insn]| {
             let next = |pc: usize| -> Vec<usize> {
                 let i = code[pc];
                 let target = (pc as i64 + 1 + i64::from(i.off)) as usize;
@@ -12431,6 +13148,7 @@ pub mod tests {
             // 0 unseen, 1 on the path, 2 done.
             let mut state = vec![0u8; code.len()];
             let mut path: Vec<(usize, Vec<usize>)> = vec![(0, next(0))];
+            let mut back = Vec::new();
             state[0] = 1;
             while let Some((pc, todo)) = path.last_mut() {
                 let pc = *pc;
@@ -12440,22 +13158,26 @@ pub mod tests {
                         path.pop();
                     }
                     Some(n) if n >= code.len() || state[n] == 2 => {}
-                    Some(n) if state[n] == 1 => return false,
+                    Some(n) if state[n] == 1 => back.push((pc, n)),
                     Some(n) => {
                         state[n] = 1;
                         path.push((n, next(n)));
                     }
                 }
             }
-            true
+            back
         };
         for p in [Prog::GUnlink, Prog::GRmdir, Prog::GRename, Prog::GSetattr, Prog::GGone, Prog::GSig] {
             let code = build(p, &k, &f).expect("assembled");
-            assert!(acyclic(&code), "{p:?}: a loop");
+            // The signal program's walk of a css_set's links goes back in two
+            // places, each counted (`cgroup_unlocked`): for the next link, and
+            // to start again. No other goes back.
+            let back = loops(&code);
+            assert_eq!(back.len(), if p == Prog::GSig { 2 } else { 0 }, "{p:?}: {back:?}");
             assert!(code.len() < 1000, "{p:?} is {} instructions", code.len());
         }
         let looped = [Insn { code: 0xb7, dst: 0, src: 0, off: 0, imm: 0 }, Insn { code: 0x05, dst: 0, src: 0, off: -2, imm: 0 }, Insn { code: 0x95, dst: 0, src: 0, off: 0, imm: 0 }];
-        assert!(!acyclic(&looped), "a program that loops is found");
+        assert_eq!(loops(&looped), [(1, 0)], "a program that loops is found");
         let mut w = gworld(Caller::Session);
         let inode = w.inode(GDEV, 70, PLAIN);
         let dentry = w.dentry(b"setup.conf", Some(inode), None);

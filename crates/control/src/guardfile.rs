@@ -673,6 +673,37 @@ mod tests {
         assert!(GuardsFile::default().add_host(script).is_err(), "never a script's kind");
     }
 
+    /// A file written with every field there is holds none but these: a Guard
+    /// that knows no other refuses the whole file for one more.
+    #[test]
+    fn a_file_written_whole_holds_only_the_fields_of_version_1() {
+        fn keys(v: &serde_json::Value, into: &mut std::collections::BTreeSet<String>) {
+            match v {
+                serde_json::Value::Object(o) => o.iter().for_each(|(k, v)| {
+                    into.insert(k.clone());
+                    keys(v, into);
+                }),
+                serde_json::Value::Array(a) => a.iter().for_each(|v| keys(v, into)),
+                _ => {}
+            }
+        }
+        let s = || Some("s".to_owned());
+        let f = GuardsFile {
+            version: VERSION,
+            pause_until_unix: Some(1),
+            exceptions: vec![Entry { device: 1, inode: 2, expires_unix: 3, platform: s(), team: s(), id: s(), cdhash: s(), session: s(), path: s(), granted_unix: Some(1), boot: s(), uid: Some(501) }],
+            resumes: vec![Resume { session: "s".into(), at_ms: 1, trip_ms: Some(1) }],
+            hosts: vec![HostEntry { host: "h".into(), expires_unix: 3, session: s(), kind: s(), granted_unix: Some(1), boot: s(), uid: Some(501) }],
+        };
+        let mut found = Default::default();
+        keys(&serde_json::from_str(&f.to_json()).unwrap(), &mut found);
+        let known = [
+            "at_ms", "boot", "cdhash", "device", "exceptions", "expires_unix", "granted_unix", "host", "hosts", "id", "inode", "kind", "path", "pause_until_unix", "platform", "resumes", "session",
+            "team", "trip_ms", "uid", "version",
+        ];
+        assert_eq!(found.iter().map(String::as_str).collect::<Vec<_>>(), known);
+    }
+
     #[test]
     fn pruning_drops_what_has_ended() {
         let mut f = GuardsFile {

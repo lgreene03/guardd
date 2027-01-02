@@ -19,25 +19,40 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - Writing to startup items, shell profiles, shell history and login records, a browser’s installed extensions, the extensions of Visual Studio Code, VSCodium, Cursor, Windsurf and JetBrains’ editors, another agent’s list of MCP servers in your home, a VPN’s settings, and on Linux the boot files in `/boot`.
 - For install and build scripts, writing the files agents read as their instructions, such as `CLAUDE.md`, and reading a private key left in your home.
 - On macOS, changing the Mac’s own settings, such as its firewall, and writing to, moving or deleting its logs.
+- On Linux, writing to the settings of well-known security products, mail servers and their filters, snapshot tools and the login screen’s list of accounts, and to more files that a desktop session starts from. A package that ships such a file is installed from your own terminal.
 - Opening a disk’s device for writing. On macOS, `hdiutil` and `diskutil image` can still make a disk image.
-- On macOS, an install or build script’s changes to an application in `/Applications` or `~/Applications`.
+- On macOS, an install or build script’s changes to an installed application, to the folders programs share libraries from, and to what the Dock holds. An application is covered wherever it is kept, but for the project, a folder the session made, and temporary, build and cache folders.
+- On macOS, `installer`, which installs a package, to install and build scripts and code from outside, since the package’s own scripts run as root outside the session.
 - `sudo` and the other usual ways to root.
 - Changing or stopping Guard.
 - Changing many files outside the project at once.
+- An `rm` of a whole home folder, of a folder above one, or of a standard folder in one, such as `Documents`. It is refused before it starts, so nothing is deleted; on Linux this needs an `rm` that uses shared libraries, as nearly all do. Only `rm` is judged this way.
 
 ### Told by default
 
-- Connections to new servers, and large amounts sent.
+- Connections to new servers, and large amounts sent. A well-known port is named for what it is, such as a mail server’s, a screen-sharing or a file-transfer port; on Linux so is a pasted-text site, a chat or webhook service or a file-storage service on a short list, once for each kind in a session.
+- On macOS, a session that opens another computer’s screen or a file server, by an address such as `vnc://` or `smb://` or by a saved location file. Where Guard watches code from outside, it tells you of that code’s too and does not refuse it.
 - A session that renames 20 of your files within an hour to add the same ending, as ransomware does, in its project or in your home folder, once in a session.
 - A session’s first read from and first write to each removable disk or network share outside its project.
 - On Linux, a session that opens a raw or packet socket, as a tool that watches the network does, once in a session.
 - Changes to editor settings, MCP server lists and git hooks in the project.
-- On macOS, an agent’s changes to an installed application, once for each application in a session.
-- Files and programs with misleading names.
+- On macOS, an agent’s changes to an installed application in any of the places covered, once for each application in a session.
+- On macOS, a library an agent puts in `/Library/Frameworks`, `~/Library/Frameworks`, `/usr/local/lib` or Homebrew’s folders, once for each place in a session, and its change to what the Dock holds, once in a session.
+- On macOS, a package an agent has the system install, and a program a session starts with libraries set to be loaded into it, once in a session for each set of libraries.
+- Files and programs with misleading names, and on macOS a copy of a system program signed again under another name, and a program whose signature claims to be Apple’s.
+- On Linux, a session’s changes to the system’s programs and libraries, to installed applications, and, by a program other than the browser, to a browser profile’s settings, once for each kind in a session; and what a package manager installs or changes, once in a session.
+- On Linux, a session’s changes in `~/Mail` or `~/mail`, which can be a project, once in a session. Reading the mail there is refused to any session that does not work in that folder.
+- On Linux, a session’s removal of a security tool’s settings or of a backup, once for each in a session.
 - On macOS, a session’s removal of the mark that has macOS check a downloaded file before it opens, outside its project, once for each folder or application in a session.
 - On macOS, a session’s signal that ends or pauses a program outside it, such as a server in another terminal, once for each program in a session.
 - On Linux, a command that changes the firewall, the audit’s rules or SELinux’s mode, and on both systems one that changes a kernel setting.
 - A browser, or an application built on one, given a flag that has it start another program.
+- A command that gives a file a set-ID bit or a capability, lets every account write to it, changes its access list, the mark that locks it or its owner, or gives it a time other than now, and one that sets the machine’s clock, once for each kind in a session. `chmod +x`, `chmod 755` and a plain `touch` are not told.
+- On macOS, a file hidden from the Finder, a volume mounted where it is not easily seen, and an encrypted disk image made by `hdiutil`.
+- A command that makes or changes an account in a directory, such as `net`, `kadmin` or `ldapmodify`, a program that guesses sign-ins, and a command that stops a well-known security program.
+- A program that lets another machine control this one, such as TeamViewer, AnyDesk or a VNC server, once for each in a session.
+- On Linux, a command that gives programs started later a loader variable, such as `LD_PRELOAD`, or a `PATH`.
+- On Linux, a command that keeps the machine from sleeping or its screen from locking.
 - On Linux, a command that deletes a snapshot kept by btrfs, ZFS, LVM, Snapper or Timeshift.
 - On Linux, a session’s change to the machine’s accounts or groups, its PAM modules, its list of trusted certificates, or the systemd units and udev rules its packages install, once for each of the five in a session.
 - A session’s first sign-in over SSH to each host, but for a code forge you have used before.
@@ -54,10 +69,16 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 ### Commands and app
 
 - `guard status`, `log`, `coverage`, `self-test`, `exposure`, `tripwire` and `diagnose`.
+- `guard why`, for a command that failed: what Guard refused in the last ten minutes and how to go on, or the last refusal before that. `sudo guard why` reads the decision log too, and says so where Guard refused nothing in that time.
+- `sudo guard log` shows the pauses and exceptions among the blocks: when each was given, ended or ran out, and for an exception who gave it and what it covers. The decision log records each at every level.
+- The decision log says when each session ended: at every level on Linux, and at the levels `sessions` and `all` on macOS.
+- `sudo guard log --session` names the package, with its version, that an npm, pnpm or Yarn install script or a Cargo build script says it belongs to, where the decision log keeps the script’s start. Guard does not check it, and no rule uses it.
+- `guard --version`, and for a mistyped command one line that names the nearest.
 - `guard allow` for one file for up to eight hours, and `guard pause` for up to four.
 - A phrase of four words that marks Guard’s own password prompts.
 - Notifications on both systems, and a menu bar app on macOS.
-- Hooks that tell Claude Code and Codex why something was refused.
+- Hooks that tell Claude Code and Codex what was refused and why, and ask them to leave that step if it failed, go on with the rest and tell you. Where an install or build script was refused, they say so. No message about a refusal gives a session a command that allows, pauses or resumes anything, and `guard help` leaves those commands out there.
+- `guard coverage` says when each of those hooks last asked, or that it did not in the agent’s last session, as where a company’s own Claude Code settings leave it out.
 
 ### Installing
 

@@ -7,7 +7,8 @@
 
 use std::path::{Path, PathBuf};
 
-use control::protocol::Status;
+use control::protocol::{HookAsked, Status};
+use model::AgentKind;
 use policy::{Consumer, Identity};
 use serde::Serialize;
 
@@ -509,7 +510,7 @@ fn session_tools_gaps(i: &Inputs<'_>) -> Vec<String> {
     vec![
         "What a session runs (R-103): a program is known by its file's name, or on macOS by the name it was signed under too, so a copy signed again, or on Linux renamed, is not told, and what a command does by its arguments and the pipe between \
          two programs, so the same act by another tool, inside a shell or a program, or with a third program between the two is not told. Ordinary work can be told, an \
-         installer run as curl piped into sh, a load test, or a tool installed from /tmp into /usr/local/bin among it. Nothing is refused."
+         installer run as curl piped into sh, a load test, a chmod 777, a touch -d in a build that sets its files' times, or a tool installed from /tmp into /usr/local/bin among it. Nothing is refused."
             .to_owned(),
     ]
 }
@@ -567,21 +568,20 @@ pub struct Row {
 }
 
 /// The agent's own defence, which Guard cannot impose, since only the
-/// developer adds keys.
+/// developer adds keys. Not said to a session.
 const DESTINATION_CONSTRAINTS: &str = "To limit where a key may sign in at all, add it with ssh-add -h, naming the hosts and the hops \
      it may be used through, which your agent then enforces for everyone (OpenSSH's destination constraints).";
 
 /// How a session still uses the SSH agent: through Guard's SSH agent where
 /// it is on, which refuses its forwarding, or as R-007 alone lets it.
-fn agent_why(fronted: bool) -> String {
-    match fronted {
-        true => format!(
-            "Only ssh may connect to the SSH agent from a session, and only through Guard's SSH agent, which lets each of a session's \
+fn agent_why(fronted: bool, in_session: bool) -> String {
+    let how = match fronted {
+        true => "Only ssh may connect to the SSH agent from a session, and only through Guard's SSH agent, which lets each of a session's \
              ssh processes sign in once and refuses its forwarding, and adding, removing or locking keys. A session's ssh still signs \
-             in as you where it likes, and a far side it reaches through a socket it forwards may have one sign-in. {DESTINATION_CONSTRAINTS}"
-        ),
-        false => format!("{} {DESTINATION_CONSTRAINTS}", why_bypassable("R-007", Some("ssh")).unwrap_or_default()),
-    }
+             in as you where it likes, and a far side it reaches through a socket it forwards may have one sign-in.",
+        false => why_bypassable("R-007", Some("ssh")).unwrap_or_default(),
+    };
+    if in_session { how.to_owned() } else { format!("{how} {DESTINATION_CONSTRAINTS}") }
 }
 
 /// How an agent can still use a credential it cannot read, by the rule's
@@ -648,10 +648,11 @@ pub struct AgentLine {
     pub text: String,
 }
 
-/// A line that is either fine or a gap: a tested version, a hook in place.
+/// A line that is either fine or a gap, or where that is not known, neither:
+/// a tested version, a hook in place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Note {
-    pub ok: bool,
+    pub ok: Option<bool>,
     pub text: String,
 }
 
@@ -864,31 +865,45 @@ impl Hook {
     }
 }
 
-/// Whether each agent is told why a block happened.
-pub fn hook_notes(claude: Hook, codex: Hook) -> [Note; 2] {
+/// Whether an agent's hook, installed, has run, as far as `st` says. Its being
+/// installed shows nothing of that: an agent's other settings can leave it out.
+fn hook_asked(agent: &str, kind: AgentKind, st: Option<&Status>) -> Note {
+    let asked = st.and_then(|s| s.hooks.as_ref()).map(|all| all.iter().find(|h| h.kind == kind));
+    let (ok, text) = match asked {
+        Some(Some(HookAsked { last_unix: Some(t), in_last_session, .. })) => {
+            let but = if *in_last_session { "" } else { ", but not in this agent's last session" };
+            (Some(*in_last_session), format!("installed, last asked {}{but}", time::stamp(*t)))
+        }
+        Some(Some(_)) => (Some(false), "installed, but not run in this agent's last session. It runs at a tool call".to_owned()),
+        Some(None) => (None, "installed, but not seen to run since Guard started".to_owned()),
+        None => (None, "installed. Whether it runs is not known here".to_owned()),
+    };
+    Note { ok, text: format!("Guard's hook for {agent}: {text}.") }
+}
+
+/// Whether each agent has Guard's hook, which tells it why a block happened,
+/// and whether the hook has run.
+pub fn hook_notes(claude: Hook, codex: Hook, st: Option<&Status>) -> [Note; 2] {
     let unclear = |agent: &str, path: &str| {
         format!("Whether {agent} is told why a block happened is not known: {path} cannot be read, or holds Guard's hook in a form guard coverage does not read.")
     };
     let claude = match claude {
-        Hook::Installed => Note { ok: true, text: "Claude Code is told why each block happened, through Guard's hook.".to_owned() },
-        Hook::Unclear => Note { ok: false, text: unclear("Claude Code", "managed-settings.d/50-guard.json") },
+        Hook::Installed => hook_asked("Claude Code", AgentKind::ClaudeCode, st),
+        Hook::Unclear => Note { ok: Some(false), text: unclear("Claude Code", "managed-settings.d/50-guard.json") },
         Hook::NotGuards | Hook::Missing => {
-            Note { ok: false, text: "Claude Code is NOT told why a block happened: Guard's hook is not in its managed settings.".to_owned() }
+            Note { ok: Some(false), text: "Claude Code is NOT told why a block happened: Guard's hook is not in its managed settings.".to_owned() }
         }
     };
     let codex = match codex {
-        Hook::Installed => Note {
-            ok: true,
-            text: "Codex is told why each block happened, through Guard's hook in its managed requirements.".to_owned(),
-        },
-        Hook::Unclear => Note { ok: false, text: unclear("Codex", CODEX_REQUIREMENTS) },
+        Hook::Installed => hook_asked("Codex", AgentKind::Codex, st),
+        Hook::Unclear => Note { ok: Some(false), text: unclear("Codex", CODEX_REQUIREMENTS) },
         Hook::NotGuards => Note {
-            ok: false,
+            ok: Some(false),
             text: "Codex is NOT told why a block happened: /etc/codex/requirements.toml is not Guard's and does not run its hook, so Guard left it alone."
                 .to_owned(),
         },
         Hook::Missing => Note {
-            ok: false,
+            ok: Some(false),
             text: "Codex is NOT told why a block happened: Guard's hook is not in its managed requirements.".to_owned(),
         },
     };
@@ -1090,9 +1105,10 @@ pub(crate) fn homebrews(tool: &str, real: &Path) -> bool {
     REBOUND.contains(&tool) && ["/opt/homebrew/Cellar", "/opt/homebrew/Caskroom", "/usr/local/Cellar", "/usr/local/Caskroom"].iter().any(|b| real.starts_with(b))
 }
 
-/// What says how to bind `tool`'s build at `real`, where it can be.
-fn how_bound(tool: &str, real: &Path, sig: Option<&Sig>) -> String {
-    match homebrews(tool, real) && sig.is_some_and(|s| s.adhoc) {
+/// What says how to bind `tool`'s build at `real`, where it can be. Binding it
+/// lets a session use it, so a session is not told how.
+pub(crate) fn how_bound(st: &Status, tool: &str, real: &Path, sig: Option<&Sig>) -> String {
+    match st.caller.session.is_none() && homebrews(tool, real) && sig.is_some_and(|s| s.adhoc) {
         true => format!("; {} binds it, if you installed it yourself", bind_command(tool)),
         false => String::new(),
     }
@@ -1129,7 +1145,7 @@ fn bound_use(i: &Inputs<'_>, st: &Status, name: &str) -> (State, String) {
     }
     let tool = tool_of(name);
     if bound.is_empty() {
-        let how = on_path(&i.path_dirs, tool).map(real_program).filter(|r| homebrews(tool, r)).map_or(String::new(), |r| how_bound(tool, &r, (i.sig)(&r).as_ref()));
+        let how = on_path(&i.path_dirs, tool).map(real_program).filter(|r| homebrews(tool, r)).map_or(String::new(), |r| how_bound(st, tool, &r, (i.sig)(&r).as_ref()));
         return (State::Blocked, format!("Blocked: no {tool} is bound, so nothing in a session can use it{how}"));
     }
     let Some(path) = on_path(&i.path_dirs, tool) else {
@@ -1157,7 +1173,7 @@ fn bound_use(i: &Inputs<'_>, st: &Status, name: &str) -> (State, String) {
                 "Blocked for {}: it is {}, not the {tool} Guard binds, so agents' runs of it cannot read the credential{}",
                 path.display(),
                 sig.describe(),
-                how_bound(tool, &real, Some(&sig))
+                how_bound(st, tool, &real, Some(&sig))
             ),
         ),
         None => (State::Unknown, format!("Unknown: cannot read the signature of {}", real.display())),
@@ -1268,7 +1284,7 @@ pub fn view(i: &Inputs<'_>) -> View {
             };
             let mut r = row(what, rule, consumer, (State::None, "-".to_owned()), (state, used));
             if r.why.is_some() {
-                r.why = Some(agent_why(i.ssh_agent));
+                r.why = Some(agent_why(i.ssh_agent, i.status.is_some_and(|s| s.caller.session.is_some())));
             }
             r
         })
@@ -1363,10 +1379,10 @@ pub fn view(i: &Inputs<'_>) -> View {
     versions.sort_by_key(|v| version_key(v));
     if let Some(latest) = versions.last() {
         notes.push(if TESTED_CLAUDE.contains(&latest.as_str()) {
-            Note { ok: true, text: format!("Claude Code {latest} is a version Guard has been tested with.") }
+            Note { ok: Some(true), text: format!("Claude Code {latest} is a version Guard has been tested with.") }
         } else {
             Note {
-                ok: false,
+                ok: Some(false),
                 text: format!(
                     "Claude Code {latest} has not been tested with Guard (tested: {}). It is recognised by its signing \
                      identity, which has held across versions so far.",
@@ -1375,7 +1391,7 @@ pub fn view(i: &Inputs<'_>) -> View {
             }
         });
     }
-    notes.extend(hook_notes(i.claude_hook, i.codex_hook));
+    notes.extend(hook_notes(i.claude_hook, i.codex_hook, i.status));
 
     View {
         running: i.status.is_some(),
@@ -1557,7 +1573,7 @@ pub fn read_sig(path: &Path) -> Option<Sig> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use control::protocol::{Caller, GuardsSource, GuardsView};
 
@@ -1611,6 +1627,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         }
     }
 
@@ -1664,7 +1681,7 @@ mod tests {
         })
     }
 
-    fn inputs<'a>(st: Option<&'a Status>, dir: &Path, sig: &'a dyn Fn(&Path) -> Option<Sig>) -> Inputs<'a> {
+    pub(crate) fn inputs<'a>(st: Option<&'a Status>, dir: &Path, sig: &'a dyn Fn(&Path) -> Option<Sig>) -> Inputs<'a> {
         Inputs {
             status: st,
             now_unix: 1_000,
@@ -2322,7 +2339,7 @@ mod tests {
         st.consumers.push(format!("gh:cdhash:{hash}"));
         let lines = unbound_tools(&st, &dirs, &cellar, &adhoc);
         assert!(lines.len() == 2 && lines.iter().all(|l| !l.starts_with("gh ")), "{lines:?}");
-        let how = |tool, at: &str, s: Option<Sig>| how_bound(tool, Path::new(at), s.as_ref());
+        let how = |tool, at: &str, s: Option<Sig>| how_bound(&st, tool, Path::new(at), s.as_ref());
         assert_eq!(how("gh", "/usr/local/Cellar/gh/2.0/bin/gh", adhoc(Path::new(""))), format!("; {BIND_TOOLS} --gh binds it, if you installed it yourself"));
         for (tool, at, s) in [
             ("gh", "/usr/local/bin/gh", adhoc(Path::new(""))),
@@ -2332,6 +2349,8 @@ mod tests {
         ] {
             assert_eq!(how(tool, at, s), "", "{tool} {at}");
         }
+        let inside = Status { caller: Caller { uid: 501, session: Some("800.1".into()), kind: Some(model::AgentKind::ClaudeCode) }, ..st.clone() };
+        assert_eq!(how_bound(&inside, "gh", Path::new("/usr/local/Cellar/gh/2.0/bin/gh"), adhoc(Path::new("")).as_ref()), "", "never in a session");
     }
 
     /// The cloud, cluster and container rows: Terraform bound by its team,
@@ -2529,8 +2548,26 @@ mod tests {
         assert_eq!(Hook::read(&path, HookFile::Codex), Hook::Unclear);
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(&dir).unwrap();
-        let notes = hook_notes(Hook::Unclear, Hook::Unclear);
-        assert!(notes.iter().all(|n| !n.ok && n.text.contains("is not known") && !n.text.contains("NOT")), "{notes:?}");
+        let notes = hook_notes(Hook::Unclear, Hook::Unclear, None);
+        assert!(notes.iter().all(|n| n.ok == Some(false) && n.text.contains("is not known") && !n.text.contains("NOT")), "{notes:?}");
+    }
+
+    /// The file alone never has an agent said to be told: only its hook's
+    /// having asked does, and then when.
+    #[test]
+    fn an_installed_hook_is_said_to_have_asked_only_where_it_has() {
+        let said = |hooks: Option<Vec<HookAsked>>| hook_notes(Hook::Installed, Hook::Installed, Some(&Status { hooks, ..status() }));
+        let asked = |kind, last_unix, in_last_session| HookAsked { kind, last_unix, in_last_session };
+        let [claude, codex] = said(Some(vec![asked(AgentKind::ClaudeCode, Some(1_000), true), asked(AgentKind::Codex, Some(900), false)]));
+        assert_eq!(claude, Note { ok: Some(true), text: format!("Guard's hook for Claude Code: installed, last asked {}.", time::stamp(1_000)) });
+        assert_eq!(codex, Note { ok: Some(false), text: format!("Guard's hook for Codex: installed, last asked {}, but not in this agent's last session.", time::stamp(900)) });
+        let [claude, codex] = said(Some(vec![asked(AgentKind::ClaudeCode, None, false)]));
+        assert_eq!(claude, Note { ok: Some(false), text: "Guard's hook for Claude Code: installed, but not run in this agent's last session. It runs at a tool call.".into() });
+        // An agent never used is neither fine nor a gap.
+        assert!(codex.ok.is_none() && codex.text.contains("not seen to run since Guard started"), "{codex:?}");
+        for notes in [said(None), hook_notes(Hook::Installed, Hook::Installed, None)] {
+            assert!(notes.iter().all(|n| n.ok.is_none() && n.text.ends_with("Whether it runs is not known here.") && !n.text.contains("told")), "{notes:?}");
+        }
     }
 
     #[test]

@@ -313,7 +313,7 @@ pub(super) fn short_value<'a>(arg: &'a str, letters: &str) -> Option<(char, &'a 
 
 /// What `args` holds beside options: each of `long`, and of the short options
 /// `letters`, takes a value, the next argument where it is not in its own.
-fn operands<'a>(args: &'a [String], letters: &str, long: &[&str]) -> Vec<&'a str> {
+pub(super) fn operands<'a>(args: &'a [String], letters: &str, long: &[&str]) -> Vec<&'a str> {
     let mut found = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -847,7 +847,7 @@ fn stops_a_unit(name: &str, args: &[String], units: &[&str]) -> bool {
 
 /// Whether `auditctl` is told to change what the kernel's audit records, and
 /// not to list it, or the service that writes the audit log is stopped.
-fn changes_the_audit(name: &str, args: &[String]) -> bool {
+pub(super) fn changes_the_audit(name: &str, args: &[String]) -> bool {
     if stops_a_unit(name, args, &["auditd"]) {
         return true;
     }

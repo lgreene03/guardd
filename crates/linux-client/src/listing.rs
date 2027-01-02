@@ -344,13 +344,13 @@ struct Pass<'s, 'a> {
 impl Pass<'_, '_> {
     fn classify(&mut self, h: &Holder, j: Judged, script: Option<&str>, at: &[usize]) -> bool {
         let mut listed = false;
+        let patterns = policy::listen::Patterns::read(&h.path, &h.args, script);
         for &i in at {
             let s = self.waiting[i];
             let mut class = policy::listen::classify_linux(&LinuxListener {
                 pid: h.pid,
                 path: &h.path,
-                args: &h.args,
-                script,
+                patterns,
                 tcp: s.proto == Proto::Tcp,
                 local: s.local,
                 root_alone: j.root_alone,
@@ -1814,6 +1814,29 @@ mod tests {
         let walk = Walk { held: vec![(901, shared.clone()), (902, shared)], processes: 2, whole: true, ..Walk::default() };
         let l = build(&many, true, &walk, &src, Instant::now() + Duration::from_secs(60), 1, Duration::ZERO);
         assert!(!l.whole && l.notes.iter().any(|n| n.contains("More processes hold these sockets than the listing reads")), "{:?}", l.notes);
+    }
+
+    /// A program with many arguments and many sockets does not use up the
+    /// listing's time, in which the others are still to be read.
+    #[test]
+    fn a_holders_arguments_are_read_once_for_all_its_sockets() {
+        let inet = |i: u32| Inet {
+            proto: Proto::Tcp,
+            local: format!("0.0.0.0:{}", 20_000 + i).parse().unwrap(),
+            foreign: "0.0.0.0:0".parse().unwrap(),
+            state: crate::inet::LISTEN,
+            uid: 1000,
+            inode: 100_000 + i,
+        };
+        let sockets: Vec<Inet> = (0..2_000).map(inet).collect();
+        let walk = Walk { held: vec![(900, (0..2_000).map(|i| 100_000 + i).collect())], processes: 1, whole: true, ..Walk::default() };
+        let holder = |pid: u32| Some(Holder { pid, ppid: 1, uid: 1000, start: 7, path: "/home/dev/srv".into(), args: vec!["x".into(); 20_000], ..Holder::default() });
+        let ssh = BTreeSet::new();
+        let src = Sources { holder: &holder, judge: &by_path, parent: &|_| None, lineage: &no_lineage, start_of: &|_| Some(7), threads: &no_threads, ssh_ports: &ssh };
+        let start = Instant::now();
+        let l = build(&sockets, true, &walk, &src, start + Duration::from_secs(60), 1, Duration::ZERO);
+        assert_eq!(l.listeners.len(), MAX_KEPT.min(2_000), "{:?}", l.notes);
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
     }
 
     /// A process's arguments are read to a bounded prefix, each cut, however

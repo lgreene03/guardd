@@ -37,7 +37,7 @@ Then log out and in again and run `ssh-add`. Guard puts its own SSH agent in pla
 - `Guard.app`, a shield in the menu bar, goes in `/Applications`.
 - The commands `guard` and `guard-launch` go in `/usr/local/bin`.
 - macOS is told to start Guard’s service with the machine, and the notifier, the menu and the SSH agent when you log in.
-- Claude Code and Codex are given a small hook, so that they are told why something was refused. If a `/etc/codex/requirements.toml` is there already, the installer leaves it alone.
+- Claude Code and Codex are given a small hook, which tells them why something was refused. A company’s own Claude Code settings can leave it out: see [what Guard does only in part](limits.md#things-it-does-only-in-part). If a `/etc/codex/requirements.toml` is there already, the installer leaves it alone.
 
 Nothing is sent anywhere, and Guard does not look for updates.
 

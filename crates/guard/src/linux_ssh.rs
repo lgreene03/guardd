@@ -51,6 +51,9 @@ pub fn agent_socket(uid: u32) -> String {
     format!("/run/guard-ssh-{uid}/agent.sock")
 }
 
+/// How the agent was turned off, which no session is told.
+const TURNED_OFF: &str = ", turned off with --no-ssh-agent or ssh-agent disable";
+
 /// The agent's state in words, from `setup.conf`, as the installer says it:
 /// None where there is no installer's record.
 pub fn state_line(setup_conf: Option<&str>) -> Option<String> {
@@ -64,9 +67,7 @@ pub fn state_line(setup_conf: Option<&str>) -> Option<String> {
     }
     let v = conf.lines().find_map(|l| l.strip_prefix("ssh_agent=")).map(str::trim);
     Some(match v {
-        Some("no") => "SSH agent: off, turned off with --no-ssh-agent or ssh-agent disable, so nothing on Linux keeps a session from an \
-                       SSH agent's keys."
-            .into(),
+        Some("no") => format!("SSH agent: off{TURNED_OFF}, so nothing on Linux keeps a session from an SSH agent's keys."),
         _ => "SSH agent: on by default, but none made, since no account was named at install: keys in any agent are not protected from \
               sessions until sudo /opt/guard/bin/guard-setup ssh-agent enable --user NAME makes one for that account."
             .into(),
@@ -262,7 +263,7 @@ pub fn status_lines(setup_conf: Option<&str>, m: &impl Machine) -> Vec<String> {
 /// the session's connection to list its keys.
 pub fn caller_lines(setup_conf: Option<&str>, m: &impl Machine, in_session: bool) -> Vec<String> {
     if in_session {
-        return state_line(setup_conf).into_iter().collect();
+        return state_line(setup_conf).map(|l| l.replace(TURNED_OFF, "")).into_iter().collect();
     }
     status_lines(setup_conf, m)
 }

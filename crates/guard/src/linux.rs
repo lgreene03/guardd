@@ -31,6 +31,7 @@ pub const INSTALLER_TOOLS: [(&str, &str); 2] = [("git", "/usr/bin/git"), ("gh", 
 
 pub const USAGE: &str = "\
 usage: guard status [--json]
+       guard why [--json]
        guard log [-n COUNT] [--json [--words]]
        guard log --sessions [-n COUNT] [--json]
        guard log --session ID [--run RUN] [-n COUNT] [--json]
@@ -46,6 +47,7 @@ usage: guard status [--json]
        guard resume
        guard diagnose [--out DIR]
        guard canaries list | on | off | reader add|remove IDENTITY
+       guard --version
 
 New here? guard self-test shows Guard refusing, guard status says whether it
 is on, and guard log says what was refused and how to let it through.
@@ -53,6 +55,11 @@ is on, and guard log says what was refused and how to let it through.
   status    whether guardd-linux is running, its mode, the session roots,
             each credential's own tool and whether it binds, and why or
             why not: --bind-tools, Yama's ptrace_scope and core dumps
+  why       after a command failed: what Guard refused you in the last ten
+            minutes, the newest three, with how to go on from each, or the
+            last refusal before that. Run it as root (sudo guard why), for
+            every account, to have the refusals that only the decision log
+            holds, and to be told where Guard refused nothing in that time
   log       recent blocks, in plain words (default the last 20); --json for
             the blocks themselves, and --words with it for the words of
             each. --sessions lists the sessions you may see, most recently
@@ -316,6 +323,7 @@ pub fn status_text_with(st: &Status, setup_conf: Option<&str>, agents: Option<&[
     out.extend(crate::words::log_missing_line(st.decision_log.as_deref(), &st.mode));
     out.extend(crate::words::log_held_back_line(st.decision_log.as_deref()));
     let choice = setup_conf.and_then(|t| t.lines().find_map(|l| l.strip_prefix("bind_tools=")).map(str::trim));
+    let in_session = st.caller.session.is_some();
     match &st.linux {
         None => out.push("Tools bound by their file: this guardd-linux does not report them; it may be older than the guard command.".into()),
         Some(l) => {
@@ -339,6 +347,9 @@ pub fn status_text_with(st: &Status, setup_conf: Option<&str>, agents: Option<&[
                 }
             }
             out.push(match choice {
+                // How to change the choice is not a session's to know.
+                Some("yes") if in_session => "--bind-tools: on, so the machine is set for tools to bind.".into(),
+                Some("no") if in_session => "--bind-tools: off, as by default. On Ubuntu's own settings no tool binds then.".into(),
                 Some("yes") => "--bind-tools: on. The installer stopped and masked apport, raised Yama's ptrace_scope to 2 and has \
                                 guardd-linux give every program a session starts a core limit of 0, so that tools can bind; \
                                 guard-setup.sh uninstall puts each back."
@@ -838,21 +849,21 @@ pub fn coverage_view(
     };
     let pretty = field("PRETTY_NAME").unwrap_or_else(|| "This distribution".to_owned());
     notes.push(match (field("ID").as_deref(), field("VERSION_ID").as_deref()) {
-        (Some("ubuntu"), Some("24.04")) => Note { ok: true, text: format!("{pretty}: Ubuntu 24.04 is the distribution Guard on Linux is tested on.") },
-        _ => Note { ok: false, text: format!("{pretty} has not been tested with Guard: Guard on Linux is tested on Ubuntu 24.04 alone.") },
+        (Some("ubuntu"), Some("24.04")) => Note { ok: Some(true), text: format!("{pretty}: Ubuntu 24.04 is the distribution Guard on Linux is tested on.") },
+        _ => Note { ok: Some(false), text: format!("{pretty} has not been tested with Guard: Guard on Linux is tested on Ubuntu 24.04 alone.") },
     });
     let choice = setup_conf.and_then(|t| t.lines().find_map(|l| l.strip_prefix("bind_tools=")).map(str::trim));
     notes.push(match choice {
-        Some("yes") => Note { ok: true, text: "--bind-tools is on, so the machine is set for tools to bind: guard status says which do.".to_owned() },
+        Some("yes") => Note { ok: Some(true), text: "--bind-tools is on, so the machine is set for tools to bind: guard status says which do.".to_owned() },
         Some("no") => Note {
-            ok: false,
+            ok: Some(false),
             text: "--bind-tools is off, as by default: on Ubuntu's own settings no tool binds, so each credential is refused to its own \
                    tool too."
                 .to_owned(),
         },
-        _ => Note { ok: false, text: "No --bind-tools choice is recorded: Guard's installer did not install this guardd-linux.".to_owned() },
+        _ => Note { ok: Some(false), text: "No --bind-tools choice is recorded: Guard's installer did not install this guardd-linux.".to_owned() },
     });
-    notes.extend(crate::coverage::hook_notes(claude_hook, codex));
+    notes.extend(crate::coverage::hook_notes(claude_hook, codex, st));
     // The roots for code from outside, as guard status says them; a gap where
     // listeners are marked by the listing alone, the last listing that marks
     // was not whole, or part of the kind does not run; and where the content
@@ -864,7 +875,7 @@ pub fn coverage_view(
             let content = !matches!(h.content.as_str(), "off" | "") && (h.handlers.is_empty() || !h.content_not.is_empty());
             exposed || content
         });
-        notes.push(Note { ok: !gap, text: footholds_line(st) });
+        notes.push(Note { ok: Some(!gap), text: footholds_line(st) });
     }
 
     let root_gap = root_sockets_gap(st);
@@ -1658,7 +1669,7 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
         (Program::Refused, false) => format!("{signal} is refused"),
         (Program::Refused, true) => format!("{signal} would be refused, and is let through and told"),
         (Program::Told, _) => format!("{signal} is let through and told, not refused"),
-        (Program::Off, _) => format!("{signal} is not judged, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks"),
+        (Program::Off, _) => format!("{signal} is not judged, since Guard's program for it is off, as by default"),
         (Program::NotLoaded, _) => format!("{signal} is NOT judged, since Guard's BPF program for it is not loaded, and guardd-linux's log says why"),
         (Program::NotSaid, _) => format!("{signal} is not judged by an older guardd-linux"),
     });
@@ -1673,7 +1684,7 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
         (Program::Refused, false) => format!("{attach} is refused"),
         (Program::Refused, true) => format!("{attach} would be refused, and is let through and told"),
         (Program::Told, _) => format!("{attach} is let through and told, not refused, so Yama alone refuses it{scope}"),
-        (Program::Off, _) => format!("{attach} is Yama's to refuse alone, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks{scope}"),
+        (Program::Off, _) => format!("{attach} is Yama's to refuse alone, since Guard's program for it is off, as by default{scope}"),
         (Program::NotLoaded, _) => format!("{attach} is Yama's to refuse alone, since Guard's BPF program for it is not loaded, and guardd-linux's log says why{scope}"),
         (Program::NotSaid, _) => format!("{attach} is Yama's to refuse alone, as an older guardd-linux has no program for it{scope}"),
     });
@@ -1681,19 +1692,21 @@ fn reach_items(l: &LinuxStatus, o: &control::protocol::LinuxOutside, observe: bo
     items.push(format!("a session can still make a process outside it dump with no signal Guard's signal program sees, {}", policy::reach::DUMP_UNSEEN));
     items.push("a raise of another process's core limit is not judged".into());
     let (signals, attach_program) = (reach_signals(o), reach_attach(o));
-    // Told is judged by the same programs for every kind of session, and
-    // asks for the same cgroups as refusing, so it is no safe setting.
+    // Told is judged by the same programs for every kind of session.
     if signals == Program::Told || attach_program == Program::Told {
-        items.push("where a program is told it is told in every kind of session, the remote, content and exposed kinds' included, and makes the same kernel calls as refusing does, so told is no safe setting".into());
+        items.push("where a program is told it is told in every kind of session, the remote, content and exposed kinds' included".into());
     }
     // What refusing costs the developer, and a session's own process refused
-    // in two short cases, both to sessions alone.
+    // in three cases, both to sessions alone.
     if signals == Program::Refused || attach_program == Program::Refused {
         items.push("a remote login is a session, so where a program refuses, a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is refused too".into());
         items.push(
-            "a session can be refused its own process in two short cases: a session's root not yet moved into it, whose session's cgroup exists already, signalling or attaching to a child it made before the move, and a process whose first thread ended before the move, judged by that thread's cgroup"
+            "a session can be refused its own process in three cases: a session's root not yet moved into it, whose session's cgroup exists already, signalling or attaching to a child it made before the move; a process whose first thread ended before the move, judged by that thread's cgroup; and a process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads or moved at each of its four reads"
                 .into(),
         );
+    }
+    if [signals, attach_program, guard_signals_program(o)].iter().any(|p| matches!(p, Program::Told | Program::Refused)) {
+        items.push("a session's process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads or moved at each of its four reads, is let through unless the daemon's own record names its session; guardd-linux's log counts both".into());
     }
     items.push("a script's root not yet moved into its session, as one linked statically or any under --marks inodes, is judged by its parent's session until it is moved".into());
     if let Some(s) = skips_part(o, &[OUTSIDE_SIGNALS, OUTSIDE_ATTACH]) {
@@ -1929,13 +1942,15 @@ const TOOLS_LIMITS: &str = "a session's first run of each program of a named kin
      and kmod, which insmod, modprobe, rmmod and lsmod are the one file of on current distributions (unverified here), so a run of lsmod is told too; \
      it is by the name of the file the kernel opens to run, a link followed, so a renamed or copied program is not told, mail may be mail.mailutils or \
      bsd-mailx, nothing a session does inside a process of its own is judged, and a path that is not UTF-8 is not judged; so are told, once for each \
-     session, a program that hides data in pictures, floods or loads a service, rewrites code, forges a sign-in cookie or stands between two machines or a \
+     session, a program that hides data in pictures, floods or loads a service, guesses sign-ins, lets another machine use this one, rewrites code, forges a sign-in cookie or stands between two machines or a \
      person and a sign-in page, and what a command does by its arguments and its pipes: runs what another program fetches, decodes, unpacks, decrypts or cuts \
      out of a file for it, is given code that decodes more, loads a dropped library or calls the system directly, pads a file, strips a dropped program or \
      puts one among the system's, says it is a browser, has a database run a program, decides by the machine's uptime, decrypts with a key taken from the \
      machine, hides a window, goes by a kernel thread's name, alters a dropped program's parts, rewrites its own script, takes a hidden lock, scrambles a file with a \
      cipher of its own, covers a system program, changes a site's front or sign-in page, compiles a source file dropped in a shared temporary folder, clears a cron table or a \
-     unit's start, runs from such a folder ignoring a hangup, waits an hour or more, looks for a debugger, or is a shell kept from saving its history; \
+     unit's start, runs from such a folder ignoring a hangup, waits an hour or more, looks for a debugger, gives a file a set-ID bit, a \
+     capability, a time, another owner or every account's writing, changes its access list or the marks that lock it, sets the clock, asks a directory for an account, keeps the \
+     machine awake, stops a security program, gives programs that start later a loader variable or a PATH, or is a shell kept from saving its history; \
      nothing is ever refused, since a name is not an identity";
 
 /// R-103's row: a session's run of a program a table names, told by the exec
@@ -2210,9 +2225,10 @@ fn bulk_why(o: &control::protocol::LinuxOutside) -> String {
 /// What R-014 leaves on Linux where its programs are loaded, each said in
 /// these words by the coverage row, the gap and the public coverage page, which
 /// a test holds to this one list so they cannot drift apart.
-pub const BULK_LEFT: [&str; 12] = [
+pub const BULK_LEFT: [&str; 13] = [
     "a file of yours that already had a second name where changes are not counted, as in the project, a hidden top-level folder, a dependency or build folder or outside every home, changed through that name, is not counted",
     "a folder renamed out of your files is one change, its files counted only as each is changed after, where macOS counts them all at the rename",
+    "an rm of a home folder is not refused before it starts where rm opens no shared library, as musl's BusyBox",
     "a project marker a session makes beside a build folder of yours stops the counting below it, as on macOS",
     "a script's root not yet moved into its session, as one linked statically, is counted with the session its cgroup is in, and a CI step's own commands, which no cgroup holds, are not counted by the programs",
     "a process a window holds whose session's cgroup is not made yet is not counted",
@@ -2238,7 +2254,7 @@ fn bulk_residuals(l: &LinuxStatus, o: &control::protocol::LinuxOutside) -> Vec<S
         return left;
     }
     if l.marks.as_deref() != Some(MARKS_FILESYSTEM) {
-        left.push("its opens for writing are not seen under --marks inodes, so only its removals, renames, truncations and hard links by path are counted".into());
+        left.push("its opens for writing are not seen under --marks inodes, so only its removals, renames, truncations and hard links by path are counted, and an rm of a home folder is not refused before it starts".into());
     }
     left.extend(BULK_LEFT.iter().map(|s| (*s).to_owned()));
     if let Some(s) = skips_part(o, &[OUTSIDE_BULK]) {
@@ -2397,7 +2413,7 @@ fn network_line(st: &Status) -> Option<String> {
 
 /// What a stopped part of Guard's BPF layer leaves, by its name in the
 /// status (`control`'s `OUTSIDE_STOPPED_*`).
-fn stopped_words(part: &str) -> String {
+pub(crate) fn stopped_words(part: &str) -> String {
     match part {
         OUTSIDE_STOPPED_TABLES => "the tables of Guard's BPF programs are no longer kept, so they judge by the tables as they last were".into(),
         OUTSIDE_STOPPED_RECORDS => "the records of Guard's BPF programs are no longer read, so their refusals go on untold, a CI step's count and its on-block among them".into(),
@@ -2661,7 +2677,8 @@ const LINUX_GAPS: [&str; 24] = [
      macOS. What it leaves: a file of yours that already had a second name where changes are not counted, as in the project, a \
      hidden top-level folder, a dependency or build folder or outside every home, changed through that name, is not counted; a \
      folder renamed out of your files is one change, its files counted only as each is changed after, where macOS counts them all \
-     at the rename; a project marker a session makes beside a build folder of yours stops the counting below it, as on macOS; a \
+     at the rename; an rm of a home folder is not refused before it starts where rm opens no shared library, as \
+     musl's BusyBox; a project marker a session makes beside a build folder of yours stops the counting below it, as on macOS; a \
      script's root not yet moved into its session, as one linked statically, is counted with the session its cgroup is in, and a \
      CI step's own commands, which no cgroup holds, are not counted by the programs; a process a window holds whose session's \
      cgroup is not made yet is not counted; a session whose root changes folder before guardd-linux reads it has that folder for \
@@ -2709,8 +2726,7 @@ const LINUX_GAPS: [&str; 24] = [
      refused; a session's attach to a process outside it by ptrace, /proc/PID/mem, process_vm_readv, process_vm_writev, \
      pidfd_getfd, a read of /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, and perf_event_open with sigtrap is \
      judged by Guard's BPF program only if guardd-linux is given --attach told or refused, which it is not by default. Both \
-     programs are off by default, since the lock order of each has not been shown under a \
-     kernel that checks locks, and told makes the same kernel calls as refused, so told is no safe setting, and it is told \
+     programs are off unless asked for, and where one is told it is told \
      for every kind of session, the remote, content and exposed kinds' included; so by default nothing is told or refused of \
      either, and Yama alone refuses an attach, as the line on R-029 says. What it leaves: every \
      other signal, SIGTERM and SIGKILL among them, which is never refused; a session's way to make a process outside it dump \
@@ -2720,9 +2736,11 @@ const LINUX_GAPS: [&str; 24] = [
      a script's root not yet moved into its session, judged by its parent's session until it is moved; and a CI step's own \
      commands, which no cgroup holds, so the programs see them in no session. Where a program refuses, a remote login is a \
      session too, so a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is \
-     refused, and a session can be refused its own process in two short cases: a session's root not yet moved into it, whose \
-     session's cgroup exists already, signalling or attaching to a child it made before the move, and a process whose first \
-     thread ended before the move, judged by that thread's cgroup.",
+     refused, and a session can be refused its own process in three cases: a session's root not yet moved into it, whose \
+     session's cgroup exists already, signalling or attaching to a child it made before the move; a process whose first \
+     thread ended before the move, judged by that thread's cgroup; and a process whose cgroup the program does not find, past \
+     the 32 cgroup hierarchies it reads or moved at each of its four reads. A caller whose cgroup it does not find \
+     is let through unless the daemon's own record names its session, and so it is by the program of --guard-signals; the log counts both.",
     "Sockets as good as root (R-027): a session's connection to one is told, not refused, unless guardd-linux's --root-sockets says \
      otherwise, which guard status and guard coverage say.",
     "fanotify does not say whether an open is for reading or writing: Guard reads it from the opening thread for the places that \
@@ -2838,7 +2856,7 @@ pub fn binds(t: &ToolBinding, l: &LinuxStatus) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The view on a machine with neither agent's hook.
@@ -2850,11 +2868,14 @@ mod tests {
     fn coverage_says_whether_each_agent_is_told_why() {
         use crate::coverage::Hook;
         let said = |claude, codex| super::coverage_view(None, None, None, claude, codex).notes;
-        let has = |notes: &[crate::coverage::Note], ok: bool, start: &str| notes.iter().any(|n| n.ok == ok && n.text.starts_with(start));
+        let has = |notes: &[crate::coverage::Note], ok: Option<bool>, start: &str| notes.iter().any(|n| n.ok == ok && n.text.starts_with(start));
         let both = said(Hook::Installed, Hook::Installed);
-        assert!(has(&both, true, "Claude Code is told why") && has(&both, true, "Codex is told why"));
+        assert!(has(&both, None, "Guard's hook for Claude Code: installed.") && has(&both, None, "Guard's hook for Codex: installed."));
+        let st = Status { hooks: Some(vec![control::protocol::HookAsked { kind: AgentKind::ClaudeCode, last_unix: Some(1_000), in_last_session: true }]), ..status() };
+        let asked = super::coverage_view(Some(&st), None, None, Hook::Installed, Hook::Installed).notes;
+        assert!(has(&asked, Some(true), "Guard's hook for Claude Code: installed, last asked "));
         let neither = said(Hook::NotGuards, Hook::NotGuards);
-        assert!(has(&neither, false, "Claude Code is NOT told why") && has(&neither, false, "Codex is NOT told why"));
+        assert!(has(&neither, Some(false), "Claude Code is NOT told why") && has(&neither, Some(false), "Codex is NOT told why"));
     }
     use control::protocol::{
         BUS_REFUSED, BUS_TOLD, Caller, GuardsSource, GuardsView, LinuxOutside, LinuxSelfProtection, MARKS_FILESYSTEM, MARKS_INODES,
@@ -2863,7 +2884,7 @@ mod tests {
     };
     use model::AgentKind;
 
-    fn linux() -> LinuxStatus {
+    pub(crate) fn linux() -> LinuxStatus {
         LinuxStatus {
             ptrace_scope: Some("2".into()),
             scope_seen_low: false,
@@ -2891,7 +2912,7 @@ mod tests {
 
     /// Every group of Guard's BPF programs loaded, the session bus refused
     /// to sessions, which reach it through Guard's bus proxy.
-    fn loaded() -> LinuxOutside {
+    pub(crate) fn loaded() -> LinuxOutside {
         LinuxOutside {
             groups: [OUTSIDE_CORE, OUTSIDE_RECEIVED, OUTSIDE_SIGN_IN, OUTSIDE_BUS_PROXY, OUTSIDE_PLACES, OUTSIDE_READS, OUTSIDE_STAMPS, OUTSIDE_PROC, OUTSIDE_BULK, OUTSIDE_KEPT]
                 .map(str::to_owned)
@@ -3282,7 +3303,7 @@ mod tests {
         ToolBinding { name: "git".into(), path: "/usr/bin/git".into(), file: file.into() }
     }
 
-    fn status() -> Status {
+    pub(crate) fn status() -> Status {
         Status {
             canaries: None,
             pid: 812,
@@ -3320,6 +3341,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         }
     }
 
@@ -3356,14 +3378,14 @@ mod tests {
         let off = with(Some(LinuxFootholds { remote: "off".into(), exposed: "off".into(), ..Default::default() }));
         let text = status_text(&off, None);
         assert!(text.contains("Roots from outside: remote logins off; content handlers' children off; listeners' children off, so what an SSH login, a content handler or a listener starts is yours, in no session, as before."), "{text}");
-        assert!(note(&off).ok);
+        assert_eq!(note(&off).ok, Some(true));
         let on = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), listing_interval_s: 60, at_listen: true, marked: 3, ..Default::default() }));
         let text = status_text(&on, None);
         assert!(
             text.contains("listeners' children told: what a process listening beyond loopback starts that is not its own code is a session of its own, its refusals told but R-008's, R-013's, R-016's, R-017's, R-018's, R-027's and R-028's; each listener marked as it listens and by a listing every 60 s; 3 marked now."),
             "{text}"
         );
-        assert!(note(&on).ok && note(&on).text.contains("listeners' children told"));
+        assert!(note(&on).ok == Some(true) && note(&on).text.contains("listeners' children told"));
         let alone = with(Some(LinuxFootholds {
             remote: "told".into(),
             exposed: "refused".into(),
@@ -3377,13 +3399,13 @@ mod tests {
         assert!(text.contains("remote logins told") && text.contains("listeners' children refused"), "{text}");
         assert!(text.contains("MARKED BY THE LISTING ALONE, every 3600 s, so what a listener starts before then is in no session (Guard's BPF programs are not loaded: --outside off was given)"), "{text}");
         assert!(text.contains("2 listens lost since the start, each followed by a listing at once"), "{text}");
-        assert!(!note(&alone).ok, "the listing alone: a gap");
+        assert_eq!(note(&alone).ok, Some(false), "the listing alone: a gap");
         // The last listing that marks not whole: said, with the holders it left
         // unjudged, and a gap.
         let short = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), listing_interval_s: 60, at_listen: true, marking_not_whole: true, unjudged: 12, ..Default::default() }));
         let text = status_text(&short, None);
         assert!(text.contains("THE LAST LISTING THAT MARKS WAS NOT WHOLE, 12 holders beyond loopback left unjudged"), "{text}");
-        assert!(!note(&short).ok, "a listing that marks, not whole: a gap");
+        assert_eq!(note(&short).ok, Some(false), "a listing that marks, not whole: a gap");
         let walk = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), at_listen: true, marking_not_whole: true, ..Default::default() }));
         assert!(status_text(&walk, None).contains("its walk or its sockets not read whole"));
         // What of the kind does not run, said, and a gap.
@@ -3396,7 +3418,7 @@ mod tests {
         }));
         let text = status_text(&bare, None);
         assert!(text.contains("; THE SOCKETS AS GOOD AS ROOT ARE NOT REFUSED to an exposed session, since Guard's BPF programs do not run"), "{text}");
-        assert!(!note(&bare).ok, "the sockets not refused: a gap");
+        assert_eq!(note(&bare).ok, Some(false), "the sockets not refused: a gap");
         // The content switch: off, said alike; on, with the handlers it marks
         // by; what of it does not run, a handler left out among it, said and a
         // gap.
@@ -3418,7 +3440,7 @@ mod tests {
             text.contains("content handlers' children told: what a handler named by its packaged files starts that is not its own code is a session of its own, its refusals told but R-008's, R-013's, R-016's, R-017's, R-018's, R-027's and R-028's; handlers browser, mediator"),
             "{text}"
         );
-        assert!(note(&content).ok);
+        assert_eq!(note(&content).ok, Some(true));
         let short = with(Some(LinuxFootholds {
             remote: "off".into(),
             content: "refused".into(),
@@ -3429,7 +3451,7 @@ mod tests {
         }));
         let text = status_text(&short, None);
         assert!(text.contains("content handlers' children refused") && text.contains("; CONTENT HANDLER viewer HAS NO CONFIRMED IMAGE"), "{text}");
-        assert!(!note(&short).ok, "a handler with no confirmed image: a gap");
+        assert_eq!(note(&short).ok, Some(false), "a handler with no confirmed image: a gap");
         // From a daemon older than the content switch, which says none: off.
         let older = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), at_listen: true, listing_interval_s: 60, ..Default::default() }));
         assert!(status_text(&older, None).contains("content handlers' children off"));
@@ -3655,7 +3677,7 @@ mod tests {
         }
         assert!(v.agents.iter().any(|a| a.recognised == Some(true) && a.text.starts_with("Claude Code, by path")), "{:?}", v.agents);
         assert!(v.agents.iter().any(|a| a.recognised == Some(false) && a.text.contains("Amp, Goose")), "{:?}", v.agents);
-        assert!(v.notes.iter().any(|n| n.ok && n.text.contains("Ubuntu 24.04")), "{:?}", v.notes);
+        assert!(v.notes.iter().any(|n| n.ok == Some(true) && n.text.contains("Ubuntu 24.04")), "{:?}", v.notes);
         assert!(v.listening.starts_with("Not listed since guardd-linux started. guard exposure lists"), "{}", v.listening);
         assert_eq!(v.counts.enforced, v.rows.iter().filter(|r| r.read_state == State::Enforced).count());
         let text = crate::coverage::text(&v);
@@ -3799,7 +3821,7 @@ mod tests {
         assert!(read.starts_with("Told, not refused (R-033): "), "{read}");
         for want in [
             "a session's signal that makes a process outside it dump its memory is let through and told, not refused",
-            "is Yama's to refuse alone, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks",
+            "is Yama's to refuse alone, since Guard's program for it is off, as by default",
             "at ptrace_scope 2 lets a session do to a process in a user namespace your account made",
             "SIGTERM and SIGKILL among them, is never refused",
             "a raise of another process's core limit is not judged",
@@ -3838,18 +3860,19 @@ mod tests {
             assert!(read.contains(&format!("with no signal Guard's signal program sees, {}", policy::reach::DUMP_UNSEEN)), "{signals} {attach}: {read}");
         }
         // Where a program refuses, the developer's SSH login is a session
-        // and the two short cases of a session refused its own process are
+        // and the three cases of a session refused its own process are
         // named; where none refuses they are not.
         for (signals, attach, refuses) in [("refused", "off", true), ("off", "refused", true), ("told", "told", false), ("off", "off", false)] {
             let (_, read, ..) = with(&|st| with_reach(st, signals, attach));
             assert_eq!(read.contains("a remote login is a session, so where a program refuses, a thread dump (kill -3), jstack, jcmd or gdb -p"), refuses, "{signals} {attach}: {read}");
-            assert_eq!(read.contains("a session can be refused its own process in two short cases"), refuses, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("a session can be refused its own process in three cases"), refuses, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("a session's process whose cgroup the program does not find, past the 32 cgroup hierarchies it reads"), signals != "off" || attach != "off", "{signals} {attach}: {read}");
         }
-        // Where a program is told, told is said to be no safe setting and
-        // to hold for every kind of session; where none is told, not.
+        // Where a program is told, told is said to hold for every kind of
+        // session; where none is told, not.
         for (signals, attach, told) in [("told", "off", true), ("off", "told", true), ("refused", "refused", false), ("off", "off", false)] {
             let (_, read, ..) = with(&|st| with_reach(st, signals, attach));
-            assert_eq!(read.contains("it is told in every kind of session, the remote, content and exposed kinds' included, and makes the same kernel calls as refusing does, so told is no safe setting"), told, "{signals} {attach}: {read}");
+            assert_eq!(read.contains("it is told in every kind of session, the remote, content and exposed kinds' included"), told, "{signals} {attach}: {read}");
         }
         // Asked for and not loaded: not judged, and said so.
         let (_, read, ..) = with(&|st| {
@@ -3858,14 +3881,14 @@ mod tests {
             o.groups.retain(|g| g != OUTSIDE_SIGNALS);
         });
         assert!(read.starts_with("Enforced in part (R-033): ") && read.contains("is NOT judged, since Guard's BPF program for it is not loaded"), "{read}");
-        // Neither loaded, as the daemon runs by default: both programs off
-        // until their lock order has been shown, said for each in its words.
+        // Neither loaded, as the daemon runs by default: both programs off,
+        // said for each in its words.
         let (state, read, _, said) = with(&|st| with_reach(st, "off", "off"));
         assert_eq!(state, State::Off);
         assert!(read.starts_with("Off (R-033): neither Guard's BPF program for a session's dumping signal nor its program for an attach"), "{read}");
         for want in [
-            "a session's signal that makes a process outside it dump its memory is not judged, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks",
-            "a session's attach to a process outside it, by ptrace, /proc/PID/mem, process_vm_readv, process_vm_writev, pidfd_getfd, a read of /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, and perf_event_open with sigtrap is Yama's to refuse alone, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks",
+            "a session's signal that makes a process outside it dump its memory is not judged, since Guard's program for it is off, as by default",
+            "a session's attach to a process outside it, by ptrace, /proc/PID/mem, process_vm_readv, process_vm_writev, pidfd_getfd, a read of /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, and perf_event_open with sigtrap is Yama's to refuse alone, since Guard's program for it is off, as by default",
         ] {
             assert!(read.contains(want), "{want}: {read}");
             assert!(line(&said).contains(want), "{want}: {said}");
@@ -3918,13 +3941,14 @@ mod tests {
             "SIGTERM and SIGKILL among them, which is never refused",
             "--signals told or refused, which it is not by default",
             "--attach told or refused, which it is not by default",
-            "Both programs are off by default, since the lock order of each has not been shown",
+            "Both programs are off unless asked for",
             "a session's raise of another process's core limit",
             "not yet moved",
             "no cgroup holds",
-            "told makes the same kernel calls as refused, so told is no safe setting, and it is told for every kind of session, the remote, content and exposed kinds' included",
+            "where one is told it is told for every kind of session, the remote, content and exposed kinds' included",
             "a remote login is a session too, so a thread dump (kill -3), jstack, jcmd or gdb -p from an SSH login of a process outside that login is refused",
-            "a session can be refused its own process in two short cases",
+            "a session can be refused its own process in three cases",
+            "A caller whose cgroup it does not find",
         ] {
             assert!(gap.contains(left), "{left}: {gap}");
         }
@@ -4396,7 +4420,7 @@ mod tests {
         let git = row(&v, "git credential store");
         assert_eq!((git.read_state, git.use_state), (State::Enforced, State::Blocked));
         assert!(git.used.starts_with("Blocked: git binds nothing now"), "{}", git.used);
-        assert!(v.notes.iter().any(|n| !n.ok && n.text.contains("Debian GNU/Linux 12")), "{:?}", v.notes);
+        assert!(v.notes.iter().any(|n| n.ok == Some(false) && n.text.contains("Debian GNU/Linux 12")), "{:?}", v.notes);
         // Observe mode.
         st.mode = "observe".into();
         let v = coverage_view(Some(&st), None, None);

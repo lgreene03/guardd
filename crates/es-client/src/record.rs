@@ -112,7 +112,8 @@ impl LogLevel {
         let decision = rec.rule.is_some()
             || rec.sent == Answer::Deny
             || rec.would == Verdict::Deny
-            || rec.guard.is_some();
+            || rec.guard.is_some()
+            || rec.event == EventKind::NotifyGuardChange;
         match self {
             LogLevel::Decisions => decision,
             LogLevel::Sessions => decision || rec.would == Verdict::Log,
@@ -193,6 +194,7 @@ pub fn build(stamp: Stamp<'_>, seen: Seen, outcome: Outcome) -> Record {
         canary: None,
         mach_time: stamp.mach_time,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
     }
@@ -271,6 +273,7 @@ pub fn build_move(stamp: Stamp<'_>, seen: SeenMove, outcome: Outcome) -> Record 
         canary: None,
         mach_time: stamp.mach_time,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
     }
@@ -319,9 +322,23 @@ pub fn build_tamper(stamp: Stamp<'_>, seen: SeenTamper, outcome: Outcome) -> Rec
         canary: None,
         mach_time: stamp.mach_time,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
     }
+}
+
+/// The record of a pause or an exception given, ended or run out, by the
+/// daemon's own process.
+pub fn build_guard_change(stamp: Stamp<'_>, guardd: ProcessInfo, change: Target) -> Record {
+    let seen = SeenTamper { event: EventKind::NotifyGuardChange, msg_version: 0, actor: guardd, target: change, parent_token: None, responsible_token: None };
+    build_tamper(stamp, seen, Outcome { agent: None, would: Verdict::Allow, sent: Answer::Allow, rule: None, guard: None, latency_us: 0 })
+}
+
+/// The record of a session's end, by its last process, `last`.
+pub fn build_session_end(stamp: Stamp<'_>, msg_version: u32, last: ProcessInfo, session: AgentTag, latency_us: u64) -> Record {
+    let seen = SeenTamper { event: EventKind::NotifySessionEnd, msg_version, actor: last.clone(), target: Target::Process(last), parent_token: None, responsible_token: None };
+    build_tamper(stamp, seen, Outcome { agent: Some(session), would: Verdict::Log, sent: Answer::Allow, rule: None, guard: None, latency_us })
 }
 
 /// What the main client saw of an OpenSSH login or logout, as plain values.
@@ -389,6 +406,7 @@ pub fn build_login(stamp: Stamp<'_>, seen: SeenLogin, latency_us: u64) -> Record
         canary: None,
         mach_time: stamp.mach_time,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
     }
@@ -469,6 +487,7 @@ pub fn build_file(stamp: Stamp<'_>, event: EventKind, seen: SeenOpen, outcome: O
         canary: None,
         mach_time: stamp.mach_time,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
     }
@@ -559,6 +578,7 @@ pub fn build_socket(stamp: Stamp<'_>, event: EventKind, seen: SeenConnect, outco
         canary: None,
         mach_time: stamp.mach_time,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
     }
@@ -1693,6 +1713,17 @@ mod tests {
         for r in [&refused, &consumer, &no_rule_refusal, &guarded] {
             assert_eq!(keeps(r), (true, true, true), "{r:?}");
         }
+        // And a pause or an exception given, ended or run out.
+        let change = Target::GuardChange { act: model::GuardAct::Given, guard: Guard::Pause, path: None, host: None, to: None, uid: Some(501), until: "2026-11-16T12:00:00.000000Z".into() };
+        let paused = build_guard_change(stamp(Mode::Enforce), plain.actor.clone(), change.clone());
+        assert_eq!(paused.validate(), Ok(()));
+        assert_eq!((paused.event, &paused.target, paused.seq), (EventKind::NotifyGuardChange, &change, 41));
+        assert_eq!(keeps(&paused), (true, true, true));
+        // A session's end is kept where its start is.
+        let end = build_session_end(stamp(Mode::Enforce), 8, plain.actor.clone(), tag(), 3);
+        assert_eq!(end.validate(), Ok(()));
+        assert_eq!((end.event, &end.target), (EventKind::NotifySessionEnd, &Target::Process(plain.actor.clone())));
+        assert_eq!(keeps(&end), (false, true, true));
         assert_eq!(LogLevel::default(), Decisions);
         for l in [Decisions, Sessions, All] {
             assert_eq!(LogLevel::parse(l.name()), Ok(l));

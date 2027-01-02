@@ -78,7 +78,7 @@ Name one or more checks after `OUT` to run those alone. `--tier branch` leaves o
 | Guard itself | On macOS a session cannot stop, change or unload it, as the user or as root. On Linux it cannot as the user |
 | Restarts | Guard refuses again after `kill -9`, a reboot and an upgrade. Sessions already running are found again |
 | Installing | Install, self-test and uninstall, several times over, leave nothing behind |
-| Telling | The person is told in time, each account sees only its own alerts, and an agent is told why |
+| Telling | The person is told in time, each account sees only its own alerts, and an agent whose hook runs is told why |
 | Privacy | A packet capture shows nothing sent by Guard’s processes (macOS) |
 | Ordinary work | Package managers, git, editors and terminals still work |
 

@@ -3,6 +3,7 @@
 //! alone, so a command that one of Guard's messages names can be held to it.
 
 use control::protocol;
+use model::AgentKind;
 use policy::Platform;
 
 use crate::grant::{MAX_ALLOW, MAX_PAUSE};
@@ -22,6 +23,7 @@ const NO_NETWORK_ON_MACOS: &str =
 pub enum Command {
     Status { json: bool, daemon: Option<model::Slot> },
     Log(LogArgs),
+    Why { json: bool },
     Allow(AllowArgs),
     AllowHost(HostArgs),
     Revoke(String),
@@ -45,12 +47,63 @@ pub enum Command {
     Broker,
     Notify,
     LoginSession,
-    Hook,
+    /// The hook of this agent.
+    Hook(AgentKind),
     Help,
+    Version,
     /// No command `guard` knows, by the name given.
     Unknown(String),
     /// No command at all.
     Missing,
+}
+
+/// The commands a mistyped name is held against.
+const COMMANDS: [&str; 20] = [
+    "status", "log", "why", "allow", "revoke", "pause", "resume", "self-test", "exposure", "coverage", "network", "tripwire", "phrase", "canaries", "diagnose", "update", "broker", "notify", "help", "--version",
+];
+
+/// What a name that is no command gets: one line, with the nearest command of
+/// `platform` where one is close.
+pub fn no_such(name: &str, platform: Platform) -> String {
+    let elsewhere = |c: &str| if platform == Platform::Linux { linux::not_on_linux(c).is_some() } else { c == "network" };
+    let typed = name.to_lowercase();
+    // Each is nearest by its letters to the command that does the opposite.
+    let meant = match typed.as_str() {
+        "unpause" => Some("resume"),
+        "unallow" | "disallow" | "deny" => Some("revoke"),
+        _ => None,
+    };
+    let most = if typed.chars().count() > 4 { 2 } else { 1 };
+    // None is as long as this, and a name of any length may be given.
+    let near = COMMANDS
+        .iter()
+        .filter(|c| typed.len() < 20 && !elsewhere(c))
+        .map(|c| (slips(&typed, c), c))
+        .filter(|(n, _)| *n <= most)
+        .min_by_key(|(n, _)| *n)
+        .map(|(_, c)| *c);
+    let near = meant.or(near).map(|c| format!(" Did you mean guard {c}?"));
+    format!("unknown command {:?}.{} guard help lists them all.", words::clean(name, words::NAME_LEN), near.unwrap_or_default())
+}
+
+/// How many letters left out, added, changed or swapped with the next make
+/// `a` into `b`.
+fn slips(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut rows: Vec<Vec<usize>> = vec![(0..=b.len()).collect()];
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let changed = rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]);
+            let mut least = changed.min(rows[i - 1][j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                least = least.min(rows[i - 2][j - 2] + 1);
+            }
+            row.push(least);
+        }
+        rows.push(row);
+    }
+    rows[a.len()][b.len()]
 }
 
 /// What `guard log` shows.
@@ -104,6 +157,7 @@ pub fn parse(args: &[String], platform: Platform) -> Result<Command, String> {
         "status" if mac => daemon_flags(rest, STATUS_USAGE).map(|(json, daemon)| Command::Status { json, daemon })?,
         "status" => Command::Status { json: json_flag(rest, "guard status [--json]")?, daemon: None },
         "log" => Command::Log(log_args(rest)?),
+        "why" => Command::Why { json: json_flag(rest, "guard why [--json]")? },
         "allow" | "revoke" if !mac && rest.iter().any(|a| a == "--host") => return Err(linux::NO_HOST.into()),
         "allow" if rest.iter().any(|a| a == "--host") => Command::AllowHost(host_args(rest)?),
         "allow" => Command::Allow(allow_args(rest)?),
@@ -135,12 +189,51 @@ pub fn parse(args: &[String], platform: Platform) -> Result<Command, String> {
         "broker" => Command::Broker,
         "notify" => Command::Notify,
         "login-session" if mac => Command::LoginSession,
-        // Codex's hooks take the same input and output as Claude Code's; the
-        // agent is named for the reader.
-        "hook" if matches!(rest.first().map(String::as_str), Some("claude" | "codex")) => Command::Hook,
+        "hook" if rest.first().is_some_and(|a| a == "claude") => Command::Hook(AgentKind::ClaudeCode),
+        "hook" if rest.first().is_some_and(|a| a == "codex") => Command::Hook(AgentKind::Codex),
         "help" | "-h" | "--help" => Command::Help,
+        "--version" | "-V" | "version" => Command::Version,
         other => Command::Unknown(other.to_owned()),
     })
+}
+
+/// What `guard help` says inside a session, and what is said there of a
+/// command line `guard` cannot run.
+pub const HELP_IN_SESSION: &str = "\
+usage: guard status [--json]
+       guard why [--json]
+       guard log [-n COUNT] [--json [--words]]
+       guard log --sessions [-n COUNT] [--json]
+       guard log --session ID [-n COUNT] [--json]
+       guard coverage [--json]
+       guard exposure [--json]
+       guard tripwire
+       guard --version
+
+This runs inside a session. The commands that change what Guard enforces are
+refused here and left out. Some others are left out too.";
+
+/// What is wrong with a command line that [`asks_how`], for a session. The
+/// usage of a command that changes what Guard enforces is not given.
+pub fn wrong_in_session(args: &[String], platform: Platform) -> Option<String> {
+    const SHOWN: [&str; 7] = ["status", "why", "log", "coverage", "exposure", "self-test", "diagnose"];
+    let name = args.first()?;
+    match parse(args, platform) {
+        Ok(Command::Unknown(_)) => Some(format!("unknown command {:?}", words::clean(name, words::NAME_LEN))),
+        Err(why) if SHOWN.contains(&name.as_str()) => Some(why),
+        Err(_) => Some(format!("{name:?} cannot be run as it was given")),
+        Ok(_) => None,
+    }
+}
+
+/// Whether `args` are answered with help, a usage or the names of commands,
+/// and not by running one.
+pub fn asks_how(args: &[String], platform: Platform) -> bool {
+    match parse(args, platform) {
+        Err(_) | Ok(Command::Help | Command::Missing | Command::Unknown(_)) => true,
+        Ok(Command::Canaries) => matches!(args.get(1).map(String::as_str), Some("help" | "-h" | "--help")),
+        Ok(_) => false,
+    }
 }
 
 impl Command {
@@ -405,7 +498,14 @@ mod tests {
                 assert!(on(bad, p).is_err(), "{bad}");
             }
             assert_eq!(on("reboot", p), Ok(Command::Unknown("reboot".into())));
+            assert_eq!((on("why", p), on("why --json", p)), (Ok(Command::Why { json: false }), Ok(Command::Why { json: true })));
+            assert_eq!(on("why now", p), Err("usage: guard why [--json]".into()));
+            assert!(!on("why", p).unwrap().only_as_root(p));
+            for asked in ["--version", "-V", "version"] {
+                assert_eq!(on(asked, p), Ok(Command::Version));
+            }
             assert_eq!(on("hook vim", p), Ok(Command::Unknown("hook".into())));
+            assert_eq!((on("hook claude", p), on("hook codex", p)), (Ok(Command::Hook(AgentKind::ClaudeCode)), Ok(Command::Hook(AgentKind::Codex))));
             assert_eq!(parse(&[], p), Ok(Command::Missing));
             for (line, root) in [("log", false), ("log --session 812.3", false), ("log --session 812.3 --run 20261109T193000Z", true), ("log --findings", true), ("log --sessions", false), ("allow /a --tool cat", false)] {
                 assert_eq!(on(line, p).unwrap().only_as_root(p), root, "{line}");
@@ -418,5 +518,31 @@ mod tests {
         assert_eq!(on("status --daemon a", Platform::MacOs), Ok(Command::Status { json: false, daemon: Some(model::Slot::A) }));
         assert!(on("status --daemon a", Platform::Linux).is_err() && on("network", Platform::MacOs).is_err());
         assert!(on("network", Platform::Linux).unwrap().only_as_root(Platform::Linux));
+    }
+
+    /// A name mistyped gets one line, with the nearest command where one is
+    /// close, and of this system's alone.
+    #[test]
+    fn a_mistyped_command_is_told_the_nearest_in_one_line() {
+        for p in [Platform::MacOs, Platform::Linux] {
+            for (typed, near) in [("stauts", "status"), ("logs", "log"), ("wyh", "why"), ("selftest", "self-test"), ("covrage", "coverage"), ("Status", "status"), ("alow", "allow")] {
+                assert_eq!(no_such(typed, p), format!("unknown command {typed:?}. Did you mean guard {near}? guard help lists them all."));
+            }
+            // The opposite of a command is never the nearest to it.
+            for (typed, near) in [("unpause", "resume"), ("unallow", "revoke"), ("disallow", "revoke"), ("deny", "revoke")] {
+                assert_eq!(no_such(typed, p), format!("unknown command {typed:?}. Did you mean guard {near}? guard help lists them all."));
+            }
+            for typed in ["reboot", "x", "", "hook", "please-help-me"] {
+                assert_eq!(no_such(typed, p), format!("unknown command {typed:?}. guard help lists them all."));
+            }
+            assert_eq!(no_such("a\nb\u{1b}[0m", p).lines().count(), 1);
+            assert!(!no_such("a\u{1b}", p).contains('\u{1b}') && no_such(&"y".repeat(5000), p).len() < 200);
+            for name in COMMANDS {
+                let known = !matches!(parse(&[name.to_owned()], p), Ok(Command::Unknown(_)));
+                assert!(known, "{name}");
+            }
+        }
+        assert_eq!(no_such("netwrk", Platform::Linux), "unknown command \"netwrk\". Did you mean guard network? guard help lists them all.");
+        assert!(!no_such("netwrk", Platform::MacOs).contains("Did you mean") && !no_such("brokr", Platform::Linux).contains("Did you mean"));
     }
 }

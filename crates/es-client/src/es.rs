@@ -392,6 +392,8 @@ struct Ctx {
     /// file by its own thread (`guards::spawn`). Empty without `--guards`,
     /// and whenever the file is missing or refused.
     guards: Arc<Mutex<GuardState>>,
+    /// Each that came into force or stopped being in force, not recorded yet.
+    guard_changes: guards::Changes,
     /// AUTH timing and the fail-closed path.
     timing: Timing,
     /// Test only: opens under this prefix wait this long before their
@@ -1021,7 +1023,7 @@ impl Layers {
             session_root: config.session_root,
             path_lookalike: config.path_lookalike,
             commands: config.session_tools.then(Mutex::default),
-            disguise: config.disguise.then(Mutex::default),
+            disguise: config.disguise.then(|| Mutex::new(crate::disguise::State::with_system_programs())),
             traces: config.traces,
             reached: Mutex::default(),
             saved: Mutex::default(),
@@ -1571,6 +1573,7 @@ pub fn run(config: Config) -> ExitCode {
         feed,
         login_places: Mutex::default(),
         guards: guard_state,
+        guard_changes: reloader.as_ref().map(guards::Reloader::changes).unwrap_or_default(),
         timing: Timing {
             off: config.no_fail_closed,
             ..Timing::new()
@@ -1737,6 +1740,7 @@ pub fn run(config: Config) -> ExitCode {
     if let Some(r) = reloader {
         r.finish();
     }
+    record_guard_changes(&ctx);
     if let Some(r) = canary_reloader {
         r.finish();
     }
@@ -2202,12 +2206,14 @@ fn exec_rule_lines(mode: Mode, exec: ExecEvents) -> Vec<String> {
         (ExecEvents::Notify, _) => vec![format!(
             "guardd: WARNING, exec_events is notify, so no program run is decided and these rules are off: {}'s refusal of \
              launchctl and shutdown, R-012 (a script starting a coding agent), {} (launchd, cron and at jobs), {} (another \
-             application asked to act) and {} (the login password checked, and a script's AppleScript). A session cannot make a \
+             application asked to act), {} (the login password checked, and a script's AppleScript) and {}'s refusal of an rm of a \
+             home folder before it starts. A session cannot make a \
              disk image either: its format is not known from any other write to a disk ({}).",
             policy::tamper::RULE,
             policy::outside::LAUNCHD_RULE,
             policy::outside::OTHER_APP_RULE,
             policy::prompt::RULE,
+            policy::bulk::RULE,
             policy::devices::RULE
         )],
         (ExecEvents::Auth, Mode::Enforce) => vec![
@@ -2263,6 +2269,7 @@ fn wait(ctx: &Ctx, client: &mut Client<'_>, mut protector: Option<&mut Client<'_
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err("the signal thread ended".to_owned()),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        record_guard_changes(ctx);
         exit_if_stuck(ctx);
         if let Some(why) = lock(&ctx.gone).clone() {
             return Err(format!("the Endpoint Security client is gone: {why}"));
@@ -2582,7 +2589,11 @@ fn handle(ctx: &Ctx, client: RawClient, msg: &Message, entry: Instant) {
         }
         Some(Event::NotifyExit(_)) => {
             let token = model_token(&msg.process().audit_token());
-            lock(&ctx.tracker).on_exit(token.key);
+            let ended = lock(&ctx.tracker).on_exit(token.key);
+            if let Some(session) = ended {
+                let stamp = stamp_of(ctx, msg, model::rfc3339_utc(SystemTime::now()));
+                write(ctx, record::build_session_end(stamp, msg.version(), process_info(&msg.process()), session, record::micros(entry.elapsed())));
+            }
             if let Some(ran) = &ctx.ran {
                 lock(ran).ended(token.key, sockets::flows::continuous(msg.raw_mach_time()));
             }
@@ -3377,7 +3388,7 @@ fn on_exec(
     // Only an AUTH_EXEC inside a session is judged; any other exec is
     // answered at once. Arguments are read only where that decision or the
     // record needs them: a session's launchctl, shutdown, osascript, open,
-    // crontab, at, dscl, sudo, security, hdiutil, diskutil, tmutil or mount,
+    // crontab, at, dscl, sudo, security, hdiutil, diskutil, tmutil, mount or rm,
     // and a run of the marker, whose nonce the record keeps.
     let program = policy::tamper::program(e.path, e.signing_id, platform);
     let run = policy::outside::run(e.path, e.signing_id, platform);
@@ -3405,8 +3416,9 @@ fn on_exec(
         || sysdiagnose
         || settings.is_some()
         || elevate.as_ref().is_some_and(|f| f.tool().is_some());
-    let args = match (judged && by_arguments) || e.path.rsplit('/').next() == Some("marker") {
-        true => record::read_args_for(exec.args(), crate::settings::wide(settings, run)),
+    let rm = judged && policy::bulk::home::given(e.path, &record::read_args(exec.args().take(2)).kept).is_some();
+    let args = match (judged && (by_arguments || rm)) || e.path.rsplit('/').next() == Some("marker") {
+        true => record::read_args_for(exec.args(), rm || crate::settings::wide(settings, run)),
         false => record::Args::default(),
     };
     // With a refused run of a mounting program, where the mount would have
@@ -3433,6 +3445,13 @@ fn on_exec(
         }
         _ => (policy::decide(kind, agent.as_ref()), None),
     };
+    // R-014: an rm of a home folder, and which, before it can start.
+    let home = agent.as_ref().filter(|_| rm && decision.would != Verdict::Deny).and_then(|tag| {
+        let cwd = exec.cwd().map(|f| record::lossy(f.path()));
+        let given = policy::bulk::home::given(e.path, &args.kept)?;
+        policy::bulk::home::targets(policy::Platform::MacOs, (given, args.whole), cwd.as_deref(), str::to_owned).find(|at| !lock(&ctx.layers.trees).made_by(tag, at))
+    });
+    let decision = if home.is_some() { policy::bulk::home::REFUSED } else { decision };
     let asked = match agent.as_ref().filter(|_| judged && run == Some(policy::outside::Run::Security)) {
         Some(tag) => saved_password(ctx, &actor, &args, tag),
         None => policy::Decision::ALLOW,
@@ -3465,12 +3484,20 @@ fn on_exec(
         Some(tag) if ctx.layers.disguise.is_some() => {
             let given = script.is_none().then(|| given_script(exec, &path)).flatten();
             let script = script.or(given.as_deref());
-            let claims = e.signing_id.is_some_and(|id| policy::disguise::mac::claims_apple(id, platform, target.codesigning_flags() & sockets::CS_ADHOC != 0));
-            odd_run(ctx, tag, &crate::disguise::Ran { token, path: &path, script, signed: e.signing_id.filter(|_| platform), claims }, &target.executable())
+            let signature = policy::disguise::mac::Signature {
+                id: e.signing_id.unwrap_or_default(),
+                team: &target.team_id().to_string_lossy(),
+                platform,
+                adhoc: target.codesigning_flags() & sockets::CS_ADHOC != 0,
+            };
+            odd_run(ctx, tag, &crate::disguise::Ran { token, path: &path, script, signed: e.signing_id.filter(|_| platform), signature: signature.tell(&path) }, &target.executable())
         }
         _ => None,
     };
     let latency_us = record::micros(entry.elapsed());
+    if let Some(tag) = agent.as_ref().filter(|t| t.root_token == token) {
+        lock(&ctx.feed).asked.started(target.audit_token().euid(), tag.kind, &tag.session);
+    }
     // The exec that starts a session: its project is where it started, or,
     // for a kind that has none, none, so all its changes count (R-014).
     let mut project = None;
@@ -3501,6 +3528,10 @@ fn on_exec(
     } else {
         Vec::new()
     };
+    let claimed_package = agent
+        .as_ref()
+        .filter(|t| t.root_token == token)
+        .and_then(|t| lineage::claimed_package(t.kind, &path, exec.envs().map(std::ffi::OsStr::as_encoded_bytes)));
     if !credential_env.is_empty() {
         say(
             ctx,
@@ -3546,7 +3577,11 @@ fn on_exec(
     if one_password {
         rec.args = crate::saved::kept();
     }
+    if let Some(at) = &home {
+        rec.args = vec![policy::bulk::home::HOME.to_owned(), at.clone()];
+    }
     rec.project = project;
+    rec.claimed_package = claimed_package;
     let mut told = match (&ctx.layers.commands, ran) {
         (Some(c), Some(seen)) => lock(c).tells(&rec, seen),
         _ => Vec::new(),
@@ -3582,7 +3617,8 @@ fn on_exec(
         );
     }
     // A refused or told run is a block, for the developer and the agent; a
-    // refused run of a mounting program is told as the mount it asked for.
+    // refused run of a mounting program, or an rm of a home folder, is told
+    // as what it asked for.
     // A native use, with nothing else deciding the exec, still trips the
     // probing tripwire exactly as a native decoy's own touch does (`trip_use`;
     // without the charge a native use would never trip at all), every time,
@@ -3600,8 +3636,8 @@ fn on_exec(
         }
         None if rec.rule.is_some() => {
             trip(ctx, &mut rec, refused);
-            let mount = mount_place.as_deref().map(|place| crate::feed::mount_run(&rec, place));
-            lock(&ctx.feed).offer(mount.as_ref().unwrap_or(&rec), None);
+            let as_asked = mount_place.as_deref().map(|place| crate::feed::mount_run(&rec, place)).or_else(|| home.as_deref().map(|at| crate::feed::home_rm(&rec, at)));
+            lock(&ctx.feed).offer(as_asked.as_ref().unwrap_or(&rec), None);
         }
         None => {}
     }
@@ -3653,23 +3689,24 @@ fn odd_decoy(ctx: &Ctx, rec: &model::Record, tell: policy::disguise::Tell, at: O
 /// What a session's run is told for (R-045), with the file it is told of.
 fn odd_run(ctx: &Ctx, tag: &AgentTag, ran: &crate::disguise::Ran<'_>, file: &File<'_>) -> Option<(policy::disguise::Tell, String)> {
     let state = ctx.layers.disguise.as_ref()?;
-    let found = crate::disguise::judge(tag, ran, || packed(ctx, state, ran.path, file))?;
+    let found = crate::disguise::judge(tag, ran, || start_tell(ctx, state, ran.path, file))?;
     lock(state).ran(tag, found)
 }
 
-/// Whether the program run from `file` is packed, as it was found before or by
-/// its start, read once for each content of a file. One that cannot be read in
-/// time, or is on a volume that is not local, is not told.
-fn packed(ctx: &Ctx, state: &Mutex<crate::disguise::State>, ran: &str, file: &File<'_>) -> bool {
+/// What the program run from `file` is told for by the start of that file, as
+/// it was found before or read once for each content of a file. One that cannot
+/// be read in time, or is on a volume that is not local, is not told.
+fn start_tell(ctx: &Ctx, state: &Mutex<crate::disguise::State>, ran: &str, file: &File<'_>) -> Option<policy::disguise::Tell> {
     let version = crate::disguise::Version::of(file.stat());
-    if let Some(known) = lock(state).known(&version) {
-        return known;
-    }
-    let read = ctx.fs().packed(ran, version);
-    if let Some(is) = read {
-        lock(state).learn(version, is);
-    }
-    read == Some(true)
+    let known = lock(state).known(&version);
+    let start = match known {
+        Some(start) => start,
+        None => {
+            let read = ctx.fs().program_start(ran, version)?;
+            lock(state).learn(version, &read)
+        }
+    };
+    lock(state).start_tell(start, ran)
 }
 
 /// What of a session's exec R-103 may tell, where it is told: read once the
@@ -3686,7 +3723,10 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
         false => (record::Args::default(), false),
     };
     let ran = policy::commands::Ran { path, args: &args.kept, script, history_off };
+    let inserts = exec.envs().find(|v| policy::commands::variable_inserts_library(v.as_encoded_bytes()));
+    let inserts = inserts.filter(|v| lock(state).puts_in_another(&tag.session, v.as_encoded_bytes())).map(|_| Class::LibraryInserted);
     let cwd = exec.cwd().map(|f| record::lossy(f.path()));
+    let root = target.audit_token().euid() == 0;
     let pipe = |fd| exec.fds().find(|f| u32::try_from(f.fd()) == Ok(fd))?.pipe_id();
     let (now, starter) = (model_token(&target.audit_token()).key, target.parent_audit_token().map(|t| model_token(&t).key));
     // The text is the session's to choose: a fault in reading it loses this
@@ -3694,7 +3734,13 @@ fn look_at_exec(ctx: &Ctx, tag: &AgentTag, exec: &EventExec<'_>, path: &str, scr
     let looked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let rewrites = lock(state).rewrites_its_script(tag, now, starter, &ran, signed.as_deref()).then_some(Class::SelfRewriting);
         let covers = mounter.filter(|m| policy::mount::run_covers_a_program(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::ShownOver);
-        crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), rewrites.into_iter().chain(covers).collect(), pipe)
+        let hides = mounter.filter(|m| policy::mount::run_hides_a_volume(*m, &args.kept, args.whole, cwd.as_deref())).map(|_| Class::HiddenVolume);
+        let gives = crate::commands::gives_away(&ran, signed.as_deref(), root).then_some(Class::OwnerChanged);
+        let mode = |p: &str| ctx.fs().mode(p);
+        let copied = policy::commands::copies_a_mode(&ran, cwd.as_deref(), mode);
+        let more = [rewrites, covers, inserts, hides, gives].into_iter().flatten().chain(copied).collect();
+        let seen = crate::commands::look(&ran, signed.as_deref(), cwd.as_deref(), by, target.start_time(), more, pipe)?;
+        if policy::commands::groups_only_folders(&ran, cwd.as_deref(), mode) { seen.without(Class::SetGroupGiven) } else { Some(seen) }
     }));
     looked.ok().flatten()
 }
@@ -3749,7 +3795,7 @@ fn exec_decision(
     // What defaults would have the preferences daemon write, judged as the
     // session's own write; the daemon's own write is judged too (`deputy`).
     if defaults {
-        let written = defaults_decision(ctx, tag, crate::prefs::writes(&args.kept, args.whole));
+        let written = defaults_decision(ctx, tag, crate::prefs::writes(&args.kept, args.whole), ran.cwd);
         if written.rule.is_some() {
             return written;
         }
@@ -3777,8 +3823,10 @@ fn exec_decision(
 /// the first told. Refused under R-013 too: one whose domain was cut from what
 /// was read, or is relative or unexpanded, which the preferences system
 /// resolves itself, and a named domain that chooses what runs later, the
-/// browsers', LaunchServices' and library validation's among them.
-fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Writes) -> policy::Decision {
+/// browsers', LaunchServices' and library validation's among them. What the
+/// Dock holds is judged as the session's own write of its file, and told once,
+/// as is an export onto that file from the folder `cwd`.
+fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Writes, cwd: Option<&str>) -> policy::Decision {
     let refused = |reason| policy::Decision {
         would: model::Verdict::Deny,
         rule: Some(policy::persist::RULE),
@@ -3812,14 +3860,30 @@ fn defaults_decision(ctx: &Ctx, tag: &model::AgentTag, writes: crate::prefs::Wri
                 },
             };
         }
+        crate::prefs::Writes::Exports(files, to) => {
+            let read = defaults_decision(ctx, tag, crate::prefs::Writes::Reads(files), cwd);
+            if read.would == model::Verdict::Deny || !crate::prefs::onto_the_dock(&to, cwd) {
+                return read;
+            }
+            return defaults_decision(ctx, tag, crate::prefs::Writes::Dock, cwd);
+        }
+        crate::prefs::Writes::Dock => {
+            let (d, tell) = planting(&ctx.layers, policy::Decision::ALLOW, crate::prefs::DOCK_FILE, false, Some(tag), &policy::Code::UNKNOWN);
+            return if tell { d } else { policy::Decision::ALLOW };
+        }
         crate::prefs::Writes::Files(f) => f,
     };
-    crate::prefs::judge_files(
+    let d = crate::prefs::judge_files(
         &files,
         &|f| ctx.layers.self_protects && policy::tamper::is_guard(f),
         &|f| policy::protected(f).map(|p| p.rule),
         &|f| planting(&ctx.layers, policy::Decision::ALLOW, f, false, Some(tag), &policy::Code::UNKNOWN).0,
-    )
+    );
+    // The daemon writes the one whose name ends in `.plist`, which may be an
+    // application's own.
+    let written = files.last().map_or([None; 2], |f| bundles::write(f));
+    let (d, tell) = bundles::layer(&ctx.layers, (d, true), Some(tag), written, &|_| Some(false));
+    if tell { d } else { policy::Decision::ALLOW }
 }
 
 /// The exec decisions made before the account tools', `defaults`' and the kept
@@ -4105,7 +4169,7 @@ fn on_open(ctx: &Ctx, client: RawClient, msg: &Message, open: &EventOpen<'_>, en
                 true => hosts_dropped(&ctx.layers, planted, &path, agent.as_ref(), &code),
                 false => planted,
             };
-            let planted = bundles::layer(&ctx.layers, planted, agent.as_ref(), bundles::write(&path), &|_| false);
+            let planted = bundles::layer(&ctx.layers, planted, agent.as_ref(), bundles::write(&path), &|_| Some(false));
             let counted = on_top(planted, bulk(&ctx.layers, planted.0, &path, born(&file), agent.as_ref(), &|d| ctx.fs().marker(dev, d)));
             let mut one = |c: &Counting, in_project: &dyn Fn(&str) -> bool| (usize::from(c.counts(&path, born(&file), in_project)), &*path);
             widely(&ctx.layers, counted, agent.as_ref(), &|f, c| ctx.fs().projects(dev, f, c), &mut one)
@@ -4484,6 +4548,12 @@ fn planting_in(
         return record;
     }
     if base.would == Verdict::Deny || !policy::persist::places(path, folder) {
+        return (base, true);
+    }
+    // `defaults` was judged at its start by what it was asked to write of the
+    // Dock's list, and writes the file itself where no preferences daemon
+    // serves the login.
+    if crate::prefs::is_defaults(code) && policy::persist::is_docks_list(path) {
         return (base, true);
     }
     let own = lock(&layers.projects).own(&tag.session);
@@ -5232,13 +5302,11 @@ impl FsCalls<'_> {
     }
 
     /// Whether the folder `dir`, on the volume `dev`, holds an application
-    /// ([`bundles::has_application`]). With no answer, it does.
-    fn holds_application(&self, dev: u64, dir: &str) -> bool {
-        if self.local(dev, dir).is_none() {
-            return true;
-        }
-        let dir = PathBuf::from(dir);
-        self.helper.call(call_until(), move || bundles::has_application(&dir)).unwrap_or(true)
+    /// ([`bundles::has_application`]); None with no answer.
+    fn holds_application(&self, dev: u64, dir: &str) -> Option<bool> {
+        let remote = self.local(dev, dir)?;
+        let (dir, elsewhere) = (PathBuf::from(dir), !policy::bundles::holds(dir));
+        self.helper.call(call_until(), move || bundles::has_application(&dir, elsewhere, &remote)).flatten()
     }
 
     /// R-014's count of the files a folder on the volume `dev` holds from
@@ -5330,12 +5398,22 @@ impl FsCalls<'_> {
         self.helper.call(call_until(), move || fs::symlink_metadata(&path).ok().map(|m| (m.dev(), m.ino()))).flatten()
     }
 
-    /// Whether the program at `path`, whose file was `file` as it was run, is
-    /// packed (R-045); None with no answer.
-    fn packed(&self, path: &str, file: crate::disguise::Version) -> Option<bool> {
+    /// What the start of the program at `path` says, whose file was `file` as it
+    /// was run (R-045); None with no answer.
+    fn program_start(&self, path: &str, file: crate::disguise::Version) -> Option<crate::disguise::Read> {
         self.local(file.dev, path)?;
         let path = path.to_owned();
-        self.helper.call(call_until(), move || crate::disguise::read_packed(&path, &file)).flatten()
+        self.helper.call(call_until(), move || crate::disguise::read_start(&path, &file)).flatten()
+    }
+
+    /// The type and mode of the file at `path`, by its own lstat; None with no
+    /// answer.
+    fn mode(&self, path: &str) -> Option<u32> {
+        if lock(self.volumes).elsewhere(path) {
+            return None;
+        }
+        let path = path.to_owned();
+        self.helper.call(call_until(), move || fs::symlink_metadata(&path).ok().map(|m| m.mode())).flatten()
     }
 
     /// An interpreter's absolute script argument as its real path
@@ -5681,7 +5759,7 @@ fn on_change(
     if !dated && let Some(r) = ctx.targets.at(&path) {
         layered = on_top(layered, target_layer(&ctx.layers, layered.0, r, Some(tag), &code));
     }
-    layered = bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| false);
+    layered = bundles::layer(&ctx.layers, layered, Some(tag), bundles::change(event, &path, file.is_some() || bundles::exists(msg), folder), &|_| Some(false));
     // A socket's place: a session may not delete a socket a program outside
     // every session made (R-018) while one listens on it, a multiplexer's it
     // did not start (R-016), nor one an SSH agent is found listening on
@@ -7920,6 +7998,7 @@ fn on_move(
         (decision, tell) = (d, true);
     }
     (decision, tell) = bundles::layer(&ctx.layers, (decision, tell), agent.as_ref(), bundles::ends(&ends, far.there == policy::persist::There::Something), &|f| ctx.fs().holds_application(dev, f));
+    let by_source = bundles::by_source(&ends, far.there == policy::persist::There::Something);
     // What the move puts at, or takes from, the path a dotfile link
     // leads to, as a write to what the link protects.
     let reached = {
@@ -8149,6 +8228,8 @@ fn on_move(
         parent_token,
         responsible_token: actor.responsible_audit_token().map(|t| model_token(&t)),
     };
+    // Its path does not say that a folder moved holds an application.
+    let of_application = by_source && decision.rule.is_some() && decision == policy::bundles::decide(agent.as_ref());
     let outcome = Outcome {
         agent,
         would: decision.would,
@@ -8163,6 +8244,9 @@ fn on_move(
     mark_bulk(&mut rec, &decision);
     if let Some(r) = renamed_many {
         rec.args = vec![r.detail()];
+    }
+    if of_application {
+        rec.args = vec![policy::bundles::APPLICATION.what.to_owned()];
     }
     if let Some(d) = decoy {
         if let Some(t) = odd {
@@ -9270,6 +9354,7 @@ fn late_refused(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> (boo
                 || crate::accounts::tool(&path, signed.0, platform).is_some()
                 || crate::prefs::runs_defaults(&path, signed.0, platform)
                 || crate::deputy::runs_sysdiagnose(&path, signed.0, platform)
+                || policy::bulk::home::given(&path, &record::read_args(e.args().take(2)).kept).is_some()
                 || rooted.tool().is_some();
             let run_args = match by_arguments {
                 true => record::read_args(e.args()),
@@ -9295,6 +9380,14 @@ fn late_refused(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> (boo
                 // shown to be in a script's session or one from outside.
                 || (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Security)
                     && crate::saved::refused_late(&run_args, &msg.process().executable().path().to_string_lossy(), &asker))
+                // A package's install, which R-018 refuses to some sessions.
+                || (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Ask(policy::outside::Asker::Installer))
+                    && matches!(asker(), crate::elevate::Asker::Session(tag) if policy::outside::decide_ask(policy::outside::Asker::Installer, &run_args.kept, run_args.whole, Some(&tag)).would == Verdict::Deny))
+                // An rm of a home folder (R-014), refused only to a requester
+                // shown to be in a session.
+                || (policy::bulk::home::given(&path, &run_args.kept)
+                    .is_some_and(|given| policy::bulk::home::targets(policy::Platform::MacOs, (given, run_args.whole), cwd.as_deref(), str::to_owned).next().is_some())
+                    && session.shown_in_session())
                 // A daemon Endpoint Security keeps unseen, refused only to a
                 // requester shown to be in a session: launchd's own start of
                 // one is never placed, and must never be refused.
@@ -9426,7 +9519,7 @@ fn late_exec_refused(
         || policy::outside::run(path, signing_id, platform).is_some_and(|r| policy::outside::refused_late(r, kept, whole))
         || policy::mount::mounter(path, signing_id, platform).is_some_and(|m| policy::mount::refused_late(m, kept, whole, cwd))
         || crate::accounts::tool(path, signing_id, platform).is_some_and(|t| crate::accounts::decide(t, kept, whole, root, Some(&late_anyone())).would == Verdict::Deny)
-        || (crate::prefs::runs_defaults(path, signing_id, platform) && defaults_refused_late(kept, whole, in_session))
+        || (crate::prefs::runs_defaults(path, signing_id, platform) && defaults_refused_late(kept, whole, cwd, in_session))
         // A diagnosis naming Guard, by name alone, since the late path does not
         // read guardd's pid.
         || (crate::deputy::runs_sysdiagnose(path, signing_id, platform)
@@ -9476,10 +9569,11 @@ fn account_decision(t: crate::accounts::Tool, args: &record::Args, e: &Exec<'_>,
 /// later, by its domain or its file; refused then whoever runs it, as a held
 /// write there is, but for the domains and files added since, let through to a
 /// requester shown to be outside every session.
-fn defaults_refused_late(kept: &[String], whole: bool, in_session: &dyn Fn() -> bool) -> bool {
+fn defaults_refused_late(kept: &[String], whole: bool, cwd: Option<&str>, in_session: &dyn Fn() -> bool) -> bool {
     match crate::prefs::writes(kept, whole) {
         crate::prefs::Writes::Nothing => false,
         crate::prefs::Writes::Reads(files) => files.iter().any(|f| crate::prefs::read_kept(f).is_some()) && in_session(),
+        crate::prefs::Writes::Exports(files, to) => (crate::prefs::onto_the_dock(&to, cwd) || files.iter().any(|f| crate::prefs::read_kept(f).is_some())) && in_session(),
         crate::prefs::Writes::Machine(_) => false,
         // `-app`: Terminal's and iTerm2's whoever asks, as their named
         // domains are; any other to all but a requester shown outside every
@@ -9487,7 +9581,8 @@ fn defaults_refused_late(kept: &[String], whole: bool, in_session: &dyn Fn() -> 
         crate::prefs::Writes::Unread(crate::prefs::Unread::App(domain)) => domain.is_some() || in_session(),
         crate::prefs::Writes::Unread(_) => true,
         crate::prefs::Writes::Domain(d) => crate::deputy::refused_late_whoever(d) || in_session(),
-        crate::prefs::Writes::Files(files) => files.iter().any(|f| policy::tamper::is_guard(f) || policy::protected(f).is_some() || late_planted(f, in_session)),
+        crate::prefs::Writes::Dock => in_session(),
+        crate::prefs::Writes::Files(files) => files.iter().any(|f| policy::tamper::is_guard(f) || policy::protected(f).is_some() || late_planted(f, in_session) || ((policy::bundles::of(f).is_some() || policy::bundles::elsewhere(f).is_some()) && in_session())),
     }
 }
 
@@ -9540,6 +9635,17 @@ fn write(ctx: &Ctx, mut rec: model::Record) {
         lock(&ctx.seen).note(rec.seq, &tag.session);
     }
     ctx.writer.log(rec);
+}
+
+/// Record each pause and exception given, ended or run out since the last
+/// call, with the time it was found.
+fn record_guard_changes(ctx: &Ctx) {
+    for (at, change) in guards::take(&ctx.guard_changes) {
+        let token = i32::try_from(ctx.own_pid).ok().and_then(|p| AuditToken::from_pid(p).ok()).map(|t| model_token(&t)).unwrap_or_default();
+        let path = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        let guardd = model::ProcessInfo { pid: ctx.own_pid, token, path, signing_id: None, team_id: None, code: None };
+        write(ctx, record::build_guard_change(stamp(ctx, model::rfc3339_utc(at)), guardd, change));
+    }
 }
 
 /// Queue a line for stdout without blocking; drop it if the queue is full.

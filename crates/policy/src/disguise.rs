@@ -69,7 +69,8 @@ pub enum Tell {
     MemoryBacked,
     /// A copy of a system program under another name.
     SystemCopy,
-    /// A program signed ad hoc under an identifier of Apple's.
+    /// A program signed ad hoc, or by another maker, under an identifier of
+    /// Apple's.
     ClaimsApple,
     /// A program packed by UPX.
     Packed,

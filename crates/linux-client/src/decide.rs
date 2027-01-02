@@ -4,7 +4,7 @@
 use std::time::SystemTime;
 
 use lineage::{Exec, RootRule};
-use model::{AgentTag, Answer, EventKind, Mode, ProcessInfo, ProcessToken, Record, Target};
+use model::{AgentTag, Answer, ClaimedPackage, EventKind, Mode, ProcessInfo, ProcessToken, Record, Target};
 use policy::privilege::Run;
 use policy::{Code, Consumer, Credential, Decision, Platform, Protected};
 
@@ -13,6 +13,7 @@ use crate::config::LogLevel;
 use crate::opener::{Access, Reads};
 use crate::procs::Writer;
 use crate::script_reads::Homes;
+use crate::traces::Standing;
 use crate::wire;
 
 /// An open's decision with no consumer bound, as the tests ask it. Linux
@@ -260,6 +261,47 @@ pub fn readable_open(p: Option<Protected>, path: Option<&[u8]>, alias: Option<Pr
             readable.iter().any(|r| r.as_slice() == n)
                 && std::str::from_utf8(n).ok().and_then(|n| policy::protected_on(Platform::Linux, n)).is_none()
         })
+}
+
+/// Whether an open refused as one of the mail in `~/mail` (R-100) reads none of
+/// it, or is the session's own to make, since a project can have that name:
+/// one that only writes, or of a file with nothing in it, as one made just now
+/// has; or one in the session's own project, which `own` says. R-013 then
+/// tells of a write. Never of a file known as a mail store by another name.
+pub fn mail_not_read(
+    p: Option<Protected>,
+    path: Option<&[u8]>,
+    alias: Option<Protected>,
+    own: impl FnOnce(&str) -> bool,
+    filled: impl FnOnce() -> bool,
+    reads: impl FnOnce() -> Reads,
+) -> bool {
+    p == Some(policy::records::MAIL)
+        && alias.is_none()
+        && path.and_then(|n| std::str::from_utf8(n).ok()).is_some_and(|n| policy::records::may_be_a_project(n) && (own(n) || !filled() || !reads().reads()))
+}
+
+/// Whether `path` is the session's own project `own`, or in it, where that is
+/// in `~/mail` or `/opt`; a session started above them has none there. An
+/// application in `/opt` is one project, whichever folder of it the session
+/// started in.
+pub fn in_project(own: &policy::persist::Own, path: &str) -> bool {
+    let project = |p: &str| opt_folder(p).map(str::to_owned).or_else(|| Some(p.trim_end_matches('/').to_owned()).filter(|p| policy::records::may_be_a_project(&format!("{p}/x"))));
+    let within = |p: String| path.strip_prefix(p.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    own.start.iter().chain(&own.top).filter_map(|p| project(p)).any(within)
+}
+
+/// Whether `path` is in the project of `tag`'s session, or of the agent's that
+/// runs it, which chose where it starts ([`policy::bulk::excluded_session`]).
+/// `known` adds what the folders a session made say of its project.
+pub fn is_ground(projects: &policy::persist::Projects, known: impl Fn(policy::persist::Own) -> policy::persist::Own, tag: &AgentTag, path: &str) -> bool {
+    in_project(&known(projects.own(policy::bulk::excluded_session(tag))), path)
+}
+
+/// The folder directly in `/opt` that `path` is or is in.
+pub fn opt_folder(path: &str) -> Option<&str> {
+    let name = path.strip_prefix("/opt/")?.split('/').next().filter(|n| !n.is_empty())?;
+    path.get(.."/opt/".len() + name.len())
 }
 
 /// R-013 on an open from a session of a file that runs code later, by
@@ -688,21 +730,61 @@ pub fn history_write(
 
 /// R-013's tell of a session's write to a file that installing a package
 /// changes as well (`policy::packaged`): never a refusal, and told once for
-/// each session and kind, by `told`. `access` is asked only once the name has
-/// matched, and one that cannot be told is taken as a write.
-pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, access: impl FnOnce() -> Access) -> Option<(Decision, String)> {
+/// each session and kind, by `told`, `stands` saying what the writer is. Asked
+/// once R-013 found no place of its own there. A program loads its libraries by
+/// opens of such files, so the opener's `access` is asked last, one that cannot
+/// be told being taken as a write: not once the kind is told, nor where the
+/// file is `kept` from the writer, nor for a session's `own`.
+pub fn packaged_write(told: &mut policy::persist::Told, tag: &AgentTag, path: Option<&[u8]>, stands: Standing, kept: impl FnOnce() -> bool, access: impl FnOnce() -> Access, own: impl FnOnce(&str) -> bool) -> Option<(Decision, String)> {
     let path = path?;
     let text = String::from_utf8_lossy(path.strip_suffix(b" (deleted)").unwrap_or(path));
-    let kind = policy::packaged::kind_on(Platform::Linux, &text).filter(|_| access().writes())?;
-    told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(tag)), text.into_owned()))
+    let is = policy::packaged::unplaced_kind_on(Platform::Linux, &text)?;
+    let kind = told_as(is, stands)?;
+    let what = kind.protected().what;
+    if told.seen(&tag.session, what) || kept() || is_sessions(is, || own(&text)) || !access().writes() {
+        return None;
+    }
+    told.first(&tag.session, what).then(|| (policy::packaged::decide(kind, Some(tag)), text.into_owned()))
 }
 
-/// [`packaged_write`] for a note of a file made, removed or renamed at `path`,
-/// which is how `useradd` and a package manager replace one. `writer` is asked
-/// only for such a file; one lineage does not know is not told.
-pub fn packaged_note(told: &mut policy::persist::Told, path: &str, writer: impl FnOnce() -> crate::procs::Writer) -> Option<(Decision, AgentTag)> {
-    let kind = policy::packaged::kind_on(Platform::Linux, path)?;
+/// What a change of a file of `kind` is told as, if the writer is not the
+/// browser whose profile it is.
+fn told_as(kind: policy::packaged::Kind, stands: Standing) -> Option<policy::packaged::Kind> {
+    match stands {
+        Standing::Browser if kind == policy::packaged::Kind::BrowserProfile => None,
+        Standing::Packages => Some(kind.installed()),
+        _ => Some(kind),
+    }
+}
+
+/// Whether the file is the session's own to change: of an application or a
+/// `mail` folder that is its project, or of an application it made the folder
+/// of, such as an environment of Python's or conda's.
+fn is_sessions(kind: policy::packaged::Kind, own: impl FnOnce() -> bool) -> bool {
+    use policy::packaged::Kind;
+    matches!(kind, Kind::Application | Kind::Mail) && own()
+}
+
+/// Whether the file `fd` opened is root's and no one else's to write, and the
+/// process `pid` runs as another: its open writes nothing.
+pub fn kept_from(fd: i32, pid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    stat_of(fd).is_some_and(|st| st.st_uid == 0 && st.st_mode & 0o022 == 0) && std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() != 0)
+}
+
+/// [`packaged_write`] for a note of `mask` of a file made, removed or renamed
+/// at `path`, which is how `useradd` and a package manager replace one, and how
+/// a browser saves its settings. `writer` is asked only for such a file; one
+/// lineage does not know is not told.
+pub fn packaged_note(told: &mut policy::persist::Told, mask: u64, path: &str, writer: impl FnOnce() -> crate::procs::Writer, stands: Standing, own: impl FnOnce(&AgentTag) -> bool) -> Option<(Decision, AgentTag)> {
+    let gone = mask & (crate::notes::FAN_DELETE | crate::notes::FAN_MOVED_FROM) != 0;
+    let kind = if gone { policy::packaged::removed_on(Platform::Linux, path) } else { policy::packaged::kind_on(Platform::Linux, path) }?;
+    let told_as = told_as(kind, stands)?;
     let crate::procs::Writer::Session(tag) = writer() else { return None };
+    if is_sessions(kind, || own(&tag)) {
+        return None;
+    }
+    let kind = told_as;
     told.first(&tag.session, kind.protected().what).then(|| (policy::packaged::decide(kind, Some(&tag)), tag))
 }
 
@@ -1094,6 +1176,12 @@ pub struct Asked {
     pub latency_us: u64,
 }
 
+/// Whether the file at `name` is a shared library, which a program cannot
+/// start without; its loader does without its cache and its preload list.
+pub fn opens_a_library(name: Option<&[u8]>) -> bool {
+    name.and_then(|n| n.rsplit(|b| *b == b'/').next()).is_some_and(|n| n.windows(3).any(|w| w == b".so") && !n.starts_with(b"ld.so."))
+}
+
 /// A decision-log record in the same form as `guardd`'s on macOS, so the
 /// same tools read it. No signature and no message version exist here, and
 /// a process's users are not read: those fields are empty or 0.
@@ -1107,6 +1195,7 @@ pub fn record(run: &str, seq: u64, mode: Mode, a: Asked) -> Record {
         late: false,
         mach_time: None,
         project: None,
+        claimed_package: None,
         wrote: false,
         trunc: false,
         schema: model::SCHEMA,
@@ -1134,7 +1223,7 @@ pub fn record(run: &str, seq: u64, mode: Mode, a: Asked) -> Record {
         tripwire: Vec::new(),
         npm_lifecycle_event: None,
         build_env: None,
-        args: policy::disguise::tell_of(&a.decision).map(|t| t.name()).or(policy::bulk::said_of(&a.decision)).into_iter().map(str::to_owned).collect(),
+        args: policy::disguise::tell_of(&a.decision).map(|t| t.name()).or(policy::bulk::said_of(&a.decision)).or(policy::packaged::said_of(&a.decision)).into_iter().map(str::to_owned).collect(),
     }
 }
 
@@ -1873,11 +1962,29 @@ pub fn level_target(level: LogLevel, tag: Option<&AgentTag>, exec: bool, path: O
 pub const KEPT: Decision = Decision { would: model::Verdict::Log, rule: None, reason: "a session event the decision log level keeps" };
 
 /// The record of a session starting: its root's exec, with the folder it
-/// started in as the daemon noted it, where it noted one.
-pub fn started(run: &str, seq: u64, mode: Mode, a: Asked, project: Option<&str>) -> Record {
+/// started in as the daemon noted it, where it noted one, and the package a
+/// script claims.
+pub fn started(run: &str, seq: u64, mode: Mode, a: Asked, project: Option<&str>, claimed: Option<ClaimedPackage>) -> Record {
     let mut r = record(run, seq, mode, a);
+    r.claimed_package = claimed;
     r.project = project.map(|p| crate::feed::cap_text(p.to_owned(), crate::feed::MAX_TEXT));
     r
+}
+
+/// The record of a session's end, by its last process, whose program is not
+/// known once it has ended.
+pub fn ended(run: &str, seq: u64, mode: Mode, last: ProcessToken, session: AgentTag) -> Record {
+    let target = Target::Process(ProcessInfo { pid: last.key.pid, token: last, path: String::new(), signing_id: None, team_id: None, code: None });
+    let decision = Decision { would: model::Verdict::Log, rule: None, reason: "a session ends" };
+    record(run, seq, mode, Asked { event: EventKind::NotifySessionEnd, pid: last.key.pid, token: last, parent: None, exe: String::new(), target, tag: Some(session), decision, latency_us: 0 })
+}
+
+/// The record of a pause or an exception given, ended or run out, found at
+/// `at` by the daemon's own process.
+pub fn guard_change(run: &str, seq: u64, mode: Mode, (at, target): ::control::guards::Change, daemon: ProcessToken, exe: String) -> Record {
+    let decision = Decision { would: model::Verdict::Allow, rule: None, reason: "a pause or an exception changed" };
+    let a = Asked { event: EventKind::NotifyGuardChange, pid: daemon.key.pid, token: daemon, parent: None, exe, target, tag: None, decision, latency_us: 0 };
+    Record { ts: model::rfc3339_utc(at), ..record(run, seq, mode, a) }
 }
 
 /// What the decision log keeps of a file a session creates, at `all` alone:
@@ -2018,10 +2125,11 @@ impl ProgramSecond {
     }
 }
 
-/// How many of the programs each session runs are recorded in a second. What
-/// is past it is dropped and counted, as [`CreateBudget`] does. A script's
-/// session is counted as the one it was started in. An agent started in a
-/// remote login has a count of its own, as its tag names no session further out.
+/// How many of the programs each session runs, and of the starts and ends of
+/// sessions within it, are recorded in a second. What is past it is dropped
+/// and counted, as [`CreateBudget`] does. A script's session is counted as the
+/// one it was started in. An agent started in a remote login has a count of
+/// its own, as its tag names no session further out.
 #[derive(Default)]
 pub struct ProgramBudget {
     slots: HashMap<String, ProgramSecond>,
@@ -2034,6 +2142,17 @@ pub struct ProgramBudget {
 
 impl ProgramBudget {
     pub fn admit(&mut self, tag: &AgentTag, path: &str, now: Instant) -> bool {
+        self.room(tag, Some(path), now)
+    }
+
+    /// Whether the start or the end of the session `tag` may be recorded. Each
+    /// takes the room of a repeat, so a loop of scripts leaves the room that a
+    /// loop of programs does.
+    pub fn admit_session(&mut self, tag: &AgentTag, now: Instant) -> bool {
+        self.room(tag, None, now)
+    }
+
+    fn room(&mut self, tag: &AgentTag, path: Option<&str>, now: Instant) -> bool {
         let session = tag.outer.as_ref().map_or(&tag.session, |o| &o.session);
         if !self.slots.contains_key(session) {
             if self.order.len() >= CREATE_SESSIONS
@@ -2047,15 +2166,18 @@ impl ProgramBudget {
         if now.saturating_duration_since(slot.from) >= CREATE_WINDOW {
             *slot = ProgramSecond::new(now);
         }
-        let before = slot.of.get(path).copied().unwrap_or(0);
-        if slot.all >= PROGRAMS_PER_SECOND || before >= REPEATS_PER_SECOND || (before > 0 && slot.repeats >= ALL_REPEATS_PER_SECOND) {
+        let before = path.map_or(0, |p| slot.of.get(p).copied().unwrap_or(0));
+        let repeat = path.is_none() || before > 0;
+        if slot.all >= PROGRAMS_PER_SECOND || before >= REPEATS_PER_SECOND || (repeat && slot.repeats >= ALL_REPEATS_PER_SECOND) {
             self.dropped += 1;
             self.last.clone_from(session);
             return false;
         }
         slot.all += 1;
-        slot.repeats += u32::from(before > 0);
-        slot.of.insert(path.to_owned(), before + 1);
+        slot.repeats += u32::from(repeat);
+        if let Some(p) = path {
+            slot.of.insert(p.to_owned(), before + 1);
+        }
         true
     }
 
@@ -2073,7 +2195,7 @@ impl ProgramBudget {
 /// The words in which the programs not recorded are said.
 pub fn programs_dropped_line(count: u64, session: &str) -> String {
     format!(
-        "decision log: {count} programs that sessions ran were not recorded since this was last said, the last of them session {session}'s, since a session ran more than {PROGRAMS_PER_SECOND} in a second, one of them more than {REPEATS_PER_SECOND} times, or programs it had run already more than {ALL_REPEATS_PER_SECOND} times; each was judged as ever; said at most once a minute"
+        "decision log: {count} programs that sessions ran, or starts and ends of sessions, were not recorded since this was last said, the last of them session {session}'s, since a session ran more than {PROGRAMS_PER_SECOND} in a second, one of them more than {REPEATS_PER_SECOND} times, or programs it had run already and sessions within it more than {ALL_REPEATS_PER_SECOND} times; each was judged as ever; said at most once a minute"
     )
 }
 
@@ -2368,6 +2490,38 @@ mod tests {
         assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
     }
 
+    /// R-014: a refused rm of a home folder is refused each library its loader
+    /// opens, before any other rule is asked of the open, and is recorded
+    /// once, as the delete of the folder, by the answer that was sent.
+    #[test]
+    fn an_rm_of_a_home_is_refused_what_its_loader_opens() {
+        for (path, loads) in [
+            ("/etc/ld.so.cache", false),
+            ("/etc/ld.so.preload", false),
+            ("/usr/lib/aarch64-linux-gnu/libc.so.6", true),
+            ("/lib/ld-musl-aarch64.so.1", true),
+            ("/usr/lib/locale/locale-archive", false),
+            ("/home/dev/x.so/notes", false),
+            ("/usr/bin/rm", false),
+        ] {
+            assert_eq!(opens_a_library(name(path)), loads, "{path}");
+        }
+        assert!(!opens_a_library(None));
+        let daemon = include_str!("daemon.rs");
+        let order = [
+            "behind = drain_until(|| drain_once!(Some(key)), || watchdog.still_waiting(key), read_ns)",
+            "procs.tag_thread(pid, tid)",
+            ".and_then(|t| procs.home_rm(tok, |at| notes.as_ref().is_some_and(|n| n.folders.made_by(t, at)) || policy::bulk::home::a_steps_keys(t, at)))",
+            ".filter(|_| decide::opens_a_library(path_of(fd).as_deref().map(OsStrExt::as_bytes)))",
+            "(Some(_), false) if let Some((at, said)) = &home_rm => {",
+            "decide::open_bound(",
+            "if ours && home_rm.is_some() {\n            procs.say_home_rm(tok);",
+        ];
+        let at: Vec<usize> = order.iter().map(|w| daemon.find(w).unwrap_or_else(|| panic!("{w}"))).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+        assert!(daemon.contains("procs.use_homes(Arc::clone(&reads_homes));"));
+    }
+
     /// What `guard-setup.sh status`, `guard coverage` and the pages say of R-100's
     /// tell of a history write follows from the order above: R-044 decides a
     /// history in `/home` or `/root` first, refused or told, so R-100's tell is
@@ -2556,6 +2710,10 @@ mod tests {
         // One program by two names is one program: the second is not told.
         assert_eq!(run(&a, "/usr/bin/mail").rule, None, "mail is mail.mailutils's");
         assert_eq!(run(&a, "/usr/bin/pinentry-gtk-2").rule, None, "one pinentry");
+        // One act starts both, and is told once.
+        assert_eq!(run(&a, "/usr/bin/vncserver").rule, Some("R-103"));
+        assert_eq!(run(&a, "/usr/bin/Xvnc").rule, None, "the server that vncserver starts");
+        assert_eq!(run(&a, "/opt/anydesk").rule, Some("R-103"), "another product");
         // Another program in the same session is told.
         assert_eq!(run(&a, "/usr/bin/hashcat").rule, Some("R-103"));
         // An ordinary run is the plain decision a session's exec is.
@@ -2655,15 +2813,13 @@ mod tests {
     /// The worker's exec arm and the status lines, which no host build runs,
     /// are held by their source: the arm asks the table through the one
     /// function that puts R-012 and R-027 first, a decision of any rule is
-    /// recorded and not a refusal alone, the told state is the worker's own,
+    /// recorded and not a refusal alone, the told state is the one its commands share,
     /// and both starts say the setting.
     #[test]
     fn the_workers_exec_arm_tells_a_named_program_and_records_it() {
         let daemon = include_str!("daemon.rs");
-        let call = "decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut tool_told);";
-        for want in [call, "let mut tool_told = policy::persist::Told::default();"] {
-            assert_eq!(daemon.matches(want).count(), 1, "{want}");
-        }
+        let call = "decide::exec_told(Some(t), &config.roots, &path, sessions.agents_allowed(&t.session), &run, config.session_tools, &mut procs.tools_told);";
+        assert_eq!(daemon.matches(call).count(), 1);
         assert_eq!(daemon.matches("report::tools_status(&mut status, config.session_tools);").count(), 2, "the start that loaded the programs and the one that did not");
         let after = &daemon[daemon.find(call).expect("the call") + call.len()..];
         let arm = &after[..after.find("record = Some((EventKind::AuthExec").expect("the record")];
@@ -4142,16 +4298,41 @@ mod tests {
             decision: Decision { would: Verdict::Log, rule: None, reason: "a session starts" },
             latency_us: 0,
         };
-        let with = started("run", 7, Mode::Enforce, asked(), Some("/home/dev/app"));
+        let with = started("run", 7, Mode::Enforce, asked(), Some("/home/dev/app"), None);
         assert_eq!(with.project.as_deref(), Some("/home/dev/app"));
         assert_eq!(with.validate(), Ok(()));
         assert!(serde_json::to_string(&with).unwrap().ends_with(r#","project":"/home/dev/app"}"#));
-        let without = started("run", 7, Mode::Enforce, asked(), None);
+        let without = started("run", 7, Mode::Enforce, asked(), None, None);
         assert_eq!(without.project, None);
         assert!(!serde_json::to_string(&without).unwrap().contains("project"));
         let long = format!("/home/dev/{}", "é".repeat(crate::feed::MAX_TEXT));
-        let cut = started("run", 7, Mode::Enforce, asked(), Some(&long)).project.unwrap();
+        let cut = started("run", 7, Mode::Enforce, asked(), Some(&long), None).project.unwrap();
         assert!(cut.len() <= crate::feed::MAX_TEXT && long.starts_with(&cut), "{}", cut.len());
+        let script = AgentTag { kind: AgentKind::InstallScript, ..t.clone() };
+        let claimed = ClaimedPackage { name: "left-pad".into(), version: Some("1.3.1".into()) };
+        let r = started("run", 7, Mode::Enforce, Asked { tag: Some(script), ..asked() }, None, Some(claimed.clone()));
+        assert_eq!((r.validate(), r.claimed_package), (Ok(()), Some(claimed)));
+    }
+
+    /// A session's end names the session and its last process, and the record
+    /// is one the model accepts.
+    #[test]
+    fn a_sessions_end_is_recorded_by_its_last_process() {
+        let t = session(AgentKind::ClaudeCode);
+        let r = ended("run", 9, Mode::Enforce, crate::procs::token(210, 4), t.clone());
+        assert_eq!(r.validate(), Ok(()));
+        assert_eq!((r.event, r.seq, r.actor.pid, r.agent), (EventKind::NotifySessionEnd, 9, 210, Some(t)));
+    }
+
+    /// A pause is recorded with the time it was found, by the daemon, of no
+    /// session, and the record is one the model accepts.
+    #[test]
+    fn a_pause_is_recorded_by_the_daemon_with_its_own_time() {
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
+        let change = Target::GuardChange { act: model::GuardAct::Given, guard: model::Guard::Pause, path: None, host: None, to: None, uid: Some(1000), until: model::rfc3339_utc_from_unix_secs(1_790_000_600) };
+        let r = guard_change("run", 7, Mode::Enforce, (at, change.clone()), crate::procs::token(77, 0), "/usr/sbin/guardd-linux".into());
+        assert_eq!(r.validate(), Ok(()));
+        assert_eq!((r.ts, r.seq, r.actor.pid, r.agent, r.target), (model::rfc3339_utc(at), 7, 77, None, change));
     }
 
     /// The daemon records a session's start through `started`, with the
@@ -4160,12 +4341,21 @@ mod tests {
     #[test]
     fn the_daemon_records_a_sessions_start_with_the_project_it_noted() {
         let daemon = include_str!("daemon.rs");
-        let at = daemon.find("for (pid, tag, path, at) in started {").expect("the loop over session starts");
+        let at = daemon.find("for (pid, tag, path, at, claimed) in started {").expect("the loop over session starts");
         let body = &daemon[at..at + daemon[at..].find("\n    }\n").expect("its end")];
         let noted = body.find("note_project(projects, pid, &tag, at);").expect("the project is noted");
         let read = body.find("let project = projects.of(&tag.session).map(str::to_owned);").expect("and read for the record");
-        let made = body.find("log.record(decide::started(run, *seq, mode, asked, project.as_deref()));").expect("and kept in it");
+        let made = body.find("log.record(decide::started(run, *seq, mode, asked, project.as_deref(), claimed));").expect("and kept in it");
         assert!(noted < read && read < made, "{noted} {read} {made}");
+        // One left out of the log is known to every rule that one kept is.
+        let limit = body.find("if !programs.admit_session(&tag, Instant::now()) {").expect("held to the budget");
+        for used in ["asked.started(", "n.folders.started(", "note_top(projects, n, &tag);", "note_project("] {
+            assert!(body.find(used).expect(used) < limit, "{used}");
+        }
+        assert!(limit < body.find("*seq += 1;").expect("numbered"), "and leaves no gap in the numbers");
+        let ends = daemon.find("for (last, session) in std::mem::take(&mut procs.sessions_ended) {").expect("the loop over session ends");
+        assert!(at < ends, "a start is written before its end");
+        assert!(daemon[ends..ends + 200].contains("if programs.admit_session(&session, Instant::now()) {"), "an end too");
     }
 
     /// Which files are in a home folder: below `/home/NAME/` or `/root/`,
@@ -4447,6 +4637,20 @@ mod tests {
         let looped = (0..1_000).filter(|i| b.admit(&t, &format!("/tmp/{}", i % 10), t0)).count();
         assert_eq!(looped, 10 + ALL_REPEATS_PER_SECOND as usize);
         assert_eq!((0..90).filter(|i| b.admit(&t, &format!("/usr/bin/{i}"), t0)).count(), 40);
+    }
+
+    /// A loop of scripts, each a session that starts and ends, has half a
+    /// second's room in the session it runs in, and leaves the rest.
+    #[test]
+    fn a_loop_of_scripts_leaves_room_for_the_programs_of_its_session() {
+        let (t0, t, mut b) = (Instant::now(), session(AgentKind::ClaudeCode), ProgramBudget::default());
+        let script = |n: usize| AgentTag { session: format!("{n}.1"), outer: Some(model::Outer { kind: t.kind, session: t.session.clone(), outside: None }), ..session(AgentKind::InstallScript) };
+        assert!(b.admit_session(&t, t0), "the agent's own start");
+        let kept = (0..1_000).filter(|n| b.admit_session(&script(n / 2), t0)).count();
+        assert_eq!(kept, ALL_REPEATS_PER_SECOND as usize - 1);
+        assert_eq!((0..90).filter(|i| b.admit(&t, &format!("/usr/bin/{i}"), t0)).count(), 50);
+        assert_eq!(b.say_drops(t0), Some((951 + 40, t.session.clone())));
+        assert!(b.admit_session(&t, t0 + CREATE_WINDOW), "the agent's own end, in the next second");
     }
 
     /// Sessions started in one have its count, and those counted are bounded.
@@ -4756,30 +4960,196 @@ mod home_tests {
         assert!(trace_open(Some(&other), name(bash), || Access::Read, policy::footholds::Setting::Refused).is_none_or(|d| d.0.rule.is_none()));
     }
 
+    fn none(_: &AgentTag) -> bool {
+        false
+    }
+
+    fn nowhere(_: &str) -> bool {
+        false
+    }
+
     /// A write of the machine's accounts is told once for each session, by an
     /// open or by a rename onto the file, whoever makes it, and a read, a
     /// neighbour and a process outside every session are not.
     #[test]
     fn a_change_of_the_machines_accounts_is_told_once_for_each_session() {
+        use crate::notes::FAN_MOVED_TO;
         use crate::procs::Writer;
         let told = &mut policy::persist::Told::default();
         let other = AgentTag { session: "300.1".into(), ..session() };
         let never = || -> Access { panic!("the opener was read") };
-        assert_eq!(packaged_write(told, &session(), name("/etc/hosts"), never), None);
-        assert_eq!(packaged_write(told, &session(), name("/etc/passwd"), || Access::Read), None);
-        assert_eq!(packaged_note(told, "/etc/passwd", || Writer::NoSession), None);
-        assert_eq!(packaged_note(told, "/etc/passwd", || Writer::Unknown), None);
-        assert_eq!(packaged_note(told, "/etc/passwd+", || panic!("the writer was read")), None);
-        let (d, at) = packaged_write(told, &session(), name("/etc/passwd"), || Access::Unknown).expect("told");
+        assert_eq!(packaged_write(told, &session(), name("/etc/hosts"), Standing::Other, || false, never, nowhere), None);
+        assert_eq!(packaged_write(told, &session(), name("/etc/passwd"), Standing::Other, || false, || Access::Read, nowhere), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::NoSession, Standing::Other, none), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd", || Writer::Unknown, Standing::Other, none), None);
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/passwd+", || panic!("the writer was read"), Standing::Other, none), None);
+        let (d, at) = packaged_write(told, &session(), name("/etc/passwd"), Standing::Other, || false, || Access::Unknown, nowhere).expect("told");
         assert_eq!((d.would, d.rule, at.as_str()), (model::Verdict::Log, Some("R-013"), "/etc/passwd"));
-        assert_eq!(packaged_write(told, &session(), name("/etc/group"), || Access::Write), None, "the same kind again");
-        assert_eq!(packaged_note(told, "/etc/shadow", || Writer::Session(session())), None);
-        let (d, tag) = packaged_note(told, "/etc/shadow", || Writer::Session(other.clone())).expect("another session");
+        assert_eq!(packaged_write(told, &session(), name("/etc/group"), Standing::Other, || false, || Access::Write, nowhere), None, "the same kind again");
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(session()), Standing::Other, none), None);
+        let (d, tag) = packaged_note(told, FAN_MOVED_TO, "/etc/shadow", || Writer::Session(other.clone()), Standing::Other, none).expect("another session");
         assert_eq!((d.would, d.rule, tag), (model::Verdict::Log, Some("R-013"), other));
         // Another kind is a line of its own, however many files it is of.
-        assert!(packaged_note(told, "/usr/lib/security/pam_unix.so", || Writer::Session(session())).is_some());
-        assert!(packaged_note(told, "/usr/lib/security/pam_deny.so", || Writer::Session(session())).is_none());
-        assert!(packaged_write(told, &session(), name("/etc/ssl/certs/ca-certificates.crt"), || Access::Write).is_some());
+        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_unix.so", || Writer::Session(session()), Standing::Other, none).is_some());
+        assert!(packaged_note(told, FAN_MOVED_TO, "/usr/lib/security/pam_deny.so", || Writer::Session(session()), Standing::Other, none).is_none());
+        assert!(packaged_write(told, &session(), name("/etc/ssl/certs/ca-certificates.crt"), Standing::Other, || false, || Access::Write, nowhere).is_some());
+    }
+
+    /// A profile's settings are the browser's own to save, by a file beside
+    /// them and a rename; any other program's change is told once.
+    #[test]
+    fn a_change_of_a_browser_profile_is_told_of_any_program_but_the_browser() {
+        use crate::notes::FAN_MOVED_TO;
+        use crate::procs::Writer;
+        let told = &mut policy::persist::Told::default();
+        let by = |who: &AgentTag| {
+            let who = who.clone();
+            move || Writer::Session(who)
+        };
+        let (chrome, firefox) = ("/home/dev/.config/google-chrome/Default/Secure Preferences", "/home/dev/.mozilla/firefox/a.default/extensions.json");
+        for path in [chrome, firefox] {
+            assert_eq!(packaged_note(told, FAN_MOVED_TO, path, by(&session()), Standing::Browser, none), None, "{path}: the browser");
+            assert_eq!(packaged_write(told, &session(), name(path), Standing::Browser, || false, || Access::Write, nowhere), None, "{path}: the browser");
+        }
+        assert_eq!(packaged_write(told, &session(), name(chrome), Standing::Other, || false, || Access::Read, nowhere), None);
+        let (d, _) = packaged_write(told, &session(), name(chrome), Standing::Other, || false, || Access::Write, nowhere).expect("told");
+        assert_eq!((d.would, d.rule), (model::Verdict::Log, Some("R-013")));
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, firefox, by(&session()), Standing::Other, none), None, "once for a session");
+        let other = AgentTag { session: "300.1".into(), ..session() };
+        assert!(packaged_note(told, FAN_MOVED_TO, firefox, by(&other), Standing::Other, none).is_some());
+        let test = "/tmp/playwright_chromiumdev_profile-Ab12Cd/Default/Preferences";
+        assert_eq!(packaged_note(told, FAN_MOVED_TO, test, || panic!("the writer was read"), Standing::Other, none), None);
+    }
+
+    /// A root session's package install is one line for each folder it fills,
+    /// however many files; and the settings of a security tool, whose writes
+    /// are refused, are told when they are removed.
+    #[test]
+    fn a_change_of_the_systems_programs_is_told_once_for_each_folder() {
+        use crate::notes::{FAN_CREATE, FAN_DELETE, FAN_MOVED_FROM, FAN_MOVED_TO};
+        use crate::procs::Writer;
+        let told = &mut policy::persist::Told::default();
+        let mut tell = |mask, path: &str| packaged_note(told, mask, path, || Writer::Session(session()), Standing::Other, none).is_some();
+        let installed = ["/usr/bin/a", "/usr/bin/b", "/usr/sbin/a", "/usr/lib/a/x", "/usr/lib/x86_64-linux-gnu/liba.so.1", "/etc/ld.so.cache", "/usr/share/doc/a/copyright", "/usr/share/man/man1/a.1.gz"];
+        assert_eq!(installed.iter().filter(|p| tell(FAN_MOVED_TO, p)).count(), 3);
+        assert!(!tell(FAN_DELETE, "/usr/bin/ssh") && !tell(FAN_CREATE, "/usr/bin/c"));
+        let rules = "/etc/audit/rules.d/audit.rules";
+        assert!(!tell(FAN_MOVED_TO, rules), "a write there is refused, and one put there held");
+        assert!(tell(FAN_MOVED_FROM, rules) && !tell(FAN_DELETE, "/etc/falco/falco.yaml"));
+        assert!(tell(FAN_DELETE, "/timeshift/snapshots/1/info.json"));
+    }
+
+    /// A change in `~/Mail` is told and not refused, whoever opens the file to
+    /// write, and a session that works there reads it too; any other session's
+    /// read of the mail stays refused.
+    #[test]
+    fn a_write_in_a_folder_named_mail_is_told_and_never_refused() {
+        use policy::persist::{Own, Told};
+        let own = |start: Option<&str>, top: Option<&str>| Own { start: start.map(str::to_owned), top: top.map(str::to_owned) };
+        let (there, above, elsewhere) = (own(Some("/home/dev/Mail"), None), own(Some("/home/dev/Mail/app/src"), Some("/home/dev/Mail/app")), own(Some("/home/dev/app"), None));
+        let refused = |path: &str, own: &Own, reads: Reads, filled: bool| {
+            let (p, d, _) = open_bound(Some(&session()), || false, name(path), None, None, &[], &[], &[], &[], |_| None);
+            d.would == model::Verdict::Deny && !mail_not_read(p, name(path), None, |at| in_project(own, at), || filled, || reads)
+        };
+        for path in ["/home/dev/Mail/inbox", "/home/dev/mail/app/main.c", "/root/mail/x"] {
+            // Made just now, or only written.
+            for (reads, filled) in [(Reads::No, true), (Reads::Yes, false), (Reads::Unknown, false)] {
+                assert!(!refused(path, &elsewhere, reads, filled), "{path} {reads:?}");
+            }
+            let told = packaged_write(&mut Told::default(), &session(), name(path), Standing::Other, || false, || Access::Write, |at| in_project(&elsewhere, at));
+            assert_eq!(told.map(|(d, _)| (d.would, d.rule)), Some((model::Verdict::Log, Some("R-013"))), "{path}");
+            for reads in [Reads::Yes, Reads::Unknown] {
+                assert!(refused(path, &elsewhere, reads, true), "{path}: the mail read");
+            }
+        }
+        assert!(!refused("/home/dev/Mail/main.c", &there, Reads::Yes, true) && !refused("/home/dev/Mail/app/lib/x.c", &above, Reads::Yes, true));
+        assert!(refused("/home/dev/Mail/inbox", &above, Reads::Yes, true), "beside the project");
+        for start in ["/home/dev", "/home/dev/", "/"] {
+            assert!(refused("/home/dev/Mail/inbox", &own(Some(start), None), Reads::Yes, true), "started in {start}");
+        }
+        // Another mail store is one, whoever asks; and so is a file known as one.
+        assert!(refused("/home/dev/Maildir/new/1", &own(Some("/home/dev/Maildir"), None), Reads::No, false));
+        assert!(!mail_not_read(Some(policy::records::MAIL), name("/home/dev/Mail/x"), Some(policy::records::MAIL), |_| true, || false, || Reads::No));
+    }
+
+    /// A script an agent runs has a session of its own, started in a folder the
+    /// agent chose: the agent's project alone counts, or the agent would read
+    /// the mail in `~/Mail` by a script started there.
+    #[test]
+    fn a_script_an_agent_runs_has_the_agents_ground_and_not_its_own_start() {
+        let (agent, mut script) = (session(), session());
+        script.kind = model::AgentKind::BuildScript;
+        script.session = "30.1".into();
+        let alone = script.clone();
+        script.outer = Some(model::Outer { kind: agent.kind, session: agent.session.clone(), outside: None });
+        let ground = |at: &str, began: &str, tag: &AgentTag, path: &str| {
+            let mut projects = policy::persist::Projects::default();
+            projects.note_on(Platform::Linux, &agent.session, at, std::time::SystemTime::now());
+            projects.note_on(Platform::Linux, &script.session, began, std::time::SystemTime::now());
+            is_ground(&projects, |own| own, tag, path)
+        };
+        for (path, folder) in [("/home/dev/Mail/inbox", "/home/dev/Mail"), ("/opt/app/main", "/opt/app")] {
+            assert!(!ground("/home/dev/app", folder, &script, path), "{path}: the script's start");
+            assert!(ground(folder, "/home/dev/app", &script, path), "{path}: the agent's project");
+            assert!(ground("/home/dev/app", folder, &alone, path), "{path}: one the developer ran");
+        }
+    }
+
+    /// What a package manager puts in place is one line for a session, and
+    /// another program's change of the same places has its own all the same;
+    /// the accounts stay apart whoever makes the change.
+    #[test]
+    fn a_package_managers_changes_are_one_line_and_another_programs_their_own() {
+        use crate::notes::{FAN_CREATE, FAN_MOVED_TO};
+        use crate::procs::Writer;
+        let told = &mut policy::persist::Told::default();
+        let mut tell = |stands, mask, path: &str| packaged_note(told, mask, path, || Writer::Session(session()), stands, none).map(|(d, _)| policy::packaged::said_of(&d).is_some());
+        let installed = ["/usr/bin/a.dpkg-new", "/usr/bin/a", "/usr/sbin/a", "/usr/lib/a/x", "/usr/share/applications/a.desktop", "/usr/lib/systemd/system/a.service", "/etc/default/a", "/opt/a/a"];
+        assert_eq!(installed.map(|p| tell(Standing::Packages, FAN_CREATE, p)).into_iter().flatten().collect::<Vec<_>>(), [true]);
+        assert_eq!((tell(Standing::Packages, FAN_MOVED_TO, "/etc/passwd"), tell(Standing::Packages, FAN_MOVED_TO, "/etc/group")), (Some(false), None));
+        assert_eq!((tell(Standing::Other, FAN_MOVED_TO, "/usr/bin/ssh"), tell(Standing::Other, FAN_CREATE, "/usr/bin/b")), (Some(false), None));
+        // Its record says so, and the block made of it.
+        let (decision, tag) = packaged_note(&mut policy::persist::Told::default(), FAN_CREATE, "/usr/bin/a", || Writer::Session(session()), Standing::Packages, none).unwrap();
+        let target = Target::File { path: "/usr/bin/a".into(), alias_of: None };
+        let r = record("t", 1, Mode::Enforce, Asked { event: EventKind::AuthCreate, pid: 7, token: ProcessToken::default(), parent: None, exe: "/usr/bin/dpkg".into(), target, tag: Some(tag), decision, latency_us: 0 });
+        assert_eq!(r.args, ["system packages"]);
+        let b = crate::feed::block_of(&r, crate::feed::Users { auid: 1000, euid: 0 }, None, 1).expect("a block");
+        assert_eq!((b.what.as_str(), b.event.as_str()), ("system packages", "create"));
+    }
+
+    /// How a library was opened is asked only where the session may write it
+    /// and has not been told of one.
+    #[test]
+    fn a_program_that_loads_its_libraries_is_not_asked_how() {
+        let told = &mut policy::persist::Told::default();
+        let libc = name("/usr/lib/x86_64-linux-gnu/libc.so.6");
+        let never = || -> Access { panic!("the opener was read") };
+        assert_eq!(packaged_write(told, &session(), libc, Standing::Other, || true, never, nowhere), None, "root's alone to write");
+        assert_eq!(packaged_write(told, &session(), libc, Standing::Other, || false, || Access::Read, nowhere), None);
+        assert!(packaged_write(told, &session(), libc, Standing::Other, || false, || Access::Write, nowhere).is_some());
+        assert_eq!(packaged_write(told, &session(), libc, Standing::Other, || panic!("the file was asked"), never, nowhere), None, "told already");
+    }
+
+    /// An application in `/opt` and the mail in `~/mail` are told of, but for a
+    /// folder there that a session works in.
+    #[test]
+    fn a_sessions_own_project_is_no_application_and_no_mail() {
+        use crate::notes::FAN_MOVED_TO;
+        use crate::procs::Writer;
+        use policy::persist::Projects;
+        let told = &mut policy::persist::Told::default();
+        let mut projects = Projects::default();
+        projects.note_on(Platform::Linux, &session().session, "/opt/app", std::time::SystemTime::now());
+        let mut note = |path| packaged_note(told, FAN_MOVED_TO, path, || Writer::Session(session()), Standing::Other, |tag| in_project(&projects.own(&tag.session), path)).is_some();
+        assert!(!note("/opt/app/src/main.rs") && note("/opt/app2/bin/x"));
+        assert!(note("/home/dev/mail/src/main.rs"), "a folder of mail, in another's session");
+        let write = |path, project: Option<&str>| packaged_write(&mut policy::persist::Told::default(), &session(), name(path), Standing::Other, || false, || Access::Write, |at| in_project(&policy::persist::Own { start: project.map(str::to_owned), top: None }, at)).is_some();
+        assert!(!write("/opt/app/src/main.rs", Some("/opt/app")) && write("/opt/app/src/main.rs", Some("/opt/ap")) && write("/opt/app/src/main.rs", None));
+        // Another folder put in the application's place begins with its own moved away.
+        let away = |path: &str, own: bool| packaged_note(&mut policy::persist::Told::default(), crate::notes::FAN_MOVED_FROM, path, || Writer::Session(session()), Standing::Other, |_| own).is_some();
+        assert!(away("/opt/app2", false) && away("/usr/share/code", false) && !away("/opt/app2", true) && !away("/usr/share/doc", false));
+        assert!(!write("/opt/app/lib/x.py", Some("/opt/app/src/web")) && write("/opt/app/lib/x.py", Some("/opt")), "one application is one project");
+        assert!(!write("/home/dev/mail/src/main.rs", Some("/home/dev/mail")) && write("/home/dev/mail/inbox", Some("/home/dev/app")));
     }
 
     const HISTORY_NAMES: [&str; 15] = [

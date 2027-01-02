@@ -24,6 +24,9 @@ use crate::trust;
 use policy::grant::{Exception, FileKey, Grantee, Pause};
 use policy::{Identity, Platform, Protected};
 
+mod changes;
+pub use changes::{Change, Changes, take};
+
 /// How often the file is checked for a change.
 pub const POLL: Duration = Duration::from_secs(1);
 
@@ -381,9 +384,16 @@ pub fn view(state: &GuardState, path: Option<&Path>, now: SystemTime, caller: &C
 pub struct Reloader {
     stop: Arc<AtomicBool>,
     handle: thread::JoinHandle<()>,
+    changes: Changes,
 }
 
 impl Reloader {
+    /// What came into force and stopped being in force, for the decision log:
+    /// the caller takes them as they come ([`take`]).
+    pub fn changes(&self) -> Changes {
+        Arc::clone(&self.changes)
+    }
+
     /// Stop the thread and wait for it.
     pub fn finish(self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -462,9 +472,12 @@ fn spawn_with(
 ) -> std::io::Result<Reloader> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
+    let changes = Changes::default();
+    let told = Arc::clone(&changes);
     let handle = thread::Builder::new().name("guards".into()).spawn(move || {
         let _end = OnEnd { state: Arc::clone(&state), stop: Arc::clone(&flag) };
         let mut last: Option<Option<Vec<u64>>> = None;
+        let mut watch = changes::Watch::default();
         while !flag.load(Ordering::Relaxed) {
             // A change to the file or to any folder above it triggers a
             // reload, which checks again who could have written it.
@@ -479,7 +492,9 @@ fn spawn_with(
                 for line in lines {
                     model::stderr_line!("guardd: {line}");
                 }
+                watch.read(&state.lock().unwrap_or_else(PoisonError::into_inner));
             }
+            told.lock().unwrap_or_else(PoisonError::into_inner).extend(watch.step(SystemTime::now()));
             // Sleep in short steps, so finish() returns promptly.
             let step = poll.min(Duration::from_millis(100));
             let mut slept = Duration::ZERO;
@@ -489,7 +504,7 @@ fn spawn_with(
             }
         }
     })?;
-    Ok(Reloader { stop, handle })
+    Ok(Reloader { stop, handle, changes })
 }
 
 /// Puts [`strict`] in force as the reading thread ends, by a panic or
@@ -654,6 +669,33 @@ mod tests {
         r.finish();
         assert_eq!(*state.lock().unwrap(), strict(READ_FAULT));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What the file gives and takes away is there to be taken for the
+    /// decision log, once.
+    #[test]
+    fn a_reload_leaves_what_changed_to_be_recorded_once() {
+        let dir = std::env::temp_dir().join(format!("guardd-guards-changes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("guards.json");
+        std::fs::write(&path, r#"{"version": 1}"#).unwrap();
+        let state = Arc::new(Mutex::new(GuardState::default()));
+        let r = spawn_with(path.clone(), Arc::clone(&state), Duration::from_millis(10), |p| (std::fs::read_to_string(p).map_err(|e| e.to_string()).and_then(|t| parse(&t)).unwrap_or_else(|e| strict(&e)), Vec::new())).unwrap();
+        wait(&state, |s| s.source == GuardsSource::Loaded);
+        std::fs::write(path.with_extension("new"), r#"{"version": 1, "pause_until_unix": 2000000000}"#).unwrap();
+        std::fs::rename(path.with_extension("new"), &path).unwrap();
+        wait(&state, |s| s.pause.is_some());
+        thread::sleep(Duration::from_millis(50));
+        let changes = r.changes();
+        r.finish();
+        let _ = std::fs::remove_dir_all(&dir);
+        let got: Vec<_> = take(&changes).into_iter().map(|(_, c)| c).collect();
+        assert!(
+            matches!(&got[..], [model::Target::GuardChange { act: model::GuardAct::Given, guard: model::Guard::Pause, uid: None, .. }]),
+            "{got:?}"
+        );
+        assert!(take(&changes).is_empty());
     }
 
     /// Run only as the child of the test below, its stderr gone: a reload

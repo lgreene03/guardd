@@ -16,6 +16,11 @@
 #     its own; root shown every account's, with each session's start read
 #     from the decision log, a file of root's alone, and the journal holding
 #     no record and naming no decoy; --findings saying no analyser runs;
+#   - guard why: just after the install root is not told that nothing was
+#     refused, and ten quiet minutes later it is, while an account of its own
+#     is sent to sudo guard why; an account shown its agent's refusal, with the
+#     path and a guard allow line, which run as printed lets that session read,
+#     until guard revoke; a session shown its own refusals alone;
 #   - guard allow, revoke, pause and resume: one session let read one file
 #     and no more, by its own second stage as root, and nothing let write,
 #     nor a script or an SSH key read; both over when they should be;
@@ -289,13 +294,33 @@ cp "/etc/systemd/user/$NOTIFY_UNIT" "$OUT/guard-notify.service"
 expect "the notifier is started again however it ends" "$OUT/guard-notify.service" "Restart=always"
 # The daemon's start lines, kept, and waited for.
 start_said() {
-	journalctl -q --no-pager -o cat -u "$UNIT" -n 40 > "$OUT/daemon-start.log" 2>&1
+	journalctl -q --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value "$UNIT")" > "$OUT/daemon-start.log" 2>&1
 	has "$OUT/daemon-start.log" "report socket at $SOCKET" &&
 		has "$OUT/daemon-start.log" "decision log at $DLOG: each record is written there, root's alone, and none to the journal"
 }
 journal_wait start_said
 expect "guardd-linux says it serves the report socket" "$OUT/daemon-start.log" "report socket at $SOCKET"
 expect "guardd-linux says its records go to the decision log alone" "$OUT/daemon-start.log" "decision log at $DLOG: each record is written there, root's alone, and none to the journal"
+
+# ---- guard why, with nothing refused ----
+echo "== guard why with nothing refused, after ten quiet minutes"
+CLEARED="Guard refused nothing in the last 10 minutes."
+"$GUARD" why > "$OUT/why-start.txt" 2>&1
+if has "$OUT/why-start.txt" "Guard started at " && ! has "$OUT/why-start.txt" "$CLEARED"; then
+	ok "just started, guard why does not tell root that nothing was refused, and says why"
+else
+	bad "guard why, just started, as root: $(cat "$OUT/why-start.txt")"
+fi
+sleep 610
+"$GUARD" why > "$OUT/why-quiet-root.txt" 2>&1
+if has "$OUT/why-quiet-root.txt" "$CLEARED If what you ran failed in that time, no refusal of Guard's caused it."; then
+	ok "after ten minutes guard why tells root that Guard refused nothing in them"
+else
+	bad "guard why, nothing refused, as root: $(cat "$OUT/why-quiet-root.txt")"
+fi
+as_user gcli1 "$GUARD" why > "$OUT/why-quiet.txt" 2>&1
+expect "guard why tells gcli1 how to look further" "$OUT/why-quiet.txt" "To check everything: sudo guard why"
+expect_not "and does not tell it that nothing was refused" "$OUT/why-quiet.txt" "$CLEARED"
 
 # ---- blocks ----
 echo "== blocks, as each account"
@@ -361,6 +386,7 @@ expect "--words gives the notification's words" "$OUT/log1-words.jsonl" '"title"
 expect "--words offers the agent's block an exception" "$OUT/log1-words.jsonl" '"allow_hint":"guard allow ~/.aws/credentials --tool cat"'
 expect "--words offers the script's none, saying why" "$OUT/log1-words.jsonl" "Guard never offers an exception to a package's install or build script"
 S1=$(first_session "$OUT/log1.jsonl")
+if [ -n "$S1" ] && grep -F '"event":"notify_session_end"' "$DLOG" | grep -q -F "\"agent\":{\"kind\":\"claude_code\",\"session\":\"$S1\""; then ok "the decision log says that its agent's session ended"; else bad "no record of the end of ${S1:-the session} in $DLOG"; fi
 as_user gcli1 "$GUARD" log --sessions > "$OUT/sessions1.txt" 2>&1
 expect "gcli1's guard log --sessions lists its agent's session" "$OUT/sessions1.txt" "$S1  Claude Code"
 expect "gcli1's listing says the journal adds the rest, to root" "$OUT/sessions1.txt" "sudo guard log --sessions adds them"
@@ -372,6 +398,27 @@ if [ -n "$S_IN" ] && [ "$S_IN" != "$S1" ] && ! grep -o '"session":"[^"]*"' "$OUT
 	ok "inside a session, guard is shown that session's blocks alone ($S_IN)"
 else
 	bad "inside a session: $(head -c 600 "$OUT/inside.txt")"
+fi
+as_user gcli1 "$GUARD" why > "$OUT/why1.txt" 2>&1
+expect "gcli1's guard why shows its agent's refusal, with the path" "$OUT/why1.txt" "Stopped “cat” from reading “~/.aws/credentials” (AWS credentials, rule R-001). Started by Claude Code, session "
+expect_not "and none of gcli2's" "$OUT/why1.txt" "/home/gcli2"
+as_user gcli1 "$(agent_of gcli1)" -c 'cat ~/.aws/credentials 2> /dev/null; guard why --json; guard status' > "$OUT/why-inside.txt" 2>&1
+S_WHY=$(sed -n 's/^This command runs inside a session started by Claude Code (\(.*\)), so it is shown only.*/\1/p' "$OUT/why-inside.txt")
+if [ -n "$S_WHY" ] && has "$OUT/why-inside.txt" "\"session\":\"$S_WHY\"" && ! grep -o '"session":"[^"]*"' "$OUT/why-inside.txt" | grep -v -F "\"session\":\"$S_WHY\"" | grep -q .; then
+	ok "inside a session, guard why shows that session's refusals alone ($S_WHY)"
+else
+	bad "guard why inside a session: $(head -c 600 "$OUT/why-inside.txt")"
+fi
+as_user gcli1 "$(agent_of gcli1)" -c 'cat ~/.aws/credentials 2> /dev/null; guard why; guard log' > "$OUT/told-inside.txt" 2>&1
+expect "inside a session, guard why and guard log say what its hook does" "$OUT/told-inside.txt" "tell the developer what was refused and what you needed it for"
+as_user gcli1 "$(agent_of gcli1)" -c 'guard help; guard allow; true' > "$OUT/help-inside.txt" 2>&1
+expect "inside a session, guard help leaves out what is refused there" "$OUT/help-inside.txt" "refused here and left out."
+for f in inside why-inside told-inside help-inside; do expect_not "inside a session no command that allows it is given ($f)" "$OUT/$f.txt" "guard allow"; done
+as_user gcli1 "$(agent_of gcli1)" -c 'guard why' > "$OUT/why-none.txt" 2>&1
+if has "$OUT/why-none.txt" "Guard shows this session no refusal in the last 10 minutes" && ! has "$OUT/why-none.txt" "Stopped"; then
+	ok "a session refused nothing is shown nothing of the others'"
+else
+	bad "guard why in a session refused nothing: $(head -c 600 "$OUT/why-none.txt")"
 fi
 "$GUARD" log --sessions > "$OUT/sessions-root.txt" 2>&1
 expect "root's listing holds gcli1's session" "$OUT/sessions-root.txt" "$S1  Claude Code"
@@ -438,11 +485,11 @@ expect_line "guard coverage shows other applications enforced in part, since the
 expect_line "guard coverage shows other processes' environments enforced in part, the attach family Yama's and the dumps apport's" "$OUT/coverage1.txt" \
 	"process environments" "Enforced in part (R-029)" "Yama's to refuse" "core dumps are piped to"
 # R-033, the two programs on a session's dumping signal and its attach to
-# another process, are off unless given, until
-# their lock order has been shown: this install gives neither flag.
-expect_line "guard coverage shows other processes off by default, neither program loaded, and why" "$OUT/coverage1.txt" "other processes" \
+# another process, are off unless
+# given: this install gives neither flag.
+expect_line "guard coverage shows other processes off by default, neither program loaded" "$OUT/coverage1.txt" "other processes" \
 	"Off (R-033): neither Guard's BPF program for a session's dumping signal nor its program for an attach to another process is loaded" \
-	"is not judged, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks" \
+	"is not judged, since Guard's program for it is off, as by default" \
 	"is Yama's to refuse alone, since Guard's program for it is off, as by default"
 expect_line "guard status says both programs are off, as by default, and what is never refused" "$OUT/status1.txt" "Other processes' memory and control (R-033):" \
 	"is not judged, since Guard's program for it is off, as by default" "is Yama's to refuse alone, since Guard's program for it is off" \
@@ -556,7 +603,8 @@ echo done
 HOOKED
 chmod 644 "$OUT/hooked.sh"
 as_user gcli1 "$(agent_of gcli1)" -c "$(cat "$OUT/hooked.sh")" > "$OUT/hooked.txt" 2>&1
-expect_line "the agent is told of the refusal during its call, and its rule" "$OUT/hooked.txt" "first: " additionalContext PostToolUseFailure R-001 "Do not retry"
+expect_line "the agent is told of the refusal during its call, and its rule" "$OUT/hooked.txt" "first: " additionalContext PostToolUseFailure R-001 "Guard, a security tool the developer installed, refused" "Do not retry"
+expect_not "and is given no command that allows it" "$OUT/hooked.txt" "guard allow"
 if has "$OUT/hooked.txt" "done" && ! has "$OUT/hooked.txt" "second: "; then ok "and nothing after a call that was refused nothing"; else bad "the second call: $(grep -e second -e done "$OUT/hooked.txt")"; fi
 # Refusals of a program run and of a connection, which no file's block tells.
 cat > "$OUT/hooked2.sh" << 'HOOKED'
@@ -575,9 +623,17 @@ HOOKED
 chmod 644 "$OUT/hooked2.sh"
 as_user gcli1 "$(agent_of gcli1)" -c "$(cat "$OUT/hooked2.sh")" > "$OUT/hooked2.txt" 2>&1
 expect_line "the agent is told its sudo was refused" "$OUT/hooked2.txt" "sudo: " additionalContext R-027 "run something as root"
-expect_line "the agent is told its mount was refused, and to stop" "$OUT/hooked2.txt" "mount: " additionalContext R-027 "trying to run “mount”, a program that could make it root" "Do not retry it or try another way"
+expect_line "the agent is told its mount was refused, and to stop" "$OUT/hooked2.txt" "mount: " additionalContext R-027 "trying to run “mount”, a program that could make it root" "Do not retry it, run it outside your sandbox, or look for the same thing another way"
 expect_not "and is not told what else lists mounts" "$OUT/hooked2.txt" findmnt
 expect_line "the agent is told its connection to this machine's SSH server was refused" "$OUT/hooked2.txt" "signin: " additionalContext R-028 "sign in to this machine over SSH"
+as_user gcli1 "$GUARD" coverage > "$OUT/coverage-asked.txt" 2>&1
+expect "guard coverage says when Claude Code's hook last asked" "$OUT/coverage-asked.txt" "Guard's hook for Claude Code: installed, last asked "
+expect "and that Codex's has not been seen to run" "$OUT/coverage-asked.txt" "Guard's hook for Codex: installed, but not seen to run since Guard started."
+# Codex started by Claude Code shares its session, and its hook names Codex.
+as_user gcli1 "$(agent_of gcli1)" -c 'echo "{}" | guard hook codex; true' > "$OUT/cmd.txt" 2>&1
+as_user gcli1 "$GUARD" coverage > "$OUT/coverage-codex.txt" 2>&1
+expect "the hook of a Codex inside Claude Code is known as Codex's" "$OUT/coverage-codex.txt" "Guard's hook for Codex: installed, last asked "
+expect_line "and not taken for Claude Code's" "$OUT/coverage-codex.txt" "  Guard's hook for Claude Code: installed, last asked " "but not in this agent's last session."
 as_user gcli1 "$GUARD" log > "$OUT/log-refused.txt" 2>&1
 sudo_lines=$(grep -c "trying to run something as root" "$OUT/log-refused.txt")
 if [ "$sudo_lines" = 1 ]; then ok "guard log names the refused sudo once"; else bad "guard log names the refused sudo $sudo_lines times"; fi
@@ -592,7 +648,7 @@ tmux_lines=$(grep -c "trying to send commands to a terminal multiplexer it did n
 if [ "$tmux_lines" = 3 ]; then ok "guard log names each refusal of a client that ended at once"; else bad "guard log names $tmux_lines of 3 refused tmux clients: $(tail -n 2 "$OUT/cmd.txt" | tr '\n' ' ')"; fi
 as_user gcli1 tmux -S /home/gcli1/t.sock kill-server > /dev/null 2>&1
 as_user gcli1 "$GUARD" coverage > "$OUT/cmd.txt" 2>&1
-if has "$OUT/cmd.txt" "Claude Code is told why" && has "$OUT/cmd.txt" "Codex is told why"; then ok "guard coverage says both agents are told why"; else bad "guard coverage: $(grep "told why" "$OUT/cmd.txt")"; fi
+expect_line "after sessions whose hook asked nothing, guard coverage says so" "$OUT/cmd.txt" "  Guard's hook for Claude Code: installed, last asked " "but not in this agent's last session."
 
 # ---- the report socket, held by a session ----
 # Every place the agent may have, and as many scripts of its own trying for
@@ -638,6 +694,15 @@ if kill -0 "$hold_pid" 2> /dev/null; then ok "the holders held on all the while"
 wait "$hold_pid"
 if all_one_share "$OUT/hold.txt"; then ok "the scripts were counted with their agent, and refused as one session"; else bad "the holders were refused: $(grep '^refused' "$OUT/hold.txt" | sort | uniq -c | tr '\n' ' ')"; fi
 rm -f /tmp/guard-cli-hold.py
+
+# ---- the package a script claims ----
+echo "== the package a script claims"
+as_user gcli1 env npm_lifecycle_event=postinstall npm_package_name=guard-left-pad npm_package_version=1.3.1 /bin/sh -c 'sleep 2; true'
+sleep 1
+claimed=$(grep -F '"claimed_package":{"name":"guard-left-pad","version":"1.3.1"}' "$DLOG" | sed -n 's/.*"kind":"install_script","session":"\([^"]*\)".*/\1/p' | head -n 1)
+if [ -n "$claimed" ]; then ok "the decision log names the package a script's environment gives"; else bad "no record of the package a script claims in $DLOG"; fi
+"$GUARD" log --session "${claimed:-0.0}" > "$OUT/log-claimed.txt" 2>&1
+expect "and guard log says so as the script's own word" "$OUT/log-claimed.txt" "It says its package is “guard-left-pad 1.3.1”, which Guard does not check."
 
 # ---- exceptions and the pause ----
 # One session that lasts, a stand-in agent of gcli1's that runs each line it
@@ -703,6 +768,17 @@ does 0 "guard allow covers the new one once asked" "Done." allow "$AWS" --tool c
 reads "and the session reads it" "$AWS"
 does 0 "guard revoke ends both" "for $AWS." revoke "$AWS"
 refused "and the session is refused again" "cat $AWS"
+# The line guard why prints for gcli1, run as printed with gcli1's home, as
+# root, since gcli1 has no sudo.
+as_user gcli1 "$GUARD" why > "$OUT/why-allow.txt" 2>&1
+why_line=$(sed -n 's/^To let it through for [^:]*: \(guard allow [A-Za-z0-9~/._ -]*\)$/\1/p' "$OUT/why-allow.txt" | head -n 1)
+if [ -n "$why_line" ]; then ok "guard why prints the command that lets it through: $why_line"; else bad "guard why prints no command: $(cat "$OUT/why-allow.txt")"; fi
+HOME=/home/gcli1 sh -c "${why_line:-false}" > "$OUT/cmd.txt" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && has "$OUT/cmd.txt" "Done. Any program in the Claude Code session "; then ok "and that line, run as printed, is granted"; else bad "the line guard why printed: exit $rc: $(cat "$OUT/cmd.txt")"; fi
+reads "and the session then reads it" "$AWS"
+does 0 "guard revoke ends it" "for $AWS." revoke "$AWS"
+refused "and it is refused once more" "cat $AWS"
 
 does 0 "guard pause pauses" "Paused until " pause 5m
 reads "the session reads its AWS decoy while Guard is paused" "$AWS"
@@ -729,6 +805,14 @@ chmod 0600 "$GUARDS"
 does 0 "guard pause again" "Paused until " pause 5m
 does 0 "guard resume ends it" "Guard is enforcing again." resume
 refused "and the session is refused again" "cat $AWS"
+wait_for "$DLOG" '"type":"guard_change","act":"ended","guard":"pause"' 5
+if has "$DLOG" "\"type\":\"guard_change\",\"act\":\"given\",\"guard\":\"exception\",\"path\":\"$AWS\"" && has "$DLOG" "\"type\":\"guard_change\",\"act\":\"ended\",\"guard\":\"exception\",\"path\":\"$AWS\""; then ok "the decision log has the exception given and ended"; else bad "the decision log's exceptions: $(grep -F '"guard_change"' "$DLOG" | head -n 2 | cut -c 1-400)"; fi
+if has "$DLOG" '"type":"guard_change","act":"given","guard":"pause"' && has "$DLOG" '"type":"guard_change","act":"ended","guard":"pause"'; then ok "and the pause"; else bad "the decision log's pauses: $(grep -F '"guard":"pause"' "$DLOG" | tail -n 2 | cut -c 1-400)"; fi
+"$GUARD" log -n 400 > "$OUT/log-changes.txt" 2>&1
+if has "$OUT/log-changes.txt" "Guard was paused until " && has "$OUT/log-changes.txt" "An exception was given"; then ok "root's guard log shows both"; else bad "root's guard log: $(tail -n 3 "$OUT/log-changes.txt")"; fi
+"$(agent_of gcli1)" -c "$GUARD log -n 400; echo done" > "$OUT/log-changes-session.txt" 2>&1
+as_user gcli1 "$GUARD" log -n 400 >> "$OUT/log-changes-session.txt" 2>&1
+if has "$OUT/log-changes-session.txt" "done" && ! grep -q -e 'was paused until ' -e 'exception was given' "$OUT/log-changes-session.txt"; then ok "a session that is root's and gcli1 are shown neither"; else bad "a session or gcli1 is shown: $(grep -e 'was paused until ' -e 'exception was given' "$OUT/log-changes-session.txt" | head -n 2)"; fi
 
 does 0 "guard allow once more" "Done." allow "$AWS" --tool cat --for 5m
 reads "the session reads it" "$AWS"
@@ -804,16 +888,16 @@ reach_run() {
 	as_user gcli1 "$GUARD" coverage > "$OUT/coverage-$rr_n.txt" 2>&1
 }
 reach_run told --signals told --attach told
-expect_line "told, both: guard coverage shows other processes told, not refused, and told no safe setting" "$OUT/coverage-told.txt" "other processes" \
-	"Told, not refused (R-033)" "is let through and told, not refused" "told is no safe setting"
+expect_line "told, both: guard coverage shows other processes told, not refused, and told in every kind of session" "$OUT/coverage-told.txt" "other processes" \
+	"Told, not refused (R-033)" "is let through and told, not refused" "where a program is told it is told in every kind of session"
 expect_line "told, both: guard status says each is let through and told, and Yama alone refuses the attach" "$OUT/status-told.txt" "Other processes' memory and control (R-033):" \
-	"is let through and told, not refused" "so Yama alone refuses it" "told is no safe setting"
+	"is let through and told, not refused" "so Yama alone refuses it" "where a program is told it is told in every kind of session"
 expect "told, both: guard status --json says the signal program is told" "$OUT/status-told.json" '"signals": "told"'
 expect "told, both: and the attach program is told" "$OUT/status-told.json" '"attach": "told"'
 expect "told, both: and names both groups loaded" "$OUT/status-told.json" '"dump signals"'
 reach_run refused --signals refused --attach refused
-expect_line "refused, both: guard coverage shows other processes enforced in part, the unseen routes, a remote login and the two short cases said" "$OUT/coverage-refused.txt" "other processes" \
-	"Enforced in part (R-033)" "F_SETOWN with F_SETSIG" "a remote login is a session" "a session can be refused its own process in two short cases"
+expect_line "refused, both: guard coverage shows other processes enforced in part, the unseen routes, a remote login and the three cases said" "$OUT/coverage-refused.txt" "other processes" \
+	"Enforced in part (R-033)" "F_SETOWN with F_SETSIG" "a remote login is a session" "a session can be refused its own process in three cases"
 expect_line "refused, both: guard status says each is refused" "$OUT/status-refused.txt" "Other processes' memory and control (R-033):" \
 	"a session's signal that makes a process outside it dump its memory is refused" "a session's attach to a process outside it" "is refused" "a remote login is a session"
 expect "refused, both: guard status --json says the signal program is refused" "$OUT/status-refused.json" '"signals": "refused"'
@@ -825,15 +909,15 @@ expect_line "refused, both: the process environments row still names the dump ro
 reach_run signals-told --signals told --attach refused
 expect_line "the signal told and the attach refused: each reads its own setting in guard status" "$OUT/status-signals-told.txt" "Other processes' memory and control (R-033):" \
 	"a session's signal that makes a process outside it dump its memory is let through and told, not refused" "a session's attach to a process outside it" "is refused"
-expect_line "the signal told and the attach refused: guard coverage shows enforced in part, and told no safe setting" "$OUT/coverage-signals-told.txt" "other processes" \
-	"Enforced in part (R-033)" "told is no safe setting"
+expect_line "the signal told and the attach refused: guard coverage shows enforced in part, and told in every kind of session" "$OUT/coverage-signals-told.txt" "other processes" \
+	"Enforced in part (R-033)" "where a program is told it is told in every kind of session"
 expect "the signal told and the attach refused: guard status --json says told" "$OUT/status-signals-told.json" '"signals": "told"'
 expect "the signal told and the attach refused: and refused" "$OUT/status-signals-told.json" '"attach": "refused"'
 reach_run attach-told --signals refused --attach told
 expect_line "the signal refused and the attach told: each reads its own setting in guard status" "$OUT/status-attach-told.txt" "Other processes' memory and control (R-033):" \
 	"a session's signal that makes a process outside it dump its memory is refused" "is let through and told, not refused, so Yama alone refuses it"
-expect_line "the signal refused and the attach told: guard coverage shows enforced in part, and told no safe setting" "$OUT/coverage-attach-told.txt" "other processes" \
-	"Enforced in part (R-033)" "told is no safe setting"
+expect_line "the signal refused and the attach told: guard coverage shows enforced in part, and told in every kind of session" "$OUT/coverage-attach-told.txt" "other processes" \
+	"Enforced in part (R-033)" "where a program is told it is told in every kind of session"
 expect "the signal refused and the attach told: guard status --json says refused" "$OUT/status-attach-told.json" '"signals": "refused"'
 expect "the signal refused and the attach told: and told" "$OUT/status-attach-told.json" '"attach": "told"'
 drop_reach

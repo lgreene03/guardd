@@ -8,10 +8,11 @@
 //! can carry a token, so no listing holds them.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use model::AgentKind;
-use policy::listen::{self, Class, Listener};
+use policy::listen::{self, Class, Listener, Patterns};
 use sockets::{Held, Holder, Proto, Scan, Whose};
 
 use crate::protocol::{Listening, Listing, REPLY_ROOM};
@@ -95,7 +96,9 @@ pub fn build(
     let mut whole = scan.whole();
     let mut seen = HashSet::new();
     let mut listeners = Vec::new();
-    let mut holders: HashMap<i32, Option<Holder>> = HashMap::new();
+    // Each process, the script it runs and what its arguments say, read once.
+    type Known = Rc<(Holder, Option<String>, Patterns)>;
+    let mut holders: HashMap<i32, Option<Known>> = HashMap::new();
     for Held { pid, socket } in &scan.held {
         if !socket.waits() {
             continue;
@@ -110,17 +113,21 @@ pub fn build(
                 None
             }
             None => {
-                let h = read(*pid);
+                let h = read(*pid).map(|h| {
+                    let script = script_of(&h);
+                    let patterns = Patterns::read(&h.path, &h.args, script.as_deref());
+                    Rc::new((h, script, patterns))
+                });
                 holders.insert(*pid, h.clone());
                 h
             }
         };
-        let Some(h) = h else {
+        let Some(known) = h else {
             whole = false;
             continue;
         };
-        let script = script_of(&h);
-        let class: Class = listen::classify(&Listener {
+        let (h, script, patterns) = &*known;
+        let listener = Listener {
             pid: h.token.key.pid,
             path: &h.path,
             signing_id: h.signing_id.as_deref(),
@@ -130,11 +137,12 @@ pub fn build(
             script: script.as_deref(),
             tcp: socket.proto == Proto::Tcp,
             local: socket.local,
-        });
+        };
+        let class: Class = listen::classify(&listener, patterns);
         if !class.listed() && !class.listed_on_loopback() {
             continue;
         }
-        let in_session = session(&h);
+        let in_session = session(h);
         listeners.push(Listening {
             pid: h.token.key.pid,
             pidversion: h.token.key.generation,
@@ -142,7 +150,7 @@ pub fn build(
             ppid: h.ppid,
             parent: parent(h.ppid).map(cut),
             path: cut(h.path.clone()),
-            script: script.map(cut),
+            script: script.clone().map(cut),
             signing_id: h.signing_id.clone().map(cut),
             team_id: h.team_id.clone().map(cut),
             platform: h.platform(),
@@ -417,6 +425,18 @@ mod tests {
         assert_eq!(theirs.listeners.iter().filter(|l| l.uid == 501).count(), 0);
         assert_eq!(theirs.hidden, 4);
         assert!(system_account(0) && system_account(65) && system_account(4_294_967_294) && !system_account(501));
+    }
+
+    #[test]
+    fn a_programs_arguments_are_read_once_for_all_its_listeners() {
+        let args: Vec<String> = std::iter::once("srv").chain(std::iter::repeat_n("x", 20_000)).map(str::to_owned).collect();
+        let one = Holder { args, ..holder(700, 501, "/Users/e2/bin/srv", &[], None, sockets::CS_VALID) };
+        let addresses: Vec<String> = (10_000..12_000).map(|port| format!("0.0.0.0:{port}")).collect();
+        let held = addresses.iter().map(|a| held(700, Proto::Tcp, a, "0.0.0.0:0", true)).collect();
+        let scan = Scan { held, processes: 1, unread: 0, finished: true };
+        let start = Instant::now();
+        assert_eq!(listing(&scan, &[one]).listeners.len(), 2_000);
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
     }
 
     /// One program that listens on thousands of ports, each entry at its

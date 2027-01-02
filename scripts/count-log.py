@@ -1,7 +1,7 @@
 """Count a guardd decision log by kind of record, by bytes. Usage: python3 -I count-log.py LOG
 
 Its last line counts the records with no decision in them (no rule, no
-refusal, no guard), which a log kept at guardd's default level, decisions
+refusal, no guard, no pause or exception given or ended), which a log kept at guardd's default level, decisions
 (record::LogLevel), never holds."""
 import collections
 import json
@@ -35,7 +35,7 @@ with open(sys.argv[1], "rb") as f:
         )
         by_kind[kind] += 1
         bytes_kind[kind] += size
-        if not (r.get("rule") or r.get("sent") == "deny" or r.get("would") == "deny" or r.get("guard")):
+        if not (r.get("rule") or r.get("sent") == "deny" or r.get("would") == "deny" or r.get("guard") or r.get("event") == "notify_guard_change"):
             no_decision += 1
         actor = (r.get("actor") or {}).get("path", "?")
         by_actor[actor] += 1

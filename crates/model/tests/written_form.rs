@@ -187,6 +187,7 @@ mod windows {
             tripwire: Vec::new(),
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
         }

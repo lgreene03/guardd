@@ -64,7 +64,7 @@ impl Viewer {
         }
         // And never an alert of the analyser's: it would tell a session
         // which behaviours are watched, and at what counts.
-        (!b.never_shown_to_a_session()).then(|| Block { canary: None, ..b.clone() })
+        (!b.never_shown_to_a_session()).then(|| b.as_a_session_sees())
     }
 
     /// Whether a touch of a decoy outside every session is this viewer's
@@ -102,6 +102,8 @@ pub struct Feed {
     /// What each session's hooks have been told of, the blocks kept from
     /// before this start never news to one.
     marks: control::hooks::Marks,
+    /// When each kind of agent's hook last asked.
+    pub asked: control::hooks::Asked,
     /// Of those, how many are the analyser's or a decoy's, which no session
     /// is shown, counted or given a number for, kept and made since this
     /// start.
@@ -155,7 +157,8 @@ fn event_name(e: EventKind) -> Option<&'static str> {
         | EventKind::AuthDeleteextattr
         | EventKind::AuthSetacl
         | EventKind::AuthSetattrlist => "change",
-        // A login belongs to no session, so it is never a block.
+        // A login belongs to no session, so it is never a block, and nor does
+        // a pause or an exception.
         EventKind::NotifyExec
         | EventKind::NotifyFork
         | EventKind::NotifyBulkChange
@@ -167,6 +170,8 @@ fn event_name(e: EventKind) -> Option<&'static str> {
         | EventKind::NotifyIokitOpen
         | EventKind::NotifyBtmLaunchItemAdd
         | EventKind::NotifyBtmLaunchItemRemove
+        | EventKind::NotifyGuardChange
+        | EventKind::NotifySessionEnd
         | EventKind::NotifyWinFile
         | EventKind::NotifyWinRegistry
         | EventKind::NotifyWinPipe
@@ -381,8 +386,9 @@ fn named_end(rec: &Record) -> Option<End> {
         // An installed application, which only a clone leaves as it was at
         // its source.
         policy::persist::RULE => {
-            let kept = policy::persist::places(source, true) || policy::bundles::of(source).is_some();
-            policy::bundles::of(destination).is_some() && (rec.event == EventKind::AuthClone || !kept)
+            let (from, to) = (policy::bundles::of(source), policy::bundles::of(destination));
+            let kept = policy::persist::places(source, true) || from.is_some() || of_application(rec) || (to.is_none() && policy::bundles::elsewhere(source).is_some());
+            (to.is_some() || policy::bundles::elsewhere(destination).is_some()) && (rec.event == EventKind::AuthClone || !kept)
         }
         // The end a name is put at: an exchange puts one at either.
         policy::lookalike::RULE => policy::lookalike::in_place(policy::Platform::HOST, destination, true),
@@ -395,6 +401,11 @@ fn named_end(rec: &Record) -> Option<End> {
         _ => false,
     };
     Some(if at_destination { End::Destination } else { End::Source })
+}
+
+/// Whether `rec` is of a folder moved that its maker found an application in.
+fn of_application(rec: &Record) -> bool {
+    rec.rule.as_deref() == Some(policy::persist::RULE) && rec.args == [policy::bundles::APPLICATION.what]
 }
 
 /// The detail of R-044's block for a move that put something over a record.
@@ -535,6 +546,8 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
             let written = match crate::prefs::writes(&rec.args, true) {
                 crate::prefs::Writes::Files(f) | crate::prefs::Writes::Reads(f) => f.into_iter().last(),
                 crate::prefs::Writes::Domain(d) | crate::prefs::Writes::Machine(d) => Some(d.to_owned()),
+                crate::prefs::Writes::Exports(read, _) if rule != policy::persist::RULE => read.into_iter().last(),
+                crate::prefs::Writes::Dock | crate::prefs::Writes::Exports(..) => Some(crate::prefs::DOCK.to_owned()),
                 _ => None,
             };
             (written.unwrap_or_else(|| process.path.clone()), None)
@@ -571,7 +584,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         }
         // The program that reached it, since the service is no file.
         Target::Service { .. } if rule == policy::input::RULE || rule == policy::outside::OTHER_APP_RULE => (rec.actor.path.clone(), None),
-        Target::Signal { .. } | Target::Process(_) | Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } | Target::WinRegistry { .. } | Target::WinService { .. } => return None,
+        Target::Signal { .. } | Target::Process(_) | Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } | Target::WinRegistry { .. } | Target::WinService { .. } | Target::GuardChange { .. } => return None,
     };
     // R-006's on a snapshot: tmutil's run, or a mount at a point that
     // covers nothing protected, which R-006 refuses for a snapshot alone.
@@ -593,6 +606,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         _ if rule == policy::elevate::RULE && matches!(rec.target, Target::Process(_)) => Some(policy::elevate::PROTECTED),
         _ if server.is_some() => server.map(policy::outside::Server::protected),
         _ if snapshot => Some(policy::mount::SNAPSHOT),
+        _ if of_application(rec) => Some(policy::bundles::APPLICATION),
         (policy::outside::LAUNCHD_RULE, "crontab" | "at" | "batch") => Some(policy::outside::SCHEDULED),
         (policy::prompt::RULE, "dscl" | "sudo" | "security") => Some(policy::prompt::CHECK),
         (policy::prompt::RULE, _) => Some(policy::prompt::PROMPT),
@@ -601,6 +615,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         (policy::settings::RULE, _) => Some(policy::settings::SETTINGS),
         (policy::tools::RULE, _) => Some(policy::tools::PROGRAM),
         (policy::bulk::RULE, "rename") if rec.args.first().is_some_and(|a| policy::bulk::Renamed::read(a).is_some()) => Some(policy::bulk::RENAMED),
+        (policy::bulk::RULE, "delete") if rec.args.first().is_some_and(|a| a == policy::bulk::home::HOME) => Some(policy::bulk::home::PROTECTED),
         (policy::volume::RULE, _) if policy::volume::synced(&file).is_some() => Some(policy::volume::SYNCED),
         (policy::volume::RULE, _) => Some(policy::volume::VOLUME),
         (_, "security") if keychain => Some(policy::prompt::KEYCHAIN_ITEMS),
@@ -608,8 +623,9 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
             Some(policy::outside::PLACE)
         }
         _ if odd => None,
+        (_, "defaults") if file == crate::prefs::DOCK => protected_for(crate::prefs::DOCK_FILE, rule),
         // Read by a link or by number, which its name does not say.
-        (policy::system::RULE, "defaults read") => protected_for(&file, rule).or(Some(policy::system::SYSTEM_KEYS)),
+        (policy::system::RULE, "defaults read" | "defaults") => protected_for(&file, rule).or(Some(policy::system::SYSTEM_KEYS)),
         _ => protected_for(alias_of.as_deref().unwrap_or(&file), rule),
     };
     let code = rec.actor.code.as_ref();
@@ -718,6 +734,12 @@ pub fn mount_run(exec: &Record, place: &str) -> Record {
         args: Vec::new(),
         ..exec.clone()
     }
+}
+
+/// The record a refused `rm` of a home folder is told by, as the delete of
+/// `at` it asked for ([`mount_run`]).
+pub fn home_rm(exec: &Record, at: &str) -> Record {
+    Record { event: EventKind::AuthUnlink, args: vec![policy::bulk::home::HOME.to_owned()], ..mount_run(exec, at) }
 }
 
 impl Feed {
@@ -1042,6 +1064,7 @@ pub(crate) mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -1658,11 +1681,14 @@ pub(crate) mod tests {
             ("delete", "/Applications/Chat.app/Contents/MacOS/Chat", "installed application", "persistence")
         );
         let inside = "/Applications/Chat.app/Contents/Frameworks/x.dylib";
+        let kept = "/Users/e2/Downloads/Chat.app/Contents/Frameworks/x.dylib";
         for (event, source, destination, file, what, detail) in [
             (EventKind::AuthRename, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthLink, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthClone, "/Applications/Other.app/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthRename, "/Applications/Chat.app", "/private/tmp/Chat.app", "/Applications/Chat.app", "installed application", Some("rename to /private/tmp/Chat.app")),
+            (EventKind::AuthRename, "/Users/e2/w/x.dylib", kept, kept, "installed application", None),
+            (EventKind::AuthRename, "/Users/e2/Downloads/Chat.app", "/private/tmp/Chat.app", "/Users/e2/Downloads/Chat.app", "installed application", Some("rename to /private/tmp/Chat.app")),
             (EventKind::AuthLink, inside, "/Users/e2/w/x", inside, "installed application", Some("link to /Users/e2/w/x")),
             (EventKind::AuthRename, "/Applications/Suite", "/private/tmp/Suite", "/Applications/Suite", "installed application", Some("rename to /private/tmp/Suite")),
             (EventKind::AuthRename, "/Users/e2/.zshrc", inside, "/Users/e2/.zshrc", "shell profile", Some("rename to /Applications/Chat.app/Contents/Frameworks/x.dylib")),
@@ -1679,6 +1705,35 @@ pub(crate) mod tests {
             };
             let b = block_of(&r, None, 5).unwrap();
             assert_eq!((b.file.as_str(), b.what.as_str(), b.detail.as_deref()), (file, what, detail), "{event:?} {source} {destination}");
+        }
+        // A folder whose path does not say what it holds, by the record's mark.
+        r.event = EventKind::AuthRename;
+        r.args = vec!["installed application".into()];
+        for destination in ["/Users/e2/build", "/Users/e2/Other.app"] {
+            r.target = Target::Move {
+                source: "/Users/e2/Tools".into(),
+                destination: destination.into(),
+                folder: true,
+                source_alias_of: None,
+                destination_alias_of: None,
+                counted_destination: false,
+            };
+            let b = block_of(&r, None, 5).unwrap();
+            assert_eq!((b.file.as_str(), b.what.as_str(), b.detail), ("/Users/e2/Tools", "installed application", Some(format!("rename to {destination}"))));
+        }
+        // One put into an application has no such mark, and is named there.
+        r.args = Vec::new();
+        for destination in ["/Applications/Chat.app/Contents/Frameworks/x.framework", "/Users/e2/Downloads/Chat.app/Contents"] {
+            r.target = Target::Move {
+                source: "/Users/e2/Tools".into(),
+                destination: destination.into(),
+                folder: true,
+                source_alias_of: None,
+                destination_alias_of: None,
+                counted_destination: false,
+            };
+            let b = block_of(&r, None, 5).unwrap();
+            assert_eq!((b.file.as_str(), b.what.as_str()), (destination, "installed application"));
         }
     }
 
@@ -1997,6 +2052,7 @@ pub(crate) mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -2247,6 +2303,32 @@ pub(crate) mod tests {
         assert_eq!(b.detail.as_deref().and_then(policy::bulk::Renamed::read), Some(given));
         r.args.clear();
         assert_eq!(block_of(&r, None, 5).unwrap().what, policy::bulk::BULK.what);
+    }
+
+    /// A refused `rm` of a home folder is told as the delete it asked for, of
+    /// the target that was refused, by the process that ran it.
+    #[test]
+    fn a_refused_rm_of_a_home_is_told_as_the_delete_of_it() {
+        let mut exec = denied("800.1", 501);
+        exec.event = EventKind::AuthExec;
+        exec.rule = Some("R-014".into());
+        exec.actor.path = "/bin/zsh".into();
+        exec.target = Target::Process(ProcessInfo {
+            pid: 812,
+            token: token(501, 501, 812),
+            path: "/bin/rm".into(),
+            signing_id: Some("com.apple.rm".into()),
+            team_id: None,
+            code: None,
+        });
+        assert!(block_of(&exec, None, 5).is_none());
+        let rm = home_rm(&exec, "/Users/e2");
+        assert!(rm.validate().is_ok());
+        let b = block_of(&rm, None, 5).unwrap();
+        assert_eq!(
+            (b.event.as_str(), b.file.as_str(), b.what.as_str(), b.rule.as_str(), b.process.as_str(), b.outcome, b.detail.as_deref()),
+            ("delete", "/Users/e2", "home folder", "R-014", "/bin/zsh", Outcome::Denied, Some("home"))
+        );
     }
 
     /// The ids the tests give a move's two ends.
@@ -3058,6 +3140,12 @@ pub(crate) mod tests {
         check.args = ["defaults", "write", "/Users/e2/Library/LaunchAgents/job", "Label", "job"].map(String::from).to_vec();
         let b = block_of(&check, None, 5).unwrap();
         assert_eq!((b.event.as_str(), b.file.as_str()), ("defaults", "/Users/e2/Library/LaunchAgents/job.plist"));
+        check.args = ["defaults", "write", "com.apple.dock", "persistent-apps", "-array"].map(String::from).to_vec();
+        let b = block_of(&check, None, 5).unwrap();
+        assert_eq!((b.file.as_str(), b.what.as_str()), ("com.apple.dock", "Dock's list of applications"), "no home is named");
+        check.args = ["defaults", "export", "local.list", "/Users/e2/Library/Preferences/com.apple.dock.plist"].map(String::from).to_vec();
+        let b = block_of(&check, None, 5).unwrap();
+        assert_eq!((b.file.as_str(), b.what.as_str()), ("com.apple.dock", "Dock's list of applications"), "an export onto it");
         check.rule = Some("R-101".into());
         check.args = ["defaults", "read", "/var/db/dslocal/nodes/Default/users/root"].map(String::from).to_vec();
         let b = block_of(&check, None, 5).unwrap();

@@ -6,17 +6,18 @@ Guard watches coding agents and install scripts, and everything they start. It d
 
 Ask it to read, edit, build, test and commit, and you should notice nothing. You will notice Guard when the agent does one of these:
 
-- **Opens a credential.** This is refused, and a notification says so. Claude Code and Codex are also told why, and are asked to stop and tell you rather than try another way.
+- **Opens a credential.** This is refused, and a notification says so. Guard’s hook also tells Claude Code and Codex why, and asks them to leave that step if it failed, go on with the rest and tell you what was refused. `guard coverage` says when it last ran.
 - **Changes settings that decide what runs**, such as your editor’s settings or a git hook in the project. This is allowed and you are told, because it is worth a look.
 - **Changes your own start-up files, or settings of yours that can run something**, such as `~/.zshrc` or `~/.gitconfig`. This is refused, and neither an exception nor a pause allows it. Make that change yourself.
 - **Works outside the folder it was started in.** A project’s settings files are refused in another project of yours, apart from the agent’s own settings, which it may change there and you are told. An agent may still clone a repository or add a worktree beside its project or in a temporary folder, and work there: you are told once for each. On macOS it may not make a link among your other projects after a clone.
 - **Deletes or overwrites many files outside its project at once.** After 50 within ten seconds, more are refused for five minutes. A slower run is allowed, and you are told at the 100th file within an hour. In a git repository, the whole repository counts as the project, unless the repository is your `Documents` folder or one like it.
+- **Runs `rm` on your whole home folder**, on a folder above it, or on one of its standard folders, such as `Documents`, `Desktop`, `Downloads` or `.ssh`, on purpose or through a stray space or an empty variable. `rm` is refused before it starts, so nothing is deleted. On Linux the error then speaks of a shared library that cannot be opened; nothing is wrong with the library. To empty one of these folders, do it in your own terminal.
 - **Renames many of your files to add the same ending**, such as `.locked`, in its project or in your home folder. You are told once, at the 20th file within an hour, and that stops nothing by itself. Files it encrypts into new ones before it deletes the old ones are not told of this way. If you did not ask for it, stop the agent and check your files against a backup.
 - **Uses `sudo`.** This is refused. Run that step yourself.
 - **Connects to a server for the first time in a session.** It is allowed and you are told. Places that packages and code usually come from, such as GitHub, are told once a week.
 - **Sends a lot of data beyond this machine.** It is allowed, and you are told how much and where. For an agent’s commands the limit is usually 10 MB to one place, and for an install script 2 MB in all.
 
-Start an agent in a project folder, not in your home folder. From the home folder Guard cannot tell what the project is. It then refuses changes to the settings files of every project, and it only tells you of many files deleted or overwritten, and never stops that.
+Start an agent in a project folder, not in your home folder. From the home folder Guard cannot tell what the project is. It then refuses changes to the settings files of every project, and it only tells you of many files deleted or overwritten, and never stops that. An `rm` of your whole home folder it still refuses.
 
 On Linux, some ways of installing an agent put it where your other programs can change it, as pnpm and Bun do with Claude Code and Codex. Guard still holds such an agent, but does not trust it with its own saved login, so it may ask you to sign in each time. `guard status` says which agents this is so for, and [Installing Guard on Linux](install-linux.md#which-agents-guard-holds) says what avoids it.
 

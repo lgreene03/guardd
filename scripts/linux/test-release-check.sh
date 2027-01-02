@@ -155,7 +155,7 @@ devinstall_stub
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in outside-check: no SRC given"; exit 2; }
-lines pass: "${FAKE_OUTSIDE_PASS:-430}"
+lines pass: "${FAKE_OUTSIDE_PASS:-444}"
 echo "stand-in outside-check: no restart \"${OUTSIDE_NO_RESTART:-}\""
 lines FAIL: "${FAKE_OUTSIDE_FAIL:-0}"
 EOF
@@ -164,7 +164,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in cli-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_CLI_PASS:-258}"
+lines pass: "${FAKE_CLI_PASS:-289}"
 EOF
 } > "$G/scripts/linux/cli-check.sh"
 {
@@ -206,7 +206,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in network-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_NETWORK_PASS:-239}"
+lines pass: "${FAKE_NETWORK_PASS:-252}"
 EOF
 } > "$G/scripts/linux/network-check.sh"
 {
@@ -331,7 +331,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in system-places-check: no SRC given"; exit 2; }
-lines pass: "${FAKE_SYSPLACES_PASS:-64}"
+lines pass: "${FAKE_SYSPLACES_PASS:-182}"
 lines FAIL: "${FAKE_SYSPLACES_FAIL:-0}"
 echo "system-places-check: stand-in done"
 EOF
@@ -358,7 +358,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in programs-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_PROGRAMS_PASS:-90}"
+lines pass: "${FAKE_PROGRAMS_PASS:-117}"
 lines FAIL: "${FAKE_PROGRAMS_FAIL:-0}"
 echo "programs-check: stand-in done"
 EOF
@@ -725,14 +725,14 @@ for spec in attackcred:85:ATTACKCRED attackpersist:44:ATTACKPERSIST rootsession:
 	has_line "$step" FAIL && [ "$rc" = 1 ] && pass "$((least - 1)) of $step's $least cases: $step fails, exit 1" || fail "$step fewer: exit $rc: $(grep "^$step " "$out/summary.txt")"
 done
 # outside: outside-check.sh, Guard's own BPF programs with the real daemon
-# and sessions, counted against its 430, every case it judges on 7.0; where
+# and sessions, counted against its 444, every case it judges on 7.0; where
 # the bpf LSM does not run, as on 6.8 by default, one of them is not judged.
 # Its count has grown with each layer since its first passing run's 152; Neovim's and Flatpak's bus proxy's cases, and a
 # user namespace's where the account can make none, are notes, not counted.
 run outside -- outside
-grep -E -q "^outside +pass +[0-9]+s  430 passed, 0 failed, at least 430 expected$" "$out/summary.txt" && pass "outside runs outside-check.sh, at least 430 expected" || fail "outside: $(cat "$out/summary.txt" 2> /dev/null)"
-run outside-fewer FAKE_OUTSIDE_PASS=429 -- outside
-has_line outside FAIL && [ "$rc" = 1 ] && pass "429 of outside-check.sh's 430 cases: outside fails, exit 1" || fail "outside fewer: exit $rc: $(grep '^outside' "$out/summary.txt")"
+grep -E -q "^outside +pass +[0-9]+s  444 passed, 0 failed, at least 444 expected$" "$out/summary.txt" && pass "outside runs outside-check.sh, at least 444 expected" || fail "outside: $(cat "$out/summary.txt" 2> /dev/null)"
+run outside-fewer FAKE_OUTSIDE_PASS=443 -- outside
+has_line outside FAIL && [ "$rc" = 1 ] && pass "443 of outside-check.sh's 444 cases: outside fails, exit 1" || fail "outside fewer: exit $rc: $(grep '^outside' "$out/summary.txt")"
 run outside-failing FAKE_OUTSIDE_FAIL=1 -- outside
 has_line outside FAIL && [ "$rc" = 1 ] && pass "a failing case of outside-check.sh's: outside fails, exit 1" || fail "outside failing: exit $rc: $(grep '^outside' "$out/summary.txt")"
 run sshinstall -- sshagent-install
@@ -1148,7 +1148,7 @@ done
 # and the two programs' floors are named where the cases read them.
 sed -n "/^cat > \"\$D\/proglen.py\" << 'EOF'\$/,/^EOF\$/p" "$oc" | sed '1d;$d' > "$T/oc/proglen.py"
 python3 -m py_compile "$T/oc/proglen.py" 2> "$T/oc/pyc2.txt" && grep -q '"aarch64": 280, "x86_64": 321' "$T/oc/proglen.py" && grep -q 'bpf(7, attr)' "$T/oc/proglen.py" && grep -q 'bpf(13, attr)' "$T/oc/proglen.py" && grep -q 'bpf(15, attr)' "$T/oc/proglen.py" && grep -q '\[20:24\]' "$T/oc/proglen.py" && pass "outside-check.sh: proglen.py compiles and reads xlated_prog_len of the program a pinned link holds" || fail "proglen.py: $(cat "$T/oc/pyc2.txt")"
-[ "$(grep -c 'kernel keeps it whole, at least \$SIGDUMP_MIN' "$oc")" = 1 ] && [ "$(grep -c -F '[ "${out:-0}" -ge "$SIGDUMP_MIN" ] 2> /dev/null' "$oc")" = 1 ] && [ "$(grep -c -F '[ "${out:-0}" -ge "$ATTACH_MIN" ] 2> /dev/null' "$oc")" = 1 ] && [ "$(grep -c 'kernel keeps it whole, at least \$ATTACH_MIN' "$oc")" = 1 ] && [ "$(grep -c '^SIGDUMP_MIN=300$' "$oc")" = 1 ] && [ "$(grep -c '^ATTACH_MIN=300$' "$oc")" = 1 ] && pass "outside-check.sh: each of R-033's two programs is checked for being kept whole, against a floor of its own" || fail "program length cases: $(grep -n 'MIN' "$oc" | cut -c 1-100 | tr '\n' '|')"
+[ "$(grep -c 'kernel keeps it whole, at least \$SIGDUMP_MIN' "$oc")" = 1 ] && [ "$(grep -c -F '[ "${out:-0}" -ge "$SIGDUMP_MIN" ] 2> /dev/null' "$oc")" = 1 ] && [ "$(grep -c -F '[ "${out:-0}" -ge "$ATTACH_MIN" ] 2> /dev/null' "$oc")" = 1 ] && [ "$(grep -c 'kernel keeps it whole, at least \$ATTACH_MIN' "$oc")" = 1 ] && [ "$(grep -c '^SIGDUMP_MIN=400$' "$oc")" = 1 ] && [ "$(grep -c '^ATTACH_MIN=400$' "$oc")" = 1 ] && pass "outside-check.sh: each of R-033's two programs is checked for being kept whole, against a floor of its own" || fail "program length cases: $(grep -n 'MIN' "$oc" | cut -c 1-100 | tr '\n' '|')"
 
 # What Guard's attach program is asked, by Yama's scope and the form the
 # programs run in, and how a refused attach reads: the cases that expect a line
@@ -1235,12 +1235,12 @@ rmdir "$G/packaging/linux" "$G/packaging"
 mkdir -p "$G/target/release"
 
 # cli: cli-check.sh, the guard command and its notifier, counted against
-# its 258 cases, given a folder to keep what it makes in.
+# its 289 cases, given a folder to keep what it makes in.
 canned_linux
 run cli -- cli
-grep -E -q "^cli +pass +[0-9]+s  258 passed, 0 failed, at least 258 expected$" "$out/summary.txt" && pass "cli runs cli-check.sh, at least 258 expected" || fail "cli: $(cat "$out/summary.txt" 2> /dev/null)"
-run cli-fewer FAKE_CLI_PASS=237 -- cli
-has_line cli FAIL && [ "$rc" = 1 ] && pass "237 of cli-check.sh's 258 cases: cli fails, exit 1" || fail "cli fewer: exit $rc: $(grep '^cli' "$out/summary.txt")"
+grep -E -q "^cli +pass +[0-9]+s  289 passed, 0 failed, at least 289 expected$" "$out/summary.txt" && pass "cli runs cli-check.sh, at least 289 expected" || fail "cli: $(cat "$out/summary.txt" 2> /dev/null)"
+run cli-fewer FAKE_CLI_PASS=258 -- cli
+has_line cli FAIL && [ "$rc" = 1 ] && pass "258 of cli-check.sh's 289 cases: cli fails, exit 1" || fail "cli fewer: exit $rc: $(grep '^cli' "$out/summary.txt")"
 
 # busproxy: busproxy-check.sh, Guard's filtering proxy for the session bus,
 # counted against its 107 cases, the 103 it had and the four of the phrase's
@@ -1280,11 +1280,11 @@ grep -E -q "^content +pass +[0-9]+s  65 passed, 0 failed, at least 65 expected$"
 run content-fewer FAKE_CONTENT_PASS=64 -- content
 has_line content FAIL && [ "$rc" = 1 ] && pass "64 of content-check.sh's 65 cases: content fails, exit 1" || fail "content fewer: exit $rc: $(grep '^content' "$out/summary.txt")"
 # network: network-check.sh, the network layer behind its switch, counted
-# against its 239 cases, given a folder to keep what it makes in.
+# against its 252 cases, given a folder to keep what it makes in.
 run network -- network
-grep -E -q "^network +pass +[0-9]+s  239 passed, 0 failed, at least 239 expected$" "$out/summary.txt" && pass "network runs network-check.sh, at least 239 expected" || fail "network: $(cat "$out/summary.txt" 2> /dev/null)"
-run network-fewer FAKE_NETWORK_PASS=238 -- network
-has_line network FAIL && [ "$rc" = 1 ] && pass "238 of network-check.sh's 239 cases: network fails, exit 1" || fail "network fewer: exit $rc: $(grep '^network' "$out/summary.txt")"
+grep -E -q "^network +pass +[0-9]+s  252 passed, 0 failed, at least 252 expected$" "$out/summary.txt" && pass "network runs network-check.sh, at least 252 expected" || fail "network: $(cat "$out/summary.txt" 2> /dev/null)"
+run network-fewer FAKE_NETWORK_PASS=251 -- network
+has_line network FAIL && [ "$rc" = 1 ] && pass "251 of network-check.sh's 252 cases: network fails, exit 1" || fail "network fewer: exit $rc: $(grep '^network' "$out/summary.txt")"
 # tripwire: tripwire-check.sh, the probing tripwire in each setting,
 # counted against its 48 cases, given a folder to keep what it makes in.
 run tripwire -- tripwire
@@ -1317,13 +1317,13 @@ done
 
 # traces, disguise, credplaces, foldermoves, sysplaces, evasion, traceprogs, programs,
 # devices, behave and agentsfound: each check's script run, counted against its floor: every
-# case a VM run passed for traces (50), disguise (40), sysplaces (64), evasion
+# case a VM run passed for traces (50), disguise (40), sysplaces (182), evasion
 # (56), traceprogs (45) and foldermoves (190), and the FLOOR the script sets itself, which its text
-# says is provisional, for credplaces (85), programs (90), devices (60) and
+# says is provisional, for credplaces (85), programs (117), devices (60) and
 # behave (50) and agentsfound (110). Each fails with one case fewer, with one failing case
 # among enough passing ones, and with no script in the tree, naming it.
 canned_linux
-for spec in traces:50:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:64:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:90:programs-check devices:60:devices-check behave:50:behave-check agentsfound:110:agents-found-check; do
+for spec in traces:50:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:182:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:117:programs-check devices:60:devices-check behave:50:behave-check agentsfound:110:agents-found-check; do
 	step=${spec%%:*}
 	rest=${spec#*:}
 	least=${rest%%:*}
@@ -1572,7 +1572,7 @@ grep -q -F -x -e "pass: as at the start, settings folders in homes" "$out/left.l
 # And for the pins of Guard's BPF programs, and outside-check.sh's own
 # account, programs and stand-ins.
 ok=yes
-for p in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout; do
+for p in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout /home/gout-home; do
 	grep -F -x -q -e "pass: nothing at $p" -e "FAIL: nothing at $p" "$out/left.log" 2> /dev/null || ok=no
 done
 grep -F -x -q -e "pass: no account gout" -e "FAIL: no account gout" "$out/left.log" 2> /dev/null || ok=no
@@ -1597,7 +1597,7 @@ grep -F -x -q -e "pass: nothing at /tmp/guard-closed-file" -e "FAIL: nothing at 
 # checks after phrase: 24 places that must be absent (traces 2, disguise 2,
 # credplaces 1, foldermoves 1, sysplaces 4, evasion 2, traceprogs 2, programs 3, devices 3 and
 # behave 3, agentsfound 1), 12 accounts and devices' loop device.
-[ "$n_left" = 227 ] && pass "left has 227 cases, the 152 it had, 13 for input-check.sh's and volume-check.sh's leftovers, 23 for those of the checks after tripwire and 37 for those of the checks after phrase" || fail "left has $n_left cases, not 227"
+[ "$n_left" = 228 ] && pass "left has 228 cases, the 153 it had, 13 for input-check.sh's and volume-check.sh's leftovers, 23 for those of the checks after tripwire and 37 for those of the checks after phrase" || fail "left has $n_left cases, not 228"
 # And for what signin, netdefault, volume, rootsock, guardfiles and phrase make.
 ok=yes
 for p in /opt/guard-signin-check /var/lib/guard-linux/signed-hosts /opt/guard-netdefault-check /opt/guard-rootsock-check-programs /tmp/guard-rootsock-check-work \

@@ -434,6 +434,7 @@ pub fn status(shared: &Shared, caller: Caller) -> Status {
     // Which rules are off or told is what a session is kept from, as the
     // Mac's status keeps its own (`network`, `session_root`, `analyser`).
     let in_session = caller.session.is_some();
+    let hooks = lock(&shared.feed).asked.shown_to(&caller);
     Status {
         canaries: lock(&shared.canaries).status(caller.uid, caller.session.is_some()).map(Box::new),
         pid: f.pid,
@@ -467,6 +468,7 @@ pub fn status(shared: &Shared, caller: Caller) -> Status {
         analyser,
         handover: None,
         decision_log: shared.log_counts.get().filter(|_| !in_session).and_then(|f| f()).map(Box::new),
+        hooks,
         linux: Some(LinuxStatus {
             ptrace_scope: setting(crate::binding::PTRACE_SCOPE),
             scope_seen_low: binding.scope_seen_low,
@@ -522,6 +524,9 @@ fn unix_ms() -> u64 {
 
 /// The one reply to every request but `watch`.
 pub fn answer(shared: &Shared, viewer: &Viewer, caller: Caller, req: &Request) -> Reply {
+    if matches!(req.op, Op::Begin | Op::Why) {
+        lock(&shared.feed).asked.asked(&caller, req.agent, unix_ms() / 1000);
+    }
     match req.op {
         Op::Status => Reply::Status(status(shared, caller)),
         Op::Blocks => {
@@ -836,6 +841,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -1769,6 +1775,11 @@ mod tests {
         lock(&s.feed).offer(denied("950.1", 1000));
         lock(&s.feed).offer(denied("951.1", 1000));
         assert!(matches!(ask(Some("950.1"), &why), Reply::Why { blocks } if blocks.len() == 1 && blocks[0].session == "950.1"));
+        let hooks = |session| status(&s, caller(1000, session)).hooks;
+        assert!(matches!(hooks(None).as_deref(), Some([h]) if h.last_unix.is_some() && h.in_last_session), "the hook's asking is kept");
+        assert_eq!(hooks(Some("950.1")), None);
+        ask(Some("950.1"), &Request { agent: Some(AgentKind::Codex), ..begin });
+        assert!(hooks(None).unwrap().iter().any(|h| h.kind == AgentKind::Codex), "by the agent it names");
     }
 
     /// With a listing to make, `exposure` gives it as each caller may see it,

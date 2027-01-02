@@ -3,11 +3,10 @@
 # runs nothing. A commit named in full and not a branch, so that a run says what
 # it tested and the same words test the same thing after a merge.
 
-# The last commit whose guardd is a bare program in its slot and not in a
-# bundle. A copy of the repository without that commit gives another, with
-# --old-ref. By default the upgrade is the crossing from one to the other.
+# The repository's first commit, whose guardd is in a bundle, so the upgrade
+# hands over from one guardd to the next. --old-ref gives another.
 # shellcheck disable=SC2034 # read by what sources this.
-old_ref=d1371a34f4d03a6e8a9b9bcf9c258bee5cbb4143
+old_ref=106e40b573adbfe7eae82a9a6294c7d6a6e448ab
 
 # The full commit REF names here, or a line that says it names none.
 old_commit_of() {

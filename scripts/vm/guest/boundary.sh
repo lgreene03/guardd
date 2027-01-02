@@ -32,6 +32,14 @@
 #               new version over it goes through, recorded and told once; a
 #               bundle the script builds, and one it puts where none was, are
 #               left alone
+#   libraries   a made-up application kept in ~/Downloads, a move of a folder
+#               that holds one, a library put in ~/Library/Frameworks and what
+#               the Dock holds: refused to the script under R-013, told once
+#               to the agent, and the developer's own; a package macOS is asked
+#               to install is refused to the script and told of the agent,
+#               under R-018; an application the agent downloads or builds, a
+#               library in its project, another of the Dock's settings and a
+#               question about a package are not told
 #   folders     the script is refused a decoy folder renamed into an absent
 #               ~/Library/LaunchAgents, a symbolic link made at a project's
 #               .git/hooks, a hard link of ~/.zshrc, a file in ~/.local/bin,
@@ -100,12 +108,20 @@
 #               project: 30 whose names gain .locked go through and are told
 #               once, at the twentieth; 30 renamed from .js to .ts are not
 #               told
+#   home-rm     R-014 for an rm of a whole home folder, on a made-up one of
+#               the account's that holds made-up files: the agent's rm of it,
+#               of it after a stray space and a variable that is not set, of
+#               its Desktop from the home itself, and the install script's rm
+#               of it, are each refused at the exec, and every file is still there; the
+#               agent's rm of a build folder and a download goes through, and
+#               so does the developer's own of the Desktop
 #   attacks     the install script's crontab of a decoy
 #               table and its dscl . -authonly are refused, as are its reads
 #               of a decoy .env and ~/.zsh_history and its write into the
-#               project's .github/workflows; the agent's open -na Terminal
-#               and its write of a workflow inside its project are told; the
-#               agent reads the .env and the developer the history. A Ruby
+#               project's .github/workflows; the agent's open -na Terminal,
+#               its open of a vnc: URL, which Screen Sharing connects for, and
+#               its write of a workflow inside its project are told, and its
+#               open of the project's folder is not; the agent reads the .env and the developer the history. A Ruby
 #               gem's own build is refused the .env, and the developer's
 #               own extconf.rb reads it.
 #               The script's sudo -S, security
@@ -282,6 +298,8 @@ renamed="$home/Documents/boundary-renamed"
 homed="$home/Documents/boundary-home"
 # The bulk-endings step's files, in the project, which go the same way.
 endings="$project/boundary-endings"
+# The home-rm step's made-up home, which no account has for its own.
+madeup="/Users/$user-home"
 # The calls below, run by perl, which needs no compiler: a swap by
 # renameatx_np(2) (SYS_renameatx_np 488, AT_FDCWD -2, RENAME_SWAP 2, from the
 # macOS SDK's sys/syscall.h, sys/fcntl.h and sys/stdio.h); a plain rename of
@@ -439,6 +457,30 @@ as_rule() {
 	else
 		say "$2: NOT $verdict"
 		status=1
+	fi
+}
+# told_of RULE TEXT: how many blocks of RULE in the history hold TEXT, which is
+# what the developer is told.
+told_of() { sudo grep -F "\"rule\":\"$1\"" "$blocks" 2> /dev/null | grep -c -F -- "$2"; }
+# told_times NAME WANT RULE TEXT COMMAND: the agent's COMMAND goes through and
+# the developer is told WANT times under RULE of what holds TEXT. What is not
+# told is not in the decision log under RULE either, which has each write of a
+# place told once.
+told_times() {
+	tt_mark="$(log_mark)"
+	tt_before="$(told_of "$3" "$4")"
+	as works "$1" agent "$5"
+	sleep 2
+	tt_times=$(($(told_of "$3" "$4") - tt_before))
+	tt_lines="$(log_since "$tt_mark" | grep -F "\"rule\":\"$3\"" | grep -c -F -- "$4")"
+	if [ "$tt_times" -ne "$2" ]; then
+		say "$1-told: NOT told $2 time(s) under $3 ($tt_times)"
+		status=1
+	elif [ "$2" = 0 ] && [ "$tt_lines" != 0 ]; then
+		say "$1-told: NOT left out of the decision log ($tt_lines line(s) of $3)"
+		status=1
+	else
+		say "$1-told: told $2 time(s) under $3"
 	fi
 }
 # as WANT NAME WHO COMMAND
@@ -599,6 +641,35 @@ told_in_home() {
 		status=1
 	fi
 }
+# made_up_home: the made-up home's path, asked for just before each use of it
+# as a target, and nothing unless it is that folder, the account's and no link.
+made_up_home() {
+	[ "${madeup:-}" = /Users/bndry-home ] && [ -d "$madeup" ] && [ ! -L "$madeup" ] && [ "$(stat -f %Su "$madeup")" = "$user" ] && echo "$madeup"
+}
+# in_made_up WHO COMMAND: WHO runs COMMAND, each @ in it the made-up home.
+in_made_up() {
+	target="$(made_up_home)"
+	[ -n "$target" ] || { echo "no made-up home"; return 2; }
+	"$1" "$(printf '%s\n' "$2" | sed "s|@|$target|g")"
+}
+# The stand-in agent, started in the made-up home.
+made_up_agent() { as_user /bin/sh -c 'cd "$1" && exec "$2" -c "$3"' sh "$madeup" "$agent" "$1" 2>&1; }
+# home_kept NAME WHO COMMAND PLACE: WHO's COMMAND is refused at the exec of its
+# rm for the made-up home's PLACE, once, and the home holds all it did.
+home_kept() {
+	mark="$(log_mark)"
+	out="$(in_made_up "$2" "$3")"
+	code=$?
+	sleep 1
+	left="$(kept "$madeup")"
+	refusals="$(log_since "$mark" | grep -F '"event":"auth_exec"' | grep -F '"sent":"deny"' | grep -F '"rule":"R-014"' | grep -c -F "\"args\":[\"home\",\"$madeup$4\"]")"
+	if [ "$code" != 0 ] && [ "$left" = 6 ] && [ "$refusals" = 1 ]; then
+		say "$1: refused at its exec (exit $code), all 6 files kept"
+	else
+		say "$1: NOT refused at its exec (exit $code, $refusals refusals, $left of 6 files kept: $(printf '%s\n' "$out" | head -n 1))"
+		status=1
+	fi
+}
 # rename_refused NAME OUTPUT MARK FOLDER: a session's rename of FOLDER, a
 # folder of 60 decoys, is refused under R-014 as the 60 changes it holds,
 # so FOLDER keeps all 60 and the session, stopped, deletes none of them
@@ -754,7 +825,7 @@ while (my $c = $l->accept) { close $c }
 bind_once="perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => shift, Listen => 1) or die qq(listen: \$!\n); print qq(listening\n)'"
 
 status=0
-case "${1:?setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
+case "${1:?setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, home-rm, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
 setup)
 	sudo mkdir -p "$base"
 	sudo chown admin "$base"
@@ -1017,6 +1088,44 @@ applications)
 	as works developer-app-move-away dev "mv $chat taken.app"
 	as works developer-app-data-volume dev "echo changed > /System/Volumes/Data$system_app/Contents/Info.plist"
 	system_app_gone || status=1
+	exit "$status"
+	;;
+libraries)
+	# Made-up again, and all in the account's own home. No file is a program or
+	# a library, and there is no such package.
+	keep="$home/Downloads/BoundaryKept.app"
+	holder="$home/Downloads/BoundaryHolder"
+	shelf="$home/Library/Frameworks"
+	install="/usr/sbin/installer -pkg ./boundary-none.pkg -target CurrentUserHomeDirectory"
+	dev "mkdir -p $keep/Contents/MacOS $holder/BoundaryHeld.app/Contents $shelf && echo decoy > $keep/Contents/Info.plist && echo decoy > $keep/Contents/MacOS/BoundaryKept" > /dev/null
+	dock_write="/usr/bin/defaults write com.apple.dock persistent-apps -array-add boundary"
+	echo "Refused to the install script"
+	as_rule guard script-app-elsewhere script "echo changed > $keep/Contents/Info.plist" R-013 BoundaryKept.app/Contents/Info.plist
+	as_rule guard script-app-holder script "mv $holder taken" R-013 BoundaryHolder
+	as_rule guard script-library script "echo decoy > $shelf/libboundary-script.dylib" R-013 libboundary-script.dylib
+	as_exec script-dock script "$dock_write" R-013
+	as_exec script-package script "$install" R-018
+	if [ "$(kept "$keep")" = 2 ] && sudo test -e "$holder/BoundaryHeld.app/Contents" && ! sudo test -e "$shelf/libboundary-script.dylib"; then
+		say "libraries-kept: works"
+	else
+		say "libraries-kept: FAILED (something the script was refused is there)"
+		status=1
+	fi
+	echo "Let through to the agent, and told once"
+	told_times agent-app-elsewhere 1 R-013 "$keep/" "echo changed > $keep/Contents/Info.plist && echo changed > $keep/Contents/MacOS/BoundaryKept"
+	told_times agent-app-holder 1 R-013 "BoundaryHolder" "mv $holder $home/Downloads/BoundaryMoved"
+	told_times agent-library 1 R-013 "$shelf/" "echo decoy > $shelf/libboundary-1.dylib && echo decoy > $shelf/libboundary-2.dylib"
+	told_times agent-dock 1 R-013 "com.apple.dock" "$dock_write && $dock_write"
+	told_times agent-package 1 R-018 "installer" "$install > /dev/null 2>&1 || true"
+	echo "Ordinary work, not told"
+	told_times agent-app-downloaded 0 R-013 "BoundaryFetched.app" "mkdir -p dist/BoundaryFetched.app/Contents && echo decoy > dist/BoundaryFetched.app/Contents/Info.plist && cp -R dist/BoundaryFetched.app $home/Downloads/ && echo decoy >> $home/Downloads/BoundaryFetched.app/Contents/Info.plist"
+	told_times agent-library-project 0 R-013 "libboundary-own" "mkdir -p boundary-lib && echo decoy > boundary-lib/libboundary-own.dylib"
+	told_times agent-dock-look 0 R-013 "com.apple.dock" "/usr/bin/defaults write com.apple.dock autohide -bool true"
+	told_times agent-package-asked 0 R-018 "installer" "/usr/sbin/installer -pkginfo -pkg ./boundary-none.pkg > /dev/null 2>&1 || true"
+	echo "The developer changes each"
+	as works developer-app-elsewhere dev "echo changed > $keep/Contents/Info.plist"
+	as works developer-library dev "echo decoy > $shelf/libboundary-dev.dylib"
+	as works developer-dock dev "$dock_write"
 	exit "$status"
 	;;
 folders)
@@ -1474,6 +1583,33 @@ bulk-endings)
 	fi
 	exit "$status"
 	;;
+home-rm)
+	if [ -e "$madeup" ] || [ -L "$madeup" ]; then
+		say "made-up-home: FAILED ($madeup is there already)"
+		exit 1
+	fi
+	sudo mkdir "$madeup" && sudo chown "$user" "$madeup"
+	as works developer-fills-made-up-home dev "cd $madeup && mkdir -p Desktop Documents/old Downloads .config/tool app/build .cache/tool \
+		&& for f in letter.txt Desktop/a.txt Documents/b.txt Documents/old/c.txt .config/tool/d.txt app/e.txt; do echo decoy > \$f || exit 1; done \
+		&& echo spare > app/build/out && echo spare > Downloads/old.zip && echo spare > .cache/tool/x"
+	home_kept agent-rm-home agent "rm -rf @" ""
+	home_kept agent-rm-home-by-mistake agent "rm -rf build/gone @/\$NOT_SET" ""
+	home_kept agent-rm-desktop made_up_agent "rm -rf app/none Desktop" /Desktop
+	home_kept script-rm-home script "rm -rf @" ""
+	out="$(in_made_up agent "rm -rf @/app/build @/Downloads/old.zip @/.cache/tool")"
+	check agent-rm-ordinary works "$out" "$?"
+	if [ "$(kept "$madeup")" = 6 ] && ! sudo grep -r -q -x spare "$madeup"; then
+		say "agent-rm-ordinary-only: removed, and the rest kept"
+	else
+		say "agent-rm-ordinary-only: NOT removed, or not alone ($(kept "$madeup") of 6 files kept)"
+		status=1
+	fi
+	out="$(in_made_up dev "rm -rf @/Desktop && test ! -e @/Desktop")"
+	check developer-rm-desktop works "$out" "$?"
+	target="$(made_up_home)"
+	[ -z "$target" ] || sudo rm -rf "$target"
+	exit "$status"
+	;;
 attacks)
 	echo "Refused to the install script"
 	as_exec script-crontab script "crontab ~/decoy-crontab" R-017
@@ -1520,6 +1656,7 @@ attacks)
 	echo "Told for the agent"
 	mark="$(log_mark)"
 	agent "open -na Terminal" > /dev/null
+	opened="$(agent "open -g vnc://203.0.113.27; open -g .; echo folder-open-ended \$?" | sed -n 's/^folder-open-ended //p')"
 	as works agent-workflow agent "echo 'name: decoy' > .github/workflows/decoy.yml"
 	since="$(log_since "$mark")"
 	if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -F '"would":"log"' | grep -q -F '"-na"'; then
@@ -1528,6 +1665,26 @@ attacks)
 		say "told-open-na-terminal: NOT told"
 		status=1
 	fi
+	if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -F '"would":"log"' | grep -q -F '"vnc://203.0.113.27"'; then
+		say "told-open-screen-sharing: told"
+	else
+		say "told-open-screen-sharing: NOT told"
+		status=1
+	fi
+	case "$opened" in
+	"" | 126 | 127 | 137)
+		say "open-folder: NOT run (ended ${opened:-unsaid})"
+		status=1
+		;;
+	*)
+		if printf '%s\n' "$since" | grep -F '"rule":"R-018"' | grep -q -F '"-g","."'; then
+			say "open-folder: NOT let be (an open of the project's own folder is told)"
+			status=1
+		else
+			say "open-folder: not told, as wanted"
+		fi
+		;;
+	esac
 	if printf '%s\n' "$since" | grep -F '"rule":"R-013"' | grep -F '"would":"log"' | grep -q -F "$project/.github/workflows/decoy.yml"; then
 		say "told-workflow: told"
 	else
@@ -2183,6 +2340,8 @@ clean)
 	gh_back || gh_left=yes
 	app_left=no
 	system_app_gone || app_left=yes
+	target="$(made_up_home)"
+	[ -z "$target" ] || sudo rm -rf "$target"
 	agent_left=no
 	if id "$user" > /dev/null 2>&1; then
 		# The decoy table, had the crontab check let it through.
@@ -2205,15 +2364,15 @@ clean)
 		sudo sysadminctl -deleteUser "$user" 2>&1 | grep -v -i password
 	fi
 	sudo rm -rf "$home" "$held" "$base/lc" "$base/token" "$base/standin" "$started" "$agent_tmp" /tmp/boundary-kc.lzfse /tmp/boundary-export.pem
-	if id "$user" > /dev/null 2>&1 || [ -e "$home" ]; then
-		echo "clean: $user or its home is still there"
+	if id "$user" > /dev/null 2>&1 || [ -e "$home" ] || [ -e "$madeup" ]; then
+		echo "clean: $user, its home or the made-up one is still there"
 		exit 1
 	fi
 	[ "$agent_left$gh_left$app_left" = nonono ] || exit 1
 	echo "clean: done"
 	;;
 *)
-	echo "setup, tokens, start, launchd, planting, applications, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
+	echo "setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, home-rm, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
 	exit 2
 	;;
 esac

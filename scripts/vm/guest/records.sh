@@ -12,7 +12,9 @@
 #            shell's history told once (R-022); the words of guard log and
 #            status
 #            and the Mac's own secrets and older start-up places, refused to a
-#            session (R-101, R-013), paired with the developer's own
+#            session (R-101, R-013), paired with the developer's own; a
+#            session's end, recorded; the package a script claims; a pause and
+#            its end, recorded and told to root alone
 #   told     with --traces told: a change let through and told once
 #   off      with --traces off: nothing judged, and guard status says so
 #   clean    the files this script made, each by its name, and their folders,
@@ -291,6 +293,56 @@ cases)
 		pass "words: guard status says they are refused"
 	else
 		fail "words: guard status: $(grep -F 'Records of' "$work/status.txt" | head -n 1)"
+	fi
+	# A session ends with its last process, here one it left running.
+	sleep 2
+	m="$(log_mark)"
+	in_session '/bin/sleep 5 < /dev/null > /dev/null 2>&1 & true' > /dev/null
+	sleep 1
+	early="$(log_since "$m" | grep -F -c '"event":"notify_session_end"' || true)"
+	sleep 6
+	n="$(log_since "$m" | grep -F '"event":"notify_session_end"' | grep -F -c '"path":"/bin/sleep"' || true)"
+	[ "$early" = 0 ] && [ "$n" = 1 ] && pass "ended: a session's end is recorded once, with its last process and not its first" || fail "ended: $early record(s) of an end while it ran, $n after"
+	# The package a script claims, on its session's start alone.
+	m="$(log_mark)"
+	/usr/bin/env npm_lifecycle_event=postinstall npm_package_name=guard-left-pad npm_package_version=1.3.1 /bin/sh -c '/bin/ls / > /dev/null; true'
+	sleep 1
+	kept="$(log_since "$m" | grep -F '"claimed_package":{"name":"guard-left-pad","version":"1.3.1"}')"
+	id="$(printf '%s\n' "$kept" | sed -n 's/.*"kind":"install_script","session":"\([^"]*\)".*/\1/p' | head -n 1)"
+	if [ -n "$id" ] && ! printf '%s' "$kept" | grep -F -q '"path":"/bin/ls"'; then
+		pass "claimed: a script's start names the package its environment gives, and a program it runs does not"
+	else
+		fail "claimed: $(printf '%s' "$kept" | tr '\n' ' ' | cut -c 1-300)"
+	fi
+	sudo -n /usr/local/bin/guard log --session "${id:-0.0}" > "$work/log.txt" 2>&1
+	if grep -F -q 'It says its package is “guard-left-pad 1.3.1”, which Guard does not check.' "$work/log.txt"; then
+		pass "claimed: guard log says so as the script's own word"
+	else
+		fail "claimed: guard log --session: $(head -n 3 "$work/log.txt" | tr '\n' ' ')"
+	fi
+	# A pause and its end: in the decision log, and in guard log for root
+	# outside every session alone.
+	m="$(log_mark)"
+	sudo -n /usr/local/bin/guard pause 5m > "$work/log.txt" 2>&1
+	sudo -n /usr/local/bin/guard resume >> "$work/log.txt" 2>&1
+	sleep 4
+	kept="$(log_since "$m" | grep -F '"event":"notify_guard_change"' | grep -F '"guard":"pause"' | grep -F '"agent":null')"
+	if printf '%s\n' "$kept" | grep -F -q '"act":"given"' && printf '%s\n' "$kept" | grep -F -q '"act":"ended"'; then
+		pass "pause: the decision log has it given and ended, of no session"
+	else
+		fail "pause: the decision log: $(printf '%s' "$kept" | tr '\n' ' ' | cut -c 1-300); guard: $(tr '\n' ' ' < "$work/log.txt")"
+	fi
+	sudo -n /usr/local/bin/guard log -n 400 > "$work/log.txt" 2>&1
+	if grep -F -q "Guard was paused until " "$work/log.txt" && grep -F -q "The pause was ended before " "$work/log.txt"; then
+		pass "pause: guard log tells root of it and of its end"
+	else
+		fail "pause: root's guard log: $(grep -i -F pause "$work/log.txt" | head -n 2 | tr '\n' ' ')"
+	fi
+	out="$(in_root_session '/usr/local/bin/guard log -n 400')"
+	if [ "$(exit_of "$out")" = 0 ] && ! printf '%s' "$out" | grep -F -q -e 'was paused until ' -e 'The pause was ended'; then
+		pass "pause: a session that is root's is not told of it"
+	else
+		fail "pause: a root session's guard log: exit $(exit_of "$out"): $(printf '%s' "$out" | grep -i -F pause | head -n 2 | tr '\n' ' ')"
 	fi
 	exit "$status"
 	;;

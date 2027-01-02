@@ -369,7 +369,7 @@ reads:66
 attackcred:85
 attackpersist:44
 rootsession:127
-outside:430
+outside:444
 install:60
 session:251
 ci-ordinary:37
@@ -380,14 +380,14 @@ ci-step-own-observe:16
 ci-self-hosted:51
 devinstall:239
 sshagent-install:51
-cli:258
+cli:289
 busproxy:107
 footholds:69
 remote:67
 exposed:59
 content:65
 canaries:20
-network:239
+network:252
 tripwire:48
 signin:39
 netdefault:35
@@ -400,16 +400,16 @@ traces:50
 disguise:40
 credplaces:85
 foldermoves:190
-sysplaces:64
+sysplaces:182
 evasion:56
 traceprogs:45
-programs:90
+programs:117
 devices:60
 behave:50
 agentsfound:110
 deb:35
 deb-life:113
-left:227
+left:228
 "
 # In the guest: the tree, in the admin account's home, which no other
 # account can write; and where the checks
@@ -1451,7 +1451,7 @@ check_left() {
 		# The pins of Guard's BPF programs, which would go on refusing with
 		# no daemon, and outside-check.sh's own account, programs and
 		# stand-ins.
-		for lp in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout; do
+		for lp in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout /home/gout-home; do
 			left_case "nothing at $lp" absent "$lp"
 		done
 		# input-check.sh's own: its programs, work and share folders, its

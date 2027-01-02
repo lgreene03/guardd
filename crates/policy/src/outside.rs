@@ -6,8 +6,10 @@
 //! Asking another application through AppleScript or `open` to run something
 //! (R-018) is told to the developer, not refused: Endpoint Security does not
 //! see Apple Events, so what is asked cannot be told apart from ordinary
-//! uses. So is a connection to a container engine on macOS ([`engine`]), which
-//! starts what it is asked to in a machine of its own. Which of these
+//! uses. Asking the system to install a package, whose scripts run as root
+//! outside the session, is told of an agent, and refused to an install or build
+//! script and to code from outside. A connection to a container engine on macOS ([`engine`]), which
+//! starts what it is asked to in a machine of its own, is told. Which of these
 //! programs, or dscl, an exec runs is known here once ([`run`]), and R-021's
 //! decisions on dscl and a script's osascript are `prompt`'s. Outside any
 //! session nothing here applies, so the developer's own tmux, launchctl,
@@ -1158,6 +1160,7 @@ impl Run {
         match self {
             Run::Ask(Asker::Osascript) => "osascript",
             Run::Ask(Asker::Open) => "open",
+            Run::Ask(Asker::Installer) => "installer",
             Run::Schedule(Scheduler::Crontab) => "crontab",
             Run::Schedule(Scheduler::At) if args.first().and_then(|a| a.rsplit('/').next()) == Some("batch") => "batch",
             Run::Schedule(Scheduler::At) => "at",
@@ -1195,8 +1198,10 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
             let asked = decide_ask(asker, args, whole, agent);
             // Code from outside asking another application to act is
             // refused, under R-018 itself, before R-021 is asked, since
-            // R-018 is a rule no foothold setting tells.
-            if asked.would != Verdict::Allow && agent.is_some_and(|t| t.profile().asking_refused) {
+            // R-018 is a rule no foothold setting tells. An open of what only
+            // connects to another machine is told of here too.
+            let only_reaches = asker == Asker::Open && whole && matches!(opens(args), Some(Opens::Screen | Opens::Files));
+            if asked.would == Verdict::Log && !only_reaches && agent.is_some_and(|t| t.profile().asking_refused) {
                 return Decision {
                     would: Verdict::Deny,
                     rule: Some(OTHER_APP_RULE),
@@ -1205,7 +1210,7 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
             }
             let refused = match asker {
                 Asker::Osascript => crate::prompt::decide_osascript_read(args, whole, agent),
-                Asker::Open => NOT_OURS,
+                Asker::Open | Asker::Installer => NOT_OURS,
             };
             if refused.would == Verdict::Deny { refused } else { asked }
         }
@@ -1223,13 +1228,14 @@ pub fn decide_run(run: Run, args: &[String], whole: bool, agent: Option<&AgentTa
 /// session's would be, or where their arguments were not read whole.
 /// osascript is refused whatever its arguments: R-021 refuses it to an
 /// install or build script whatever it says, and to any session by its script
-/// text, and only lineage can tell which a session is. open, only ever told,
-/// is never refused.
+/// text, and only lineage can tell which a session is. open, only ever told
+/// here, is never refused, and installer only by what lineage says of who runs
+/// it, which this is not given.
 pub fn refused_late(run: Run, args: &[String], whole: bool) -> bool {
     let refused = |d: Decision| d.would == Verdict::Deny;
     match run {
         Run::Ask(Asker::Osascript) => true,
-        Run::Ask(Asker::Open) => false,
+        Run::Ask(Asker::Open | Asker::Installer) => false,
         Run::Schedule(scheduler) => schedules(scheduler, args, whole),
         Run::Dscl => refused(crate::prompt::judge_dscl(args, whole)),
         Run::Sudo => refused(crate::prompt::judge_sudo(args, whole)),
@@ -1245,6 +1251,8 @@ pub enum Asker {
     Osascript,
     /// open, which can have a terminal application run a script.
     Open,
+    /// installer, which has the system install a package.
+    Installer,
 }
 
 /// Which asker an exec runs, if any: by its path, or by its Apple signing
@@ -1254,7 +1262,7 @@ pub fn asker(path: &str, signing_id: Option<&str>, platform: bool) -> Option<Ask
     asker_on(RULES, path, signing_id, platform)
 }
 
-/// [`asker`] on `system`. osascript and open are macOS's; on Linux none is
+/// [`asker`] on `system`. osascript, open and installer are macOS's; on Linux none is
 /// known.
 pub fn asker_on(system: Platform, path: &str, signing_id: Option<&str>, platform: bool) -> Option<Asker> {
     if system != Platform::MacOs {
@@ -1264,16 +1272,20 @@ pub fn asker_on(system: Platform, path: &str, signing_id: Option<&str>, platform
     if named("/usr/bin/osascript", "com.apple.osascript") {
         return Some(Asker::Osascript);
     }
+    if named("/usr/sbin/installer", "com.apple.installer") {
+        return Some(Asker::Installer);
+    }
     named("/usr/bin/open", "com.apple.open").then_some(Asker::Open)
 }
 
 /// What `open` opens that runs commands, in lower case: an application, a
 /// file Terminal runs or takes its settings and commands from, an Automator
 /// workflow, AppleScript, a Finder location file that leads to a file or a
-/// URL, and a script the Python Launcher, Jar Launcher or Terminal runs.
+/// URL, a script the Python Launcher, Jar Launcher or Terminal runs, and a
+/// package, whose scripts run as root.
 /// Known by name alone: Guard does not look at the file, so an executable
 /// with no extension, which Terminal also runs, is not told.
-const RUNS_COMMANDS: [&str; 14] = [
+const RUNS_COMMANDS: [&str; 18] = [
     ".app",
     ".terminal",
     ".command",
@@ -1284,51 +1296,147 @@ const RUNS_COMMANDS: [&str; 14] = [
     ".applescript",
     ".fileloc",
     ".inetloc",
+    ".afploc",
+    ".ftploc",
     ".py",
     ".jar",
     ".sh",
     ".zsh",
+    ".pkg",
+    ".mpkg",
 ];
+
+/// The options that name the package `installer` installs.
+const INSTALLER_NAMES: [&str; 2] = ["-pkg", "-package"];
+
+/// Its other options that take the argument after them (`man installer`, macOS
+/// 26).
+const INSTALLER_TAKES: [&str; 6] = ["-target", "-tgt", "-lang", "-query", "-applyChoiceChangesXML", "-showChoicesAfterApplyingChangesXML"];
+
+/// The options with which `installer` only answers about a package or a disk.
+const INSTALLER_ASKS: [&str; 8] =
+    ["-pkginfo", "-dominfo", "-volinfo", "-query", "-showChoicesXML", "-showChoicesAfterApplyingChangesXML", "-showChoiceChangesXML", "-config"];
+
+/// Whether `installer`'s arguments have it install a package: one is named and
+/// no option only asks. An option's own value, whatever it is spelt like, is no
+/// option. What the file after `-file` holds supersedes the others, so none of
+/// them makes that an ask.
+fn installs(args: &[String]) -> bool {
+    let (mut named, mut asks) = (false, false);
+    let mut left = args.iter().skip(1).map(String::as_str);
+    while let Some(a) = left.next() {
+        if a == "-file" {
+            return true;
+        }
+        let names = INSTALLER_NAMES.contains(&a);
+        (named, asks) = (named || names, asks || INSTALLER_ASKS.contains(&a));
+        if names || INSTALLER_TAKES.contains(&a) {
+            left.next();
+        }
+    }
+    named && !asks
+}
 
 /// URL schemes, in lower case, whose handler runs a command: Terminal
 /// opens an ssh URL by running ssh, with the developer's keys and agent,
 /// and a man page URL in a terminal of its own.
 const RUNS_URLS: [&str; 2] = ["ssh:", "x-man-page:"];
 
-/// Whether `open`'s arguments, argv[0] first, name an application, by `-a` or
-/// `-b` alone or in a cluster of options such as `-na`, or open something
-/// that runs commands ([`RUNS_COMMANDS`], [`RUNS_URLS`]), an application
-/// bundle among them. Every argument is judged, an option's value and those
-/// after `--args` included, so no spelling of the options can hide one; the
-/// cost is the odd needless notice.
-fn names_an_app(args: &[String]) -> bool {
-    args.iter().skip(1).any(|a| {
-        let cluster = a.strip_prefix('-').filter(|flags| !flags.starts_with('-'));
-        let lower = model::name::fold(a.trim_end_matches('/'));
-        cluster.is_some_and(|flags| flags.contains(['a', 'b']))
-            || RUNS_COMMANDS.iter().any(|ext| lower.ends_with(ext))
-            || RUNS_URLS.iter().any(|scheme| lower.trim_start().starts_with(scheme))
-    })
+/// URL schemes, in lower case, that an application of the developer's
+/// connects to another machine for: Screen Sharing, and Finder for a file
+/// server. The connection is that application's and not the session's, so
+/// the network layer does not tell it.
+const REACHES_URLS: [(&str, Opens); 7] = [
+    ("vnc:", Opens::Screen),
+    ("smb:", Opens::Files),
+    ("cifs:", Opens::Files),
+    ("afp:", Opens::Files),
+    ("nfs:", Opens::Files),
+    ("ftp:", Opens::Files),
+    ("ftps:", Opens::Files),
+];
+
+/// The location file that Screen Sharing itself opens.
+const SCREEN_FILE: &str = ".vncloc";
+
+/// What an `open` that is told of asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    /// An application, or something that runs commands, and so what can run
+    /// them outside the session, whatever else it opens.
+    Runs,
+    /// Another computer's screen alone, as far as the names of what it opens
+    /// say.
+    Screen,
+    /// A file server alone, as far as those names say.
+    Files,
+}
+
+/// What `open` is asked for by its arguments, argv[0] first, if it is told of:
+/// an application, by `-a` or `-b` alone or in a cluster of options such as
+/// `-na`; something that runs commands ([`RUNS_COMMANDS`], [`RUNS_URLS`]), an
+/// application bundle among them; or what connects elsewhere
+/// ([`REACHES_URLS`], [`SCREEN_FILE`]). Every argument is judged, an
+/// option's value and those after `--args` included, and a URL is known alone,
+/// joined to the letter of the option that takes one, as in `-uvnc://host`, and
+/// after an option's `=`; the cost is the odd needless notice.
+pub fn opens<S: AsRef<str>>(args: &[S]) -> Option<Opens> {
+    let found = args.iter().skip(1).filter_map(|a| opens_by(a.as_ref()));
+    found.reduce(|first, next| if next == Opens::Runs { next } else { first })
+}
+
+/// [`opens`] for one argument.
+fn opens_by(arg: &str) -> Option<Opens> {
+    let names_an_app = |letters: &str| letters.contains(['a', 'b']);
+    let cluster = arg.strip_prefix('-').filter(|flags| !flags.starts_with('-'));
+    let lower = model::name::fold(arg.trim_end_matches('/'));
+    // The letters of the options before the URL of `scheme`, none for one alone.
+    let before = |scheme: &str| {
+        let Some(option) = lower.strip_prefix('-') else { return lower.trim_start().starts_with(scheme).then_some("") };
+        let joined = option.split_once(scheme).map(|(letters, _)| letters).filter(|l| l.ends_with('u') && l.bytes().all(|c| c.is_ascii_alphabetic()));
+        let named = |name: &str| name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
+        joined.or_else(|| option.split_once('=').is_some_and(|(name, value)| named(name) && value.starts_with(scheme)).then_some(""))
+    };
+    if RUNS_COMMANDS.iter().any(|ext| lower.ends_with(ext)) || RUNS_URLS.iter().any(|scheme| before(scheme).is_some()) {
+        return Some(Opens::Runs);
+    }
+    if let Some((letters, kind)) = REACHES_URLS.iter().find_map(|(scheme, kind)| Some((before(scheme)?, *kind))) {
+        return Some(if names_an_app(letters) { Opens::Runs } else { kind });
+    }
+    if cluster.is_some_and(names_an_app) {
+        return Some(Opens::Runs);
+    }
+    lower.ends_with(SCREEN_FILE).then_some(Opens::Screen)
 }
 
 /// The decision for a session's run of an asker: told for every osascript,
-/// and for an open that names an application or opens something that runs
-/// commands; an ordinary document or URL is not told. `whole` says `args`
-/// are all its arguments, uncut; an open whose arguments were too many or
-/// too long to read whole is told too.
+/// and for an open that names an application, or opens something that runs
+/// commands or connects to another machine's screen or files ([`opens`]); an
+/// ordinary document or URL is not told. An installer that installs is refused
+/// to a session that may not run osascript or ask another application to act,
+/// and told of any other. `whole` says `args` are all its arguments, uncut; an
+/// open or installer whose arguments were too many or too long to read whole is
+/// judged the same.
 pub fn decide_ask(asker: Asker, args: &[String], whole: bool, agent: Option<&AgentTag>) -> Decision {
     let asks = match asker {
-        Asker::Osascript => true,
-        Asker::Open => !whole || names_an_app(args),
+        Asker::Open if whole => opens(args),
+        Asker::Osascript | Asker::Open => Some(Opens::Runs),
+        Asker::Installer => (!whole || installs(args)).then_some(Opens::Runs),
     };
-    match agent {
-        Some(_) if asks => Decision {
-            would: Verdict::Log,
-            rule: Some(OTHER_APP_RULE),
-            reason: "another application asked to act from an agent session, which may run commands outside it",
-        },
-        _ => NOT_OURS,
-    }
+    let Some(agent) = agent else { return NOT_OURS };
+    let profile = agent.profile();
+    let (would, reason) = match asks {
+        Some(_) if asker == Asker::Installer && (profile.osascript_refused || profile.asking_refused) => {
+            (Verdict::Deny, "a package installed from a script's session or that of code from outside, whose scripts would run as root outside it")
+        }
+        Some(_) if asker == Asker::Installer => (Verdict::Log, "a package installed from an agent session, whose scripts run as root outside it"),
+        Some(Opens::Runs) => (Verdict::Log, "another application asked to act from an agent session, which may run commands outside it"),
+        Some(Opens::Screen | Opens::Files) => {
+            (Verdict::Log, "another application asked to connect to another machine from an agent session, a connection that is not the session's")
+        }
+        None => return NOT_OURS,
+    };
+    Decision { would, rule: Some(OTHER_APP_RULE), reason }
 }
 
 #[cfg(test)]
@@ -2085,6 +2193,82 @@ mod tests {
         assert_eq!(decide_ask(Asker::Open, &args(&["open", "x"]), false, None), NOT_OURS, "the developer's own");
     }
 
+    /// T1547.015: AppleScript, a job's property list, launchctl and the store's
+    /// own file, by the rules that are on in a fresh install. A program that
+    /// calls the system's interface itself is not seen.
+    #[test]
+    fn a_login_item_made_with_the_systems_own_commands_is_refused_or_told() {
+        let a = |kind| AgentTag { kind, ..session("800.2") };
+        let script = "tell application \"System Events\" to make login item at end with properties {path:\"/Users/e2/Stand.app\", hidden:false}";
+        let asked = |kind| decide_run(Run::Ask(Asker::Osascript), &args(&["osascript", "-e", script]), true, Some(&a(kind))).would;
+        assert_eq!((asked(AgentKind::ClaudeCode), asked(AgentKind::InstallScript)), (Verdict::Log, Verdict::Deny));
+        for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript, AgentKind::Remote] {
+            for line in [&["launchctl", "bootstrap", "gui/501", "/Users/e2/Library/LaunchAgents/x.plist"][..], &["launchctl", "load", "-w", "/tmp/x.plist"]] {
+                assert_eq!(decide_launchctl(&args(line), Some(&a(kind))).would, Verdict::Deny, "{kind:?} {line:?}");
+            }
+            for file in [
+                "/Users/e2/Library/LaunchAgents/x.plist",
+                "/Library/LaunchAgents/x.plist",
+                "/Users/e2/Library/Application Support/com.apple.backgroundtaskmanagementagent/backgrounditems.btm",
+                "/private/var/db/com.apple.backgroundtaskmanagement/BackgroundItems-v18.btm",
+            ] {
+                let d = crate::persist::decide_put_on(Platform::MacOs, file, false, Some(&a(kind)), &crate::Code::UNKNOWN, None);
+                assert_eq!((d.would, d.rule), (Verdict::Deny, Some(crate::persist::RULE)), "{kind:?} {file}");
+            }
+        }
+    }
+
+    /// T1546.016: a package's scripts run as root, outside the session.
+    #[test]
+    fn a_package_an_agent_has_installed_is_told_and_one_of_a_script_or_from_outside_is_refused() {
+        let installer = Some(Run::Ask(Asker::Installer));
+        assert_eq!(run_on(Platform::MacOs, "/usr/sbin/installer", None, false), installer);
+        assert_eq!(run_on(Platform::MacOs, "/private/tmp/x", Some("com.apple.installer"), true), installer, "a copy");
+        assert_eq!(run_on(Platform::MacOs, "/Users/e2/bin/installer", None, false), None);
+        assert_eq!(run_on(Platform::Linux, "/usr/sbin/installer", None, false), None);
+        let run = |a: &[&str], kind| decide_run(Run::Ask(Asker::Installer), &args(a), true, Some(&AgentTag { kind, ..session("800.2") }));
+        for (kind, would) in [
+            (AgentKind::ClaudeCode, Verdict::Log),
+            (AgentKind::SelfTest, Verdict::Log),
+            (AgentKind::InstallScript, Verdict::Deny),
+            (AgentKind::BuildScript, Verdict::Deny),
+            (AgentKind::CiStep, Verdict::Deny),
+            (AgentKind::Remote, Verdict::Deny),
+            (AgentKind::Content, Verdict::Deny),
+            (AgentKind::Exposed, Verdict::Deny),
+        ] {
+            for a in [
+                &["installer", "-pkg", "/tmp/x.pkg", "-target", "/"][..],
+                &["installer", "-verbose", "-package", "x.pkg", "-tgt", "CurrentUserHomeDirectory"],
+                // A value spelt like an option that only asks.
+                &["installer", "-pkg", "x.pkg", "-target", "/", "-lang", "-pkginfo"],
+                &["installer", "-pkg", "-pkginfo", "-target", "/"],
+                // The file holds the options, over any given beside it.
+                &["installer", "-file", "/tmp/install.plist"],
+                &["installer", "-pkginfo", "-query", "RestartAction", "-file", "/tmp/install.plist"],
+            ] {
+                let d = run(a, kind);
+                assert_eq!((d.would, d.rule), (would, Some(OTHER_APP_RULE)), "{kind:?} {a:?}");
+            }
+            for a in [
+                &["installer", "-pkginfo", "-pkg", "x.pkg"][..],
+                &["installer", "-dominfo", "-pkg", "x.pkg"],
+                &["installer", "-query", "RestartAction", "-pkg", "x.pkg"],
+                &["installer", "-query", "-file", "-pkg", "x.pkg"],
+                &["installer", "-pkg", "x.pkg", "-target", "/", "-config"],
+                &["installer", "-lang", "-pkg"],
+                &["installer", "-vers"],
+                &["installer"],
+            ] {
+                assert_eq!(run(a, kind), NOT_OURS, "{kind:?} {a:?}");
+            }
+        }
+        let installs = args(&["installer", "-pkg", "x.pkg", "-target", "/"]);
+        assert_eq!(decide_run(Run::Ask(Asker::Installer), &installs, true, None), NOT_OURS, "the developer's own");
+        assert!(!refused_late(Run::Ask(Asker::Installer), &installs, true), "with no session known");
+        assert_eq!(decide_ask(Asker::Open, &args(&["open", "/Users/e2/Downloads/Tool.PKG"]), true, Some(&session("1.1"))).would, Verdict::Log);
+    }
+
     /// Every open that names an application, by `-a` or `-b` alone or in
     /// a cluster, or opens an application bundle the session may have made,
     /// or a file that runs commands, is told; an ordinary document or URL,
@@ -2170,6 +2354,113 @@ mod tests {
             assert_eq!(told(a), NOT_OURS, "{a:?}");
         }
         assert_eq!(decide_ask(Asker::Open, &args(&["open", "ssh://host"]), true, None), NOT_OURS, "the developer's own");
+    }
+
+    /// T1021.005 and T1071.002: `open` hands a screen-sharing URL or location
+    /// file to Screen Sharing and a file server's to Finder, which connect
+    /// outside the session, so each is told here, however the option before it
+    /// is written; a web page, a mail draft and a folder are not.
+    #[test]
+    fn an_open_of_a_url_that_connects_to_another_machine_is_told() {
+        let s = session("800.2");
+        for (kind, opened) in [
+            (
+                Opens::Screen,
+                &[
+                    &["open", "vnc://192.168.1.20"][..],
+                    &["open", "VNC://dev@host:5901"],
+                    &["open", "-g", "vnc://host"],
+                    &["open", "-u", "vnc://host"],
+                    &["open", "-uvnc://lab"],
+                    &["open", "-guVNC://lab"],
+                    &["open", "--url=vnc://lab"],
+                    &["open", "/tmp/Desk.vncloc"],
+                    &["open", "-g", "/tmp/Desk.VNCLOC"],
+                ][..],
+            ),
+            (
+                Opens::Files,
+                &[
+                    &["open", "smb://host/share"],
+                    &["open", "-usmb://host/share"],
+                    &["open", "--url=smb://host/share"],
+                    &["open", "cifs://host/share"],
+                    &["open", "-ucifs://host/share"],
+                    &["open", "afp://host/share"],
+                    &["open", "-uafp://host/share"],
+                    &["open", "nfs://host/share"],
+                    &["open", "-unfs://host/share"],
+                    &["open", "ftp://host/file"],
+                    &["open", "-uftp://host/file"],
+                    &["open", "ftps://host/file"],
+                    &["open", "-uftps://host/file"],
+                ],
+            ),
+            // Whatever else it opens, it can run commands.
+            (
+                Opens::Runs,
+                &[
+                    &["open", "-ussh://host"],
+                    &["open", "--url=ssh://host"],
+                    &["open", "-ux-man-page://ls"],
+                    &["open", "vnc://host", "/tmp/x.command"],
+                    &["open", "-a", "Terminal", "vnc://host"],
+                    &["open", "-navnc://host"],
+                    // `-a` with a name joined to it.
+                    &["open", "-afp:Name"],
+                    // Either may hold any URL.
+                    &["open", "/tmp/Share.afploc"],
+                    &["open", "/tmp/Site.ftploc"],
+                    &["open", "smb://host/share/x.app"],
+                ],
+            ),
+        ] {
+            for a in opened {
+                assert_eq!(opens(a), Some(kind), "{a:?}");
+                let d = decide_ask(Asker::Open, &args(a), true, Some(&s));
+                assert_eq!((d.would, d.rule), (Verdict::Log, Some(OTHER_APP_RULE)), "{a:?}");
+                assert_eq!(d.reason.contains("run commands"), kind == Opens::Runs, "{a:?}");
+                assert_eq!(decide_ask(Asker::Open, &args(a), true, None), NOT_OURS, "the developer's own: {a:?}");
+            }
+        }
+        for a in [
+            &["open", "https://example.com/vnc://x"][..],
+            &["open", "https://example.com/?next=vnc://x"],
+            &["open", "-uhttps://test.org/?next=vnc://x"],
+            &["open", "http://localhost:3000"],
+            &["open", "mailto:x@example.com"],
+            &["open", "vnc"],
+            &["open", "./smb"],
+            &["open", "x.vncloc.txt"],
+            &["open", "-usftp://host"],
+            &["open", "."],
+        ] {
+            assert_eq!(decide_ask(Asker::Open, &args(a), true, Some(&s)), NOT_OURS, "{a:?}");
+        }
+    }
+
+    /// A session of code from outside is told of an open that only connects to
+    /// another machine, as any session is, and refused one that can run
+    /// commands outside it, a URL beside it or not.
+    #[test]
+    fn code_from_outside_is_told_of_a_url_that_connects_and_refused_what_runs_commands() {
+        for kind in [AgentKind::Remote, AgentKind::Exposed, AgentKind::Content] {
+            let tag = AgentTag { kind, ..session("800.2") };
+            assert!(tag.profile().asking_refused, "{kind:?}");
+            let would = |a: &[&str], whole| {
+                let d = decide_run(Run::Ask(Asker::Open), &args(a), whole, Some(&tag));
+                assert!(d == NOT_OURS || d.rule == Some(OTHER_APP_RULE), "{a:?}");
+                d.would
+            };
+            for a in [&["open", "vnc://host"][..], &["open", "-uvnc://host"], &["open", "/tmp/Desk.vncloc"], &["open", "smb://host/share"], &["open", "ftps://host/x"]] {
+                assert_eq!(would(a, true), Verdict::Log, "{kind:?} {a:?}");
+                assert_eq!(would(a, false), Verdict::Deny, "{kind:?}, not read whole: {a:?}");
+            }
+            for a in [&["open", "ssh://host"][..], &["open", "-ussh://host"], &["open", "x-man-page://ls"], &["open", "-a", "Terminal"], &["open", "vnc://host", "/tmp/x.command"], &["open", "/tmp/x.sh"]] {
+                assert_eq!(would(a, true), Verdict::Deny, "{kind:?} {a:?}");
+            }
+            assert_eq!(would(&["open", "https://example.com"], true), Verdict::Allow, "{kind:?}");
+        }
     }
 
     /// Crontab, at and batch are known by their Apple signatures wherever

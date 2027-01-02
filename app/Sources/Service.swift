@@ -136,7 +136,7 @@ struct CoverageView: Decodable, Equatable {
     }
 
     struct Note: Decodable, Equatable {
-        let ok: Bool
+        let ok: Bool?
         let text: String
     }
 

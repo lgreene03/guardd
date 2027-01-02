@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use model::AgentTag;
 
+use crate::addressed::Kind;
 use crate::net::{Class, Held, HeldBy, NetKind};
 
 /// Hosts packages come from. Told once for each account.
@@ -141,8 +142,12 @@ pub fn engine(tag: &AgentTag, name: &'static str) -> Often {
 /// What sets a told destination apart from a session's others where they
 /// share one notification, by its record's target and reason: a place told
 /// once for its account has one of its own, since it is not told again, and so
-/// has a raw socket, which is no destination.
+/// has each kind of service ([`crate::addressed`]), and a raw socket, which is
+/// no destination.
 pub fn apart<'a>(target: &'a str, reason: Option<&str>) -> Option<&'a str> {
+    if let Some(kind) = reason.and_then(Kind::of_reason) {
+        return Some(kind.at());
+    }
     if reason.is_some_and(|r| [Class::Listener, Class::OwnListen, Class::RawSocket].map(crate::net::reason).contains(&r)) {
         return Some(target);
     }
@@ -296,6 +301,11 @@ mod tests {
             assert_eq!(apart("tcp:127.0.0.1:5432", Some(reason(class))), Some("tcp:127.0.0.1:5432"));
         }
         assert_eq!(apart("tcp:127.0.0.1:5432", None), None);
+        for k in crate::addressed::KINDS {
+            for t in ["203.0.113.9:25", "tcp:203.0.113.9:443 (bucket.storage.googleapis.com)"] {
+                assert_eq!(apart(t, Some(k.reason())), Some(k.at()), "{t}");
+            }
+        }
     }
 
     /// Full, it forgets nothing told lately and tells what it has no room

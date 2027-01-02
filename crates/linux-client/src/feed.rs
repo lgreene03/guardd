@@ -86,7 +86,7 @@ impl Viewer {
         }
         // And never an alert of the analyser's: it would tell a session
         // which behaviours are watched, and at what counts.
-        (!b.never_shown_to_a_session()).then(|| Block { canary: None, ..b.clone() })
+        (!b.never_shown_to_a_session()).then(|| b.as_a_session_sees())
     }
 
     /// Whether a touch of a decoy outside every session is this viewer's
@@ -180,11 +180,20 @@ pub fn told_alone(rule: &str, event: EventKind) -> bool {
         || (rule == policy::evade::RULE && matches!(event, EventKind::AuthExec | EventKind::AuthSetextattr))
 }
 
-/// [`told_alone`], and R-013's notice of a change to a file that installing a
-/// package changes as well (`policy::packaged`), which its path tells from its
-/// other notices.
+/// [`told_alone`], and R-013's notice of a change to a file that ordinary work
+/// changes as well (`policy::packaged`), which its path tells from its other
+/// notices.
 pub fn told_of(rule: &str, event: EventKind, target: &Target) -> bool {
-    told_alone(rule, event) || rule == policy::persist::RULE && matches!(target, Target::File { path, .. } if policy::packaged::kind_on(Platform::Linux, path).is_some())
+    told_alone(rule, event) || rule == policy::persist::RULE && matches!(target, Target::File { path, .. } if packaged(event, path).is_some())
+}
+
+/// What `policy::packaged` says of `path`, changed as `event` says: of one
+/// removed or moved, what its loss is too.
+fn packaged(event: EventKind, path: &str) -> Option<policy::packaged::Kind> {
+    match event {
+        EventKind::AuthUnlink | EventKind::AuthRename => policy::packaged::removed_on(Platform::Linux, path),
+        _ => policy::packaged::kind_on(Platform::Linux, path),
+    }
 }
 
 /// The block a decision record describes, if it describes one: a session's
@@ -214,7 +223,9 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         (Answer::Allow, Verdict::Log) if shaped && told_block(Some(agent), Verdict::Deny, rec.would) => Outcome::Told,
         _ => return None,
     };
-    let packaged = |at: &str| policy::packaged::kind_on(Platform::Linux, at).filter(|_| rule == policy::persist::RULE).map(policy::packaged::Kind::protected);
+    // One that a package manager made is told as all of them.
+    let joined = rec.args.first().and_then(|a| policy::packaged::of_what(a));
+    let packaged = |at: &str| packaged(rec.event, at).filter(|_| rule == policy::persist::RULE).map(|k| joined.unwrap_or(k).protected());
     let (event, file, alias_of, protected) = match (rec.event, &rec.target) {
         (EventKind::AuthOpen, Target::File { path, alias_of }) => {
             let at = alias_of.as_deref().unwrap_or(path);
@@ -250,7 +261,7 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
             (if rec.event == EventKind::AuthUnlink { "delete" } else { "rename" }, path.clone(), alias_of.clone(), Some(policy::traces::TRACES))
         }
         // A file that installing a package changes too, told after the change.
-        (EventKind::AuthUnlink | EventKind::AuthRename | EventKind::AuthCreate, Target::File { path, .. }) if let Some(p) = packaged(path) => {
+        (EventKind::AuthUnlink | EventKind::AuthRename | EventKind::AuthCreate, Target::File { path, .. }) if rec.would == Verdict::Log && let Some(p) = packaged(path) => {
             let event = match rec.event {
                 EventKind::AuthUnlink => "delete",
                 EventKind::AuthCreate => "create",
@@ -277,7 +288,9 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         // which are no whole paths: as the Mac's feed has it, a rename over a
         // file by the file it would have replaced, and any other by its source.
         (EventKind::AuthUnlink | EventKind::AuthTruncate, Target::File { path, alias_of }) if rule == policy::bulk::RULE => {
-            (if rec.event == EventKind::AuthUnlink { "delete" } else { "truncate" }, path.clone(), alias_of.clone(), Some(policy::bulk::BULK))
+            let home = rec.args.first().is_some_and(|a| a == policy::bulk::home::HOME);
+            let p = if home { policy::bulk::home::PROTECTED } else { policy::bulk::BULK };
+            (if rec.event == EventKind::AuthUnlink { "delete" } else { "truncate" }, path.clone(), alias_of.clone(), Some(p))
         }
         (EventKind::AuthRename | EventKind::AuthLink, Target::Move { source, destination, counted_destination, .. }) if rule == policy::bulk::RULE => {
             let event = if rec.event == EventKind::AuthRename { "rename" } else { "link" };
@@ -438,6 +451,8 @@ pub struct Feed {
     hidden: u64,
     /// What each session's hooks have been told of.
     marks: control::hooks::Marks,
+    /// When each kind of agent's hook last asked.
+    pub asked: control::hooks::Asked,
     watchers: Vec<Watcher>,
     /// Blocks a watcher's full queue could not take.
     pub dropped: u64,
@@ -814,6 +829,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -1113,6 +1129,11 @@ mod tests {
         assert_eq!(block_of(&bulk, ME, None, 1).expect("a block").detail, None);
         let b = block_of(&bulk, ME, None, 1).expect("a block");
         assert_eq!((b.rule.as_str(), b.what.as_str(), b.credential.as_str(), b.tier), ("R-014", policy::bulk::BULK.what, policy::bulk::BULK.credential.name(), 0));
+        // A refused rm of a home folder, as macOS names its block.
+        let mut rm = open(Some("800.1"), "/home/dev", None, Answer::Deny, Verdict::Deny, Some("R-014"));
+        (rm.event, rm.args) = (EventKind::AuthUnlink, vec![policy::bulk::home::HOME.into()]);
+        let b = block_of(&rm, ME, None, 1).expect("a block");
+        assert_eq!((b.event.as_str(), b.file.as_str(), b.what.as_str(), b.detail.as_deref(), b.outcome), ("delete", "/home/dev", "home folder", Some("home"), Outcome::Denied));
     }
 
     /// Many files given one new ending (R-014) are a block told of a rename,
@@ -1406,6 +1427,9 @@ mod tests {
         f.offer(block("800.1", ME));
         f.offer(trip);
         f.offer(decoys);
+        let counts = |blocks: Vec<Block>| blocks.iter().filter_map(|b| b.tripwire.as_ref()).map(|t| (t.count, t.threshold, t.window_s)).collect::<Vec<_>>();
+        assert_eq!(counts(f.recent(&mine, 9, 0)), [(0, 0, 0)], "a session is told no count");
+        assert_eq!(counts(f.recent(&Viewer { session: None, ..mine.clone() }, 9, 0))[0], (5, 5, 600), "the developer is");
         let told = |f: &mut Feed, call: &str| f.why(&mine, Some(call), 1_000_000).unwrap().iter().map(|b| b.event.clone()).collect::<Vec<_>>();
         assert_eq!(told(&mut f, "a"), ["open", "tripwire"]);
         assert!(f.begin(&mine, "b"));

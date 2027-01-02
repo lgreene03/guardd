@@ -211,6 +211,7 @@ fn status(shared: &Shared, caller: Caller) -> Status {
     let guards = guards::view(&lock(&shared.guards), f.guards_path.as_deref(), SystemTime::now(), &caller);
     let (self_protection, self_protection_note) = lock(&shared.self_protection).clone();
     let (blocks_seen, blocks_since_start) = lock(&shared.feed).counts_for(&Viewer { uid: caller.uid, session: caller.session.clone() });
+    let hooks = lock(&shared.feed).asked.shown_to(&caller);
     Status {
         canaries: lock(&shared.canaries).status(caller.uid, caller.session.is_some()).map(Box::new),
         self_protection,
@@ -254,6 +255,7 @@ fn status(shared: &Shared, caller: Caller) -> Status {
             let of = |n: &std::sync::atomic::AtomicU64| n.load(std::sync::atomic::Ordering::Relaxed);
             Box::new(shared.log_counts.status(of(&shared.let_through.late_told), of(&shared.let_through.late_would_refuse)))
         }),
+        hooks,
         caller,
     }
 }
@@ -264,6 +266,9 @@ fn status(shared: &Shared, caller: Caller) -> Status {
 pub fn answer(shared: &Shared, viewer: &Viewer, caller: Caller, req: &Request) -> Reply {
     if unplaced(viewer) && !matches!(req.op, Op::Status | Op::Exposure) {
         return not_placed(viewer);
+    }
+    if matches!(req.op, Op::Begin | Op::Why) {
+        lock(&shared.feed).asked.asked(&caller, req.agent, crate::feed::now_ms() / 1000);
     }
     match req.op {
         Op::Status => Reply::Status(status(shared, caller)),
@@ -314,7 +319,7 @@ pub fn answer(shared: &Shared, viewer: &Viewer, caller: Caller, req: &Request) -
         },
         // A change goes through sudo and the guards file on macOS.
         Op::Resume => Reply::Error {
-            error: control::tripwire::RESUME_ON_MACOS.into(),
+            error: if caller.session.is_some() { control::tripwire::RESUME_IN_SESSION } else { control::tripwire::RESUME_ON_MACOS }.into(),
         },
         // Root's alone, not merely outside every session: unlike
         // protected_known, a read-only count, this carries content and
@@ -817,6 +822,7 @@ mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -958,7 +964,36 @@ mod tests {
         agent.finish();
         let (dev, dev_path) = start("why-call-dev", &s, as_developer);
         assert!(matches!(ask_req(&dev_path, &Request::for_call(Op::Begin, "toolu_b")), Reply::Error { .. }), "outside a session");
+        let Reply::Status(st) = ask(&dev_path, Op::Status) else { panic!("a status") };
+        assert!(matches!(&st.hooks.as_deref(), Some([h]) if h.last_unix.is_some() && h.in_last_session), "the hook's asking is kept: {:?}", st.hooks);
         dev.finish();
+    }
+
+    /// The hook's agent is the one it names, or where it names none, as an
+    /// older one does, the session's own.
+    #[test]
+    fn a_hook_that_names_its_agent_is_kept_as_that_agents() {
+        for (named, kept) in [(Some(AgentKind::Codex), AgentKind::Codex), (None, AgentKind::ClaudeCode)] {
+            let s = shared();
+            let (agent, path) = start("why-agent", &s, as_agent);
+            assert!(matches!(ask_req(&path, &Request { agent: named, ..Request::new(Op::Why) }), Reply::Why { .. }));
+            agent.finish();
+            let (dev, path) = start("why-agent-dev", &s, as_developer);
+            let Reply::Status(st) = ask(&path, Op::Status) else { panic!("a status") };
+            assert_eq!(st.hooks.unwrap().iter().map(|h| h.kind).collect::<Vec<_>>(), [kept]);
+            dev.finish();
+        }
+    }
+
+    /// Only the developer is told how a paused session is resumed.
+    #[test]
+    fn a_session_that_asks_to_be_resumed_is_not_told_how() {
+        let s = shared();
+        for (who, told) in [(as_agent as fn(&UnixStream) -> Option<ProcessToken>, control::tripwire::RESUME_IN_SESSION), (as_developer, control::tripwire::RESUME_ON_MACOS)] {
+            let (server, path) = start("resume", &s, who);
+            assert_eq!(ask_req(&path, &Request::resume("700.3")), Reply::Error { error: told.into() });
+            server.finish();
+        }
     }
 
     #[test]

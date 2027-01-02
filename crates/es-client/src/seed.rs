@@ -997,7 +997,13 @@ mod tests {
             let exe = a[4..].split(|&b| b == 0).next().unwrap();
             assert_eq!(exe, link.as_os_str().as_bytes(), "the path it was started by");
             assert_eq!(argv(&a), ["", "30"], "{}", link.display());
-            assert_eq!(environment(&a), [OsStr::new("SEED_TEST=1")], "{}", link.display());
+            // Without System Integrity Protection macOS adds strings of its
+            // own after these, none a name the seed looks for.
+            let env = environment(&a);
+            assert_eq!(env[0], OsStr::new("SEED_TEST=1"), "{}", link.display());
+            assert!(!record::dyld_env(env[1..].iter().copied()), "{env:?}");
+            assert_eq!(record::npm_lifecycle_event(env[1..].iter().copied()), None, "{env:?}");
+            assert_eq!(env.iter().filter(|e| e.as_encoded_bytes().starts_with(b"SEED_TEST=")).count(), 1, "{env:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -132,8 +132,10 @@ R-013 changing a browser extension | changed a browser extension | Nothing was c
     write
 R-013 changing a browser policy | changed a browser policy | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a browser profile's settings | changed a browser profile's settings | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
 R-013 changing a browser profile's settings | changed a browser profile's settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
-    write
+    open, create, rename, write
 R-013 changing a browser's certificate and module database | changed a browser's certificate and module database | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a browser's native messaging host | changed a browser's native messaging host | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -154,6 +156,14 @@ R-013 changing a list of kernel modules loaded at boot | changed a list of kerne
     write
 R-013 changing a login environment file | changed a login environment file | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a login screen's settings | changed a login screen's settings | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a login screen's settings | changed a login screen's settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing a mail folder | changed a mail folder | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a mail folder | changed a mail folder | Nothing was changed. | Unsaid | - | If you did not expect it, look at that file.
+    open, create, rename
 R-013 changing a mail reader's handlers for file types | changed a mail reader's handlers for file types | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a package manager's hooks or settings | changed a package manager's hooks or settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -163,6 +173,8 @@ R-013 changing a package manager's sources or keys | changed a package manager's
 R-013 changing a program on the PATH | changed a program on the PATH | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a scheduled job | changed a scheduled job | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    write
+R-013 changing a shared library | changed a shared library | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a shell profile | changed a shell profile | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
@@ -174,6 +186,18 @@ R-013 changing a startup or settings file | changed a startup or settings file |
     write, create, truncate, rename, exchangedata, link, clone, copy, change, defaults
 R-013 changing a subagent | changed a subagent | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing a system administration program | changed a system administration program | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a system administration program | changed a system administration program | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing a system library | changed a system library | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a system library | changed a system library | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing a system program | changed a system program | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing a system program | changed a system program | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing a system start-up file | changed a system start-up file | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing a systemd unit | changed a systemd unit | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -198,12 +222,24 @@ R-013 changing an agent skill | changed an agent skill | Nothing was changed. | 
     write
 R-013 changing an agent's own npm package | changed an agent's own npm package | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing an application's own files | changed an application's own files | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an application's own files | changed an application's own files | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing an authorisation plug-in or rule | changed an authorisation plug-in or rule | Nothing was changed. | Unusual | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing an autostart entry | changed an autostart entry | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing an installed application | changed an installed application | Nothing was changed. | Unsaid | - | If you did not ask for it to be updated, reinstall that application.
     write, create, delete, truncate, rename, exchangedata, link, clone, copy
+R-013 changing an installed desktop entry | changed an installed desktop entry | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an installed desktop entry | changed an installed desktop entry | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
+R-013 changing an installed service's settings | changed an installed service's settings | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
+    delete
+R-013 changing an installed service's settings | changed an installed service's settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    open, create, rename
 R-013 changing an installed systemd unit | changed an installed systemd unit | Nothing was changed. | Unsaid | - | If you did not expect it, check what is missing.
     delete
 R-013 changing an installed systemd unit | changed an installed systemd unit | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -212,6 +248,8 @@ R-013 changing an installed udev file | changed an installed udev file | Nothing
     delete
 R-013 changing an installed udev file | changed an installed udev file | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     open, create, rename
+R-013 changing backup or snapshot settings | changed backup or snapshot settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    write
 R-013 changing downloaded crate source | changed downloaded crate source | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing firewall settings | changed firewall settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
@@ -240,14 +278,22 @@ R-013 changing this computer's accounts | changed this computer's accounts | Not
     open, create, rename
 R-013 changing tool settings | changed tool settings | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 changing what your Dock holds | changed what your Dock holds | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
+    write
 R-013 changing which apps open links and files | changed which apps open links and files | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
 R-013 changing your login items | changed your login items | Nothing was changed. | Unsaid | - | Such a file can change what runs or what this computer trusts, so look at the change.
     write
+R-013 installing or changing system packages | installed or changed system packages | Nothing was changed. | Unsaid | - | If you did not expect it, look at what was installed.
+    open, create, delete, rename
 R-013 mounting a drive | mounted a drive | Nothing was mounted. | Unusual | - | -
     mount, remount
 R-013 putting a program on your PATH | put a program on your PATH | The program was not added. | Unsaid | - | If you did not expect it, look at that file.
     write, create, delete, truncate, rename, exchangedata, link, clone, copy, change, defaults
+R-013 removing a backup or snapshot | removed a backup or snapshot | Nothing was removed. | Unusual | - | If you did not expect it, put back what is missing.
+    delete (after, Linux), rename (after, Linux)
+R-013 removing a security tool's or firewall's settings | removed a security tool's or firewall's settings | Nothing was removed. | Unusual | - | If you did not expect it, put back what is missing.
+    delete (after, Linux), rename (after, Linux)
 R-014 changing many files | changed many files | Nothing was changed. Guard could not count this change, so it stopped it. | Unsaid | - | - || changing many files | changed many files |  | Unsaid | - | If you did not expect it, check your files.
     open [uncounted]
 R-014 changing many files | changed many files | Nothing was changed. It passed a limit earlier, so Guard still stops its changes outside its project. | Stop | Then check your files, against a backup if you have one. | - || changing many files | changed many files |  | Unsaid | - | If you did not expect it, check your files.
@@ -260,6 +306,14 @@ R-014 changing many files | changed many files | This change was stopped, but up
     write [a session with no project, within seconds], write [a session with no project, within an hour], rename [a session with no project, within seconds], rename [a session with no project, within an hour]
 R-014 changing many files | changed many files | This change was stopped, but up to 50 just before it were not, besides any in places like caches. | Stop | Then check your files, against a backup if you have one. | - || renaming many files | renamed many files |  | Unsaid | - | If you did not ask for this, stop the agent and check your files against a backup.
     rename [20 files to .locked in /home/dev/app/letters] (after, Linux)
+R-014 deleting the whole home folder “/Users/other” | started to delete the whole home folder “/Users/other” | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
+R-014 deleting your whole home folder | started to delete your whole home folder | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
+R-014 deleting “/” | started to delete “/” | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
+R-014 deleting “~/Documents” | started to delete “~/Documents” | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
 R-015 reading a cloud or tool login | read a cloud or tool login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading a cloud or tool login | read a cloud or tool login | Nothing was read. | Unsaid | - | -
     open
 R-015 reading your Azure tokens | read your Azure tokens | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Azure tokens | read your Azure tokens | Nothing was read. | Unsaid | - | -
@@ -302,12 +356,18 @@ R-018 asking another app to act | asked another app to act | The other app was n
     connect_out
 R-018 controlling another app | controlled another app | The other app was not asked. | Unsaid | - | -
     osascript [open -a Terminal x.command], osascript [osascript -e x]
+R-018 installing a package | installed a package | Nothing was installed. | Unsaid | - | -
+    installer [open -a Terminal x.command], installer [osascript -e x]
 R-018 mounting a drive | mounted a drive | Nothing was mounted. | Unusual | - | -
     mount, remount
 R-018 moving another program's socket | moved another program's socket | The socket was not moved. | Unsaid | - | -
     rename [rename to /tmp/a.sock], exchangedata [rename to /tmp/a.sock]
 R-018 opening something in another app | had another app open something | Nothing was opened. | Unsaid | - | -
     open [open -a Terminal x.command], open [osascript -e x]
+R-018 opening something in another app | had another app open something | Nothing was opened. | Unsaid | - | - || opening a file server | had an app open a file server | Nothing was opened. | Unsaid | - | -
+    open [open smb://192.0.2.1/share]
+R-018 opening something in another app | had another app open something | Nothing was opened. | Unsaid | - | - || opening another computer's screen | had an app open another computer's screen | Nothing was opened. | Unsaid | - | -
+    open [open vnc://192.0.2.1]
 R-018 removing another program's socket | removed another program's socket | The socket was not removed. | Unsaid | - | -
     delete
 R-018 standing in for another program | stood in for another program | Nothing was changed. | Unsaid | - | -
@@ -366,8 +426,22 @@ R-022 reading your command history | read your command history | Nothing was rea
     open, defaults read
 R-022 reading your shell history | read your shell history | Nothing was read. | Unsaid | - | -
     open
+R-023 connecting to a chat or webhook service's address | connected to a chat or webhook service's address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a chat or webhook service's address | connected to a chat or webhook service's address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
+    connect [a destination beyond this machine that is on none of the session's lists, at a chat or webhook service's address]
+R-023 connecting to a file-storage service's address | connected to a file-storage service's address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a file-storage service's address | connected to a file-storage service's address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
+    connect [a destination beyond this machine that is on none of the session's lists, at a file-storage service's address]
+R-023 connecting to a file-transfer port | connected to a file-transfer port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a file-transfer port | connected to a file-transfer port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
+    connect [a destination beyond this machine that is on none of the session's lists, at a file-transfer port]
+R-023 connecting to a mail server's port | connected to a mail server's port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a mail server's port | connected to a mail server's port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
+    connect [a destination beyond this machine that is on none of the session's lists, at a mail server's port]
+R-023 connecting to a messaging server's port | connected to a messaging server's port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a messaging server's port | connected to a messaging server's port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
+    connect [a destination beyond this machine that is on none of the session's lists, at a messaging server's port]
 R-023 connecting to a new address | connected to a new address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a new address | connected to a new address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
     connect [a destination beyond this machine that is on none of the session's lists], connect [a service of this machine held outside the session, through which what is sent can leave it], connect [a loopback address of another network namespace], connect [a lookup of names, which this session may not make], connect [Guard's own forwarder of names, which a session reaches only through the way Guard sends its lookups], connect [a source route, which would send what follows to a first hop Guard does not judge], connect [a listen on an address beyond loopback, through which another machine could reach the session], connect [the system bus or systemd-resolved's Varlink socket, so a name is asked only through the forwarder]
+R-023 connecting to a pasted-text site's address | connected to a pasted-text site's address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a pasted-text site's address | connected to a pasted-text site's address | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
+    connect [a destination beyond this machine that is on none of the session's lists, at a pasted-text site's address]
+R-023 connecting to a screen-sharing port | connected to a screen-sharing port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. To allow it once you do, see guard log. | If you do not know that address, stop the agent. || connecting to a screen-sharing port | connected to a screen-sharing port | Nothing was sent. | Unsaid | If you do not know that address, stop the agent. | If you do not know that address, stop the agent.
+    connect [a destination beyond this machine that is on none of the session's lists, at a screen-sharing port]
 R-023 getting raw access to the network | got raw access to the network | Nothing was read. | Unsaid | - | If you did not ask for a tool that watches the network, stop the agent.
     connect [a raw or packet socket, which can read and send traffic by no address Guard judges]
 R-023 sending 12 MB from this computer | sent 12 MB from this computer |  | Unsaid | - | If you did not expect that much to be sent, stop the agent.
@@ -585,8 +659,8 @@ R-103 running a shell that keeps no history | ran a shell that keeps no history 
 R-103 running code from the network | ran code from the network | It was not run. | Unsaid | - | -
     exec [fetched-shell], exec [fetched-python], exec [fetched-javascript]
 R-103 running hashcat | ran hashcat | It was not run. | Unsaid | - | -
-    exec [prompt], exec [capture], exec [mailer], exec [module], exec [scrambler], exec [loader], exec [compiled], exec [unscheduled], exec [hangup-ignored], exec [long-wait], exec [tracer-check], exec [padded], exec [posing], exec [database-code], exec [uptime-check], exec [keyed], exec [stripped], exec [library-loaded], exec [system-called], exec [window-hidden], exec [moved-in], exec [kernel-name], exec [altered-tool], exec [single-instance], exec [home-cipher], exec [front-page], exec [sign-in-page], exec [sniffer], exec [virtual], exec [attribute-store], exec [sleep-changed], exec [audit-changed], exec [firewall-changed], exec [kernel-setting], exec [snapshot-deleted], exec [launcher-named], exec [something new]
+    exec [prompt], exec [capture], exec [mailer], exec [module], exec [scrambler], exec [loader], exec [compiled], exec [unscheduled], exec [hangup-ignored], exec [long-wait], exec [tracer-check], exec [padded], exec [posing], exec [database-code], exec [uptime-check], exec [keyed], exec [stripped], exec [library-loaded], exec [system-called], exec [window-hidden], exec [moved-in], exec [kernel-name], exec [altered-tool], exec [single-instance], exec [home-cipher], exec [front-page], exec [sign-in-page], exec [sniffer], exec [virtual], exec [attribute-store], exec [sleep-changed], exec [audit-changed], exec [firewall-changed], exec [kernel-setting], exec [snapshot-deleted], exec [launcher-named], exec [library-inserted], exec [set-id-given], exec [set-group-given], exec [open-to-all], exec [access-list-changed], exec [lock-changed], exec [owner-changed], exec [time-set], exec [clock-set], exec [hidden-mark], exec [directory-account], exec [hidden-volume], exec [remote-control], exec [environment-set], exec [something new]
 R-103 running hashcat | ran hashcat | It was not run. | Unusual | - | -
-    exec [cracker], exec [miner], exec [hider], exec [flooder], exec [phisher], exec [interceptor], exec [forger]
+    exec [cracker], exec [miner], exec [hider], exec [flooder], exec [phisher], exec [interceptor], exec [forger], exec [guesser], exec [security-stopped]
 R-103 running hidden code | ran hidden code | It was not run. | Unsaid | - | -
     exec [decoded], exec [encoded], exec [unpacked], exec [decrypted], exec [carved]

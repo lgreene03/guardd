@@ -76,6 +76,9 @@ sends() {
 amounts() { log_since "$1" | grep -F '"event":"notify_sent"' | grep -F '"rule":"R-023"' | grep -F '"would":"log","sent":"allow"' | grep -F '"agent":{' | grep -F -- "$(to "$2")" | sed -n "s/.*\"args\":\[\"$3\",\"\([0-9]*\)\"\].*/\1/p"; }
 # told_once MIN AMOUNTS: whether they are one alone, of more than MIN bytes.
 told_once() { [ "$(printf '%s\n' "$2" | grep -c '[0-9]')" = 1 ] && [ "$2" -gt "$1" ]; }
+# said_at MARK PORT WORDS: how many records since MARK, of a session's
+# connection to 203.0.113.27 at PORT, end their reason in WORDS.
+said_at() { log_since "$1" | grep -F '"rule":"R-023"' | grep -F "203.0.113.27:$2\"" | grep -F -c -- "none of the session's lists$3\"" || true; }
 any() { log_since "$1" | grep -F '"rule":"R-023"' | grep -F -c -- "$2" || true; }
 drop() { [ ! -f "${1:?}" ] || unlink "${1:?}"; }
 coverage() { /usr/local/bin/guard coverage 2>&1 | grep -A 3 -i 'network connections' | tr -s ' \n' ' '; }
@@ -138,6 +141,18 @@ cases)
 	sleep "$SETTLE"
 	n="$(recorded_count "$m" R-023 log allow "$(to tcp)" | tr -d ' ')"
 	[ "$n" = 3 ] && pass "count: three connections in one session are three records" || fail "count: three connections, $n record(s)"
+	# Ports that make a service plain, in each of two sessions, and one that
+	# does not. Nothing answers at any.
+	m="$(log_mark)"
+	for n in 1 2; do in_session "for p in 5900 445 587 1883 443; do nc -z -G 1 203.0.113.27 \$p; done; sleep 2" > /dev/null; done
+	sleep "$SETTLE"
+	n="$(said_at "$m" 5900 ', at a screen-sharing port') $(said_at "$m" 445 ', at a file-transfer port') $(said_at "$m" 587 ", at a mail server's port") $(said_at "$m" 1883 ", at a messaging server's port")"
+	[ "$n" = "2 2 2 2" ] && pass "kinds: a port that makes a service plain is told as that, to each session" || fail "kinds: told as their kinds $n times, not 2 2 2 2"
+	n="$(said_at "$m" 443 '')"
+	[ "$n" = 2 ] && pass "kinds: and a web server's port as any new address" || fail "kinds: port 443 told $n time(s) as it was"
+	/usr/local/bin/guard log -n 400 > "$work/log.txt" 2>&1
+	n="$(grep -F '203.0.113.27:587' "$work/log.txt" | grep -F -c "at a mail server's port")"
+	[ "$n" = 2 ] && pass "kinds: guard log says so for each session" || fail "kinds: guard log says so $n time(s)"
 	# Each opened and closed in a few thousandths of a second, by a program that
 	# has ended by the time it is told.
 	m="$(log_mark)"

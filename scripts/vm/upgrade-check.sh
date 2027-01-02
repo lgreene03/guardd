@@ -2,8 +2,8 @@
 # Upgrades, rollback and the history export, in a
 # VM:
 #   - install an earlier build, make a block, and grant an exception; the
-#     earlier build is the commit old-ref.sh names, the last whose guardd is a
-#     bare program and not in a bundle, unless --old-ref gives another;
+#     earlier build is the commit old-ref.sh names, unless --old-ref gives
+#     another;
 #   - over a bare earlier build, install one of this layout whose guardd exits
 #     at once: exit 4, the bare guardd back with its job, its recorded hash and
 #     its copy in bin, no bundle left, and enforcing;
