@@ -37,23 +37,23 @@ fn definitions() -> BTreeMap<String, Vec<String>> {
 #[test]
 fn no_two_rules_are_defined_with_one_number() {
     let found = definitions();
-    assert_eq!(found.len(), 29, "rules read: {found:?}");
+    assert_eq!(found.len(), 30, "rules read: {found:?}");
     for (id, owners) in &found {
         assert_eq!(owners.len(), 1, "{id} is defined by more than one constant: {owners:?}");
     }
-    for id in ["R-044", "R-045", "R-046", "R-100", "R-101", "R-102", "R-103"] {
+    for id in ["R-044", "R-045", "R-046", "R-047", "R-100", "R-101", "R-102", "R-103"] {
         assert!(found.contains_key(id), "{id} is defined by no constant");
     }
 }
 
-/// The numbers kept, R-047 to R-049 unused and R-050 to R-099 for
+/// The numbers kept, R-048 and R-049 unused and R-050 to R-099 for
 /// Windows, are taken by no rule here but a Windows one, and nothing is
 /// numbered above R-103 in the hundreds.
 #[test]
 fn the_numbers_kept_back_are_not_taken() {
     for id in definitions().keys() {
         let n: u32 = id[2..].parse().expect("a number");
-        assert!(!(47..=49).contains(&n), "{id} is in the numbers kept");
-        assert!(n <= 46 || (50..=99).contains(&n) || (100..=103).contains(&n), "{id} is outside the numbers in use: {n}");
+        assert!(!(48..=49).contains(&n), "{id} is in the numbers kept");
+        assert!(n <= 47 || (50..=99).contains(&n) || (100..=103).contains(&n), "{id} is outside the numbers in use: {n}");
     }
 }

@@ -210,6 +210,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(traces::TRACES, &["/home/e2/.bash_history"], &["rename"]), ["replaced".to_owned()]));
     out.push(set(evade::EVADE, &["/dev/fd/5"], &["exec_fd"]));
     out.push(with(set(evade::EVADE, &["user.x"], &["setxattr"]), ["70000".to_owned()]));
+    out.push(set(modules::MODULE, &["net-pf-29"], &["module"]));
     out.push(with(set(tools::PROGRAM, &["/opt/homebrew/bin/hashcat"], &["exec"]), tools::CLASSES.iter().map(|c| c.name().to_owned()).chain(["something new".to_owned()])));
     out.push(with(set(devices::DEVICE, &["device 8:0", "device 13:64", "device 1:1"], &["open"]), ["raw write".to_owned(), "raw read".to_owned(), "input".to_owned()]));
     out.push(with(set(devices::DEVICE, &["/dev/bpf0"], &["open"]), [devices::mac::PACKET.to_owned()]));

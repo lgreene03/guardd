@@ -4,7 +4,7 @@
 //!
 //! | Offset | Size | What |
 //! |---|---|---|
-//! | 0 | 4 | The kind: a Unix stream connection, a Unix datagram, a TCP connection; a removal or a renaming; R-022's rename and link; R-029's read of another process's environment; R-014's removal, rename and truncation, and its ask of a build folder; R-033's attach to another process or dumping signal to it |
+//! | 0 | 4 | The kind: a Unix stream connection, a Unix datagram, a TCP connection; a removal or a renaming; R-022's rename and link; R-029's read of another process's environment; R-014's removal, rename and truncation, and its ask of a build folder; R-033's attach to another process or dumping signal to it; R-047's request for a kernel module |
 //! | 4 | 4 | The rule's number, shifted left by 8, with the verdict in the low byte |
 //! | 8 | 8 | The caller's process (high 32 bits) and thread (low 32), as `bpf_get_current_pid_tgid` gives them |
 //! | 16 | 4 | The depth of the caller's cgroup in Guard's hierarchy: 1 for a session, 2 for one inside another |
@@ -14,7 +14,7 @@
 //! | 40 | 4 | The listener's program, where it was judged by one; for a renaming, which end the file was and whether it is a folder; for R-029's, the entry read (`policy::environ::Entry`); for R-033's, the route (`policy::reach::Route`) |
 //! | 44 | 4 | 1 if the caller was judged in a session by the daemon's window map |
 //! | 160 | 8 | The caller's thread group's start after boot, in nanoseconds, so that the daemon names only that process |
-//! | 48 | 112 | The listener's bound name, its path's bytes; for TCP the family, port and address; for a removal or a renaming, the source's name in the first 56 bytes and the destination's in the last; for R-029's, the thread the entry is of, by its number, in the first 4; for R-033's, the signal, 0 for an attach, in the first 4 |
+//! | 48 | 112 | The listener's bound name, its path's bytes; for TCP the family, port and address; for a removal or a renaming, the source's name in the first 56 bytes and the destination's in the last; for R-029's, the thread the entry is of, by its number, in the first 4; for R-033's, the signal, 0 for an attach, in the first 4; for R-047's, the module's name in the first 56 |
 
 pub const SIZE: usize = 168;
 pub const KIND: usize = 0;
@@ -64,6 +64,10 @@ pub const GUARD_ATTR: u32 = 1;
 pub const GUARD_SIGNAL: u32 = 2;
 /// How many bytes of a name R-046's records carry.
 pub const EVADE_TEXT: usize = 16;
+/// How many bytes of a module's name R-047's records carry: the longest the
+/// kernel takes, `MODULE_NAME_LEN` of `include/linux/module.h` on a 64-bit
+/// kernel, its zero included.
+pub const MODULE_TEXT: usize = 56;
 /// A device record's end word: the node is a raw one, a block device or kernel
 /// memory, and not a capture node; and it was opened for writing.
 pub const DEVICE_RAW: u32 = 1;
@@ -133,6 +137,9 @@ pub enum Kind {
     /// numbers: the node's kernel number in the peer word, and in the end
     /// word whether it is a raw node and whether it was opened for writing.
     Device = 20,
+    /// R-047's: a session's request that the kernel load a module, by the
+    /// name the kernel asks for.
+    Module = 21,
 }
 
 impl Kind {
@@ -159,6 +166,7 @@ impl Kind {
             18 => Kind::Guard,
             19 => Kind::Evade,
             20 => Kind::Device,
+            21 => Kind::Module,
             _ => return None,
         })
     }
@@ -270,6 +278,9 @@ pub enum Target {
     /// form, whether it is a raw node, a disk device or kernel memory, rather
     /// than a capture node, and whether it was opened for writing.
     Device { rdev: u32, raw: bool, write: bool },
+    /// A module a session had the kernel ask for (R-047), by its name; empty
+    /// where the program could not read it.
+    Module { name: Vec<u8> },
     /// A session's change counted under R-014 and refused: the file's
     /// device and inode, whether it was a rename's destination, renamed
     /// over, whether a folder, whether it tripped the limit, whether a
@@ -471,6 +482,25 @@ pub fn parse(b: &[u8]) -> Result<Event, String> {
                 target: Target::Evade { act, size: u64_at(COOKIE), text },
             });
         }
+        Kind::Module => {
+            let text = &name[..MODULE_TEXT];
+            return Ok(Event {
+                place: None,
+                kind,
+                rule: code >> 8,
+                verdict,
+                pid: (pid_tgid >> 32) as u32,
+                tid: pid_tgid as u32,
+                level: u32_at(LEVEL),
+                peer: 0,
+                cgid: u64_at(CGID),
+                cookie: 0,
+                program: None,
+                window: u32_at(WINDOW) == 1,
+                start: u64_at(START),
+                target: Target::Module { name: text.iter().position(|c| *c == 0).map_or(text, |end| &text[..end]).to_vec() },
+            });
+        }
         Kind::Unlink | Kind::Rename | Kind::Make | Kind::ReadsMove | Kind::ReadsLink | Kind::BulkUnlink | Kind::BulkRename | Kind::BulkTrunc | Kind::BulkAsk | Kind::BulkLink => {
             let half = |at: usize| {
                 let n = &b[at..at + PLACE_NAME_LEN];
@@ -631,6 +661,7 @@ pub fn bytes(e: &Event) -> Vec<u8> {
             b[COOKIE..COOKIE + 8].copy_from_slice(&size.to_le_bytes());
             b[NAME..NAME + text.len().min(EVADE_TEXT)].copy_from_slice(&text[..text.len().min(EVADE_TEXT)]);
         }
+        Target::Module { name } => b[NAME..NAME + name.len()].copy_from_slice(name),
         Target::Ask { dev, ino, generation, parent_ino, parent_generation, ext4 } => {
             b[DEV..DEV + 4].copy_from_slice(&dev.to_le_bytes());
             b[INO..INO + 8].copy_from_slice(&ino.to_le_bytes());
@@ -799,7 +830,27 @@ mod tests {
         assert_eq!(Kind::from_u32(18), Some(Kind::Guard));
         assert_eq!(Kind::from_u32(19), Some(Kind::Evade));
         assert_eq!(Kind::from_u32(20), Some(Kind::Device));
-        assert_eq!(Kind::from_u32(21), None);
+        assert_eq!(Kind::from_u32(21), Some(Kind::Module));
+        assert_eq!(Kind::from_u32(22), None);
+    }
+
+    /// R-047's record: the module the session asked the kernel for, to the
+    /// first zero or the longest name a kernel takes, and empty where the
+    /// program could not read it.
+    #[test]
+    fn a_record_of_a_module_names_it() {
+        for name in [&b"net-pf-29"[..], b"", b"can-proto-1", &[b'm'; MODULE_TEXT]] {
+            let mut e = event(Kind::Module, Target::Module { name: name.to_vec() });
+            (e.rule, e.peer, e.cookie) = (47, 0, 0);
+            let b = bytes(&e);
+            assert_eq!(u32::from_le_bytes(b[KIND..KIND + 4].try_into().unwrap()), 21);
+            assert_eq!(parse(&b), Ok(e), "{}", String::from_utf8_lossy(name));
+        }
+        let mut b = bytes(&event(Kind::Module, Target::Module { name: b"net-pf-29".to_vec() }));
+        b[NAME + 12] = b'x';
+        b[NAME + MODULE_TEXT] = b'y';
+        let Target::Module { name } = parse(&b).unwrap().target else { panic!("a module record") };
+        assert_eq!(name, b"net-pf-29", "what follows the first zero is no part of the name");
     }
 
     /// R-046's record: what the session did and the first sixteen bytes of

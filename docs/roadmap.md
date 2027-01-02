@@ -6,7 +6,7 @@ Guard is a prototype. [Where each system stands](where-each-os-stands.md) says w
 
 - **A measure of false alarms.** How often Guard stops real work, or tells of something harmless, has not been measured. That comes before any rule is made stricter.
 - **macOS on an ordinary Mac.** Guard needs Apple’s Endpoint Security entitlement, a Developer ID signature and notarisation. It has none of them, and the entitlement has not been requested. Whether `guardd` ships as a daemon in an app’s bundle or as a system extension is not decided yet.
-- **Linux beyond a preview.** The eight checks that have not run on x86_64, use on real machines, and a handover from one daemon to the next at an upgrade. No distribution but Ubuntu 24.04 is planned for now.
+- **Linux beyond a preview.** The nine checks that have not run on x86_64, use on real machines, and a handover from one daemon to the next at an upgrade. No distribution but Ubuntu 24.04 is planned for now.
 - **CI pipelines.** A first run of the [GitHub Action](design/ci.md) on GitHub’s own runners, and a release that carries Guard’s programs.
 - **An outside audit.** Nobody outside the project has audited Guard.
 

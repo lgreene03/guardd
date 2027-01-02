@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use model::{AgentTag, Mode, Verdict as Would};
 use policy::often::{Often, often};
 
-use super::progs::{R_CLOSED, R_DEVICE, R_EVADE, R_GUARD, R_INPUT, R_TRACE, R_MULTIPLEXER, R_OTHER_APP, R_PROC, R_REACH, R_READS, R_ROOT, R_SIGN_IN, R_SSH_AGENT, R_USER_MANAGER};
+use super::progs::{R_CLOSED, R_DEVICE, R_EVADE, R_GUARD, R_INPUT, R_MODULES, R_TRACE, R_MULTIPLEXER, R_OTHER_APP, R_PROC, R_REACH, R_READS, R_ROOT, R_SIGN_IN, R_SSH_AGENT, R_USER_MANAGER};
 use super::record::{Event, Kind, Target, Verdict};
 
 /// A record's session where the worker cannot name it: its caller has
@@ -87,6 +87,7 @@ pub fn rule_name(n: u32) -> Option<&'static str> {
         super::bulk::R_BULK => Some("R-014"),
         super::progs::R_NET => Some(policy::net::RULE),
         R_EVADE => Some(policy::evade::RULE),
+        R_MODULES => Some(policy::modules::RULE),
         R_TRACE => Some(policy::guardfs::TRACE_RULE),
         _ => policy::held::rule(n),
     }
@@ -233,6 +234,8 @@ pub fn target_text(e: &Event) -> String {
         Target::Net { class: policy::net::Class::RawSocket, family, .. } => if i32::from(*family) == super::net::AF_PACKET { "packet socket" } else { "raw socket" }.to_owned(),
         Target::Net { addr, port, kind, protocol, .. } => net_text(*addr, *port, *kind, *protocol),
         Target::Evade { text, .. } => String::from_utf8_lossy(text).into_owned(),
+        Target::Module { name } if name.is_empty() => "a module whose name could not be read".to_owned(),
+        Target::Module { name } => String::from_utf8_lossy(name).into_owned(),
     }
 }
 
@@ -1008,6 +1011,50 @@ pub fn evade_started(exec_by_fd: policy::footholds::Setting, hidden_attributes: 
         lines.push(hidden_attributes_started(hidden_attributes));
     }
     lines
+}
+
+/// The full line and the plain one for R-047's record: which module the
+/// kernel was asked for, by whom and in which session; the plain line names
+/// neither the module nor the process. Both speak of the request alone, since
+/// Guard does not learn whether there is such a module or whether it loads.
+pub fn module_lines(e: &Event, tag: Option<&AgentTag>, exe: &str) -> (String, String) {
+    let (done, note, advice) = match e.verdict {
+        Verdict::Refused => ("refused", "", policy::modules::REFUSED),
+        Verdict::WouldRefuse => ("would have refused", " (observe: allowed)", policy::modules::TOLD),
+        Verdict::Told => ("told of", " (told: allowed)", policy::modules::TOLD),
+    };
+    let v = |s: &[u8]| crate::telling::visible(s);
+    let session = match tag {
+        Some(t) => format!("a session started by {} ({})", t.kind.describe(), v(t.session.as_bytes())),
+        None => UNNAMED.to_owned(),
+    };
+    let (rule, reason) = (rule_name(e.rule).unwrap_or("an unknown rule"), policy::modules::REASON);
+    let full = format!("{done} a request for the kernel module {} by pid {} ({}), in {session}, under {rule}: {reason}. {advice}{note}", v(target_text(e).as_bytes()), e.pid, v(exe.as_bytes()));
+    let plain = format!("{done} a session's request for a kernel module under {rule}: {reason}. {advice}{note}");
+    (full, plain)
+}
+
+/// The decision log's event and target for R-047's record: the module by the
+/// name the kernel was asked for.
+pub fn module_record(e: &Event) -> (model::EventKind, model::Target) {
+    (model::EventKind::AuthModuleRequest, model::Target::File { path: target_text(e), alias_of: None })
+}
+
+/// The start's line on R-047's program by its setting, said unless its group
+/// was asked for and failed, which the log says in its own words.
+pub fn module_loads_started(setting: policy::footholds::Setting, failed: &[super::load::Group], observe: bool) -> Option<String> {
+    use policy::footholds::Setting;
+    if failed.contains(&super::load::Group::Modules) {
+        return None;
+    }
+    let what = "a request that the kernel load a module, from a remote login, a listener's or content handler's child or a package script,";
+    let limits = policy::modules::LIMITS;
+    Some(match (setting, observe) {
+        (Setting::Off, _) => format!("R-047: {what} is neither told nor refused, as Guard's BPF program for it (modreq) is off, which is the default"),
+        (Setting::Told, _) => format!("R-047: {what} is let through and told by Guard's BPF program (modreq); an agent's session and a process outside every session are never judged; {limits}"),
+        (Setting::Refused, true) => format!("R-047: {what} would be refused by Guard's BPF program (modreq), which in observe mode lets it through and tells it; an agent's session and a process outside every session are never judged; {limits}"),
+        (Setting::Refused, false) => format!("R-047: {what} is refused by Guard's BPF program (modreq); an agent's session and a process outside every session are never judged; {limits}"),
+    })
 }
 
 /// R-014's advice, which each of its lines ends with.
@@ -2797,6 +2844,83 @@ mod tests {
         let (full, plain) = evade_lines(&evade_event(Verdict::Told, b"/dev/fd/\x1b[2J"), Some(&tag()), "/usr/bin/x");
         assert!(!full.contains('\x1b') && !plain.contains('\x1b') && full.contains("/dev/fd/"), "{full:?}");
         assert_eq!(target_text(&evade_event(Verdict::Told, b"/proc/self/fd/7")), "/proc/self/fd/7");
+    }
+
+    fn module_event(verdict: Verdict, name: &[u8]) -> Event {
+        Event { kind: Kind::Module, rule: R_MODULES, target: Target::Module { name: name.to_vec() }, ..evade_event(verdict, b"") }
+    }
+
+    /// R-047's lines name the module, who asked, the session and the reason,
+    /// and a refusal what the program sees; the plain line names neither module
+    /// nor process; what a session chose is made visible; and the decision
+    /// log's record is a request for the module.
+    #[test]
+    fn a_request_for_a_module_is_told_under_r047() {
+        use policy::modules::{REASON, REFUSED, TOLD};
+        for (verdict, done, advice, note) in [
+            (Verdict::Refused, "refused", REFUSED, ""),
+            (Verdict::Told, "told of", TOLD, " (told: allowed)"),
+            (Verdict::WouldRefuse, "would have refused", TOLD, " (observe: allowed)"),
+        ] {
+            let e = module_event(verdict, b"net-pf-29");
+            let (full, plain) = module_lines(&e, Some(&tag()), "/usr/bin/x\x1b");
+            assert!(full.starts_with(&format!("{done} a request for the kernel module net-pf-29 by pid 4242 (/usr/bin/x\\u{{1B}}), in a session started by ")), "{full}");
+            assert!(full.ends_with(&format!("under R-047: {REASON}. {advice}{note}")), "{full}");
+            assert_eq!(plain, format!("{done} a session's request for a kernel module under R-047: {REASON}. {advice}{note}"));
+            for text in [&full, &plain] {
+                assert!(!text.contains("not loaded") && !text.contains("was loaded"), "Guard knows of the request alone: {text}");
+            }
+            assert!(!full.contains(['\u{2014}', '\u{2013}', '\u{1b}']), "{full}");
+            let (event, target) = module_record(&e);
+            assert_eq!((event, target), (EventKind::AuthModuleRequest, model::Target::File { path: "net-pf-29".into(), alias_of: None }));
+            assert_eq!(decision(&e, REASON).rule, Some("R-047"));
+        }
+        assert!(module_lines(&module_event(Verdict::Refused, b""), None, "/usr/bin/x").0.contains("a module whose name could not be read"));
+        assert!(!module_lines(&module_event(Verdict::Refused, b"\x1b[2J"), None, "/usr/bin/x").0.contains('\x1b'));
+    }
+
+    /// A session asking for one module over and over has one told line a minute
+    /// and no more records than the rule's bound; and the worker tells an R-047
+    /// record as R-046's, ahead of the generic one, counting a told one as no
+    /// refusal, to the session or the tripwire.
+    #[test]
+    fn a_session_asking_for_modules_over_and_over_is_told_within_bounds() {
+        let (mut l, t) = (Limiter::default(), Instant::now());
+        assert_eq!((0..50).filter(|_| l.allow("remote.100.1", "net-pf-29", t)).count(), 1);
+        assert!(l.allow("remote.100.1", "net-pf-21", t), "another module");
+        assert_eq!((0..50).filter(|_| l.record("remote.100.1", "R-047", t)).count(), RECORDS_PER_MINUTE as usize);
+        let source = include_str!("run.rs");
+        let tell = source.split("pub fn tell(&mut self").nth(1).expect("the worker's tell");
+        let dispatch = tell.find("record::Target::Module { .. } | record::Target::Evade { .. } = e.target").expect("R-047's dispatch");
+        assert!(dispatch < tell.find("let (token, tag, exe) = self.caller(e, procs, cgroup);").expect("the generic path"));
+        let own = source.split("fn tell_evade(").nth(1).and_then(|s| s.split("fn tell_device(").next()).expect("tell_evade");
+        for want in [
+            "self.limiter.record(",
+            "&& e.verdict != Verdict::Told\n        {\n            sessions.refused(",
+            "e.pid, e.place, e.verdict != Verdict::Told);",
+            "tell::module_lines(e, tag.as_ref(), &exe)",
+            "tell::module_record(e)",
+            "to_feed(e.pid, self.started(e), &r, procs)",
+        ] {
+            assert!(own.contains(want), "{want}");
+        }
+    }
+
+    /// The start says R-047's program by its setting, and nothing of a group
+    /// that failed.
+    #[test]
+    fn the_start_says_r047s_program_by_its_setting() {
+        use policy::footholds::Setting::{Off, Refused, Told};
+        use super::super::load::Group;
+        let said = |s, observe| module_loads_started(s, &[], observe).expect("said");
+        assert!(said(Off, false).contains("neither told nor refused") && said(Off, false).contains("(modreq) is off, which is the default"));
+        assert!(said(Told, false).contains("is let through and told"));
+        assert!(said(Refused, false).contains("is refused by") && said(Refused, true).contains("would be refused by"));
+        for line in [said(Told, false), said(Refused, false), said(Refused, true)] {
+            assert!(line.starts_with("R-047: ") && line.contains(policy::modules::LIMITS) && line.contains("never judged") && line.is_ascii(), "{line}");
+        }
+        assert_eq!(module_loads_started(Refused, &[Group::Modules], false), None);
+        assert!(module_loads_started(Refused, &[Group::Evade], false).is_some());
     }
 
     /// The start says R-046's program by its setting: off, which is the

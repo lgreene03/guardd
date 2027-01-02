@@ -58,7 +58,7 @@ rest
 
 # The checks no job runs, and why.
 LEFT_OUT="
-volume input credplaces foldermoves programs devices behave agentsfound: it runs only in a machine that scripts/vm/start-contained.sh started and marked as contained, which this one is not
+volume input credplaces foldermoves programs devices behave agentsfound kernelparts: it runs only in a machine that scripts/vm/start-contained.sh started and marked as contained, which this one is not
 "
 
 # Held to a case fewer, and only where OUTSIDE_NO_RESTART says that the

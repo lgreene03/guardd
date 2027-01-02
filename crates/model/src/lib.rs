@@ -207,6 +207,8 @@ pub enum EventKind {
     AuthMount,
     AuthRemount,
     AuthUipcBind,
+    /// On Linux, a session's request that the kernel load a module.
+    AuthModuleRequest,
     /// An OpenSSH login, successful or not: one per connection.
     NotifyOpensshLogin,
     NotifyOpensshLogout,
@@ -1528,6 +1530,16 @@ mod tests {
         for kind in [EventKind::AuthGetTask, EventKind::AuthProcSuspendResume, EventKind::AuthSignal] {
             assert!(kind.is_auth(), "{kind:?}");
         }
+    }
+
+    /// A request that the Linux kernel load a module can be refused, so its
+    /// kind is an auth event's, with a name of its own in the written form.
+    #[test]
+    fn a_module_request_is_named_and_is_auth() {
+        let kind = EventKind::AuthModuleRequest;
+        assert!(kind.is_auth() && !kind.is_move() && !kind.is_windows());
+        assert_eq!(serde_json::to_string(&kind).unwrap(), "\"auth_module_request\"");
+        assert_eq!(serde_json::from_str::<EventKind>("\"auth_module_request\"").unwrap(), kind);
     }
 
     /// The three notices of the system's services (an XPC connection, a

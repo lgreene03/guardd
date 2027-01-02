@@ -650,7 +650,7 @@ done
 # names it or its script does.
 LINUX_REAL=$(sed -n '/^CHECKS="$/,/^"$/p' "$R/scripts/linux/release-check.sh" | sed -n 's/^\([a-z0-9][a-z0-9-]*\).*/\1/p' | tr '\n' ' ' | sed 's/ $//')
 case " $LINUX_REAL " in
-*" tripwire signin netdefault volume input rootsock guardfiles phrase traces disguise credplaces foldermoves sysplaces evasion traceprogs programs devices behave agentsfound deb "*) pass "real tree: the Linux release check runs signin, netdefault, volume, input, rootsock, guardfiles, phrase, traces, disguise, credplaces, foldermoves, sysplaces, evasion, traceprogs, programs, devices, behave and agentsfound between tripwire and deb" ;;
+*" tripwire signin netdefault volume input rootsock guardfiles phrase traces disguise credplaces foldermoves sysplaces evasion traceprogs programs devices behave agentsfound kernelparts deb "*) pass "real tree: the Linux release check runs signin, netdefault, volume, input, rootsock, guardfiles, phrase, traces, disguise, credplaces, foldermoves, sysplaces, evasion, traceprogs, programs, devices, behave, agentsfound and kernelparts between tripwire and deb" ;;
 *) fail "real tree: the Linux checks: $LINUX_REAL" ;;
 esac
 for realc in signin netdefault volume input rootsock guardfiles phrase; do
@@ -660,7 +660,7 @@ for realc in signin netdefault volume input rootsock guardfiles phrase; do
 done
 # The checks written after phrase: each script reaches its check alone, and no
 # macOS check; the scripts are not all named for their checks.
-for realc in traces:traces-check disguise:disguise-check credplaces:credential-places-check foldermoves:folder-moves-check sysplaces:system-places-check evasion:evasion-check traceprogs:trace-programs-check programs:programs-check devices:devices-check behave:behave-check agentsfound:agents-found-check; do
+for realc in traces:traces-check disguise:disguise-check credplaces:credential-places-check foldermoves:folder-moves-check sysplaces:system-places-check evasion:evasion-check traceprogs:trace-programs-check programs:programs-check devices:devices-check behave:behave-check agentsfound:agents-found-check kernelparts:kernel-parts-check; do
 	realn=${realc%%:*}
 	reals=${realc#*:}
 	change "real-$realn-check" "scripts/linux/$reals.sh"
@@ -669,7 +669,7 @@ for realc in traces:traces-check disguise:disguise-check credplaces:credential-p
 done
 change reallib scripts/linux/check-lib.sh
 affected base reallib
-[ "$linux" = "volume input credplaces foldermoves programs devices agentsfound" ] && [ "$macos" = none ] && pass "real tree: check-lib.sh, which the volume, input, credplaces, foldermoves, programs, devices and agentsfound checks source, reaches those seven alone" || fail "real check-lib.sh: linux \"$linux\", macos \"$macos\""
+[ "$linux" = "volume input credplaces foldermoves programs devices agentsfound kernelparts" ] && [ "$macos" = none ] && pass "real tree: check-lib.sh, which the volume, input, credplaces, foldermoves, programs, devices, agentsfound and kernelparts checks source, reaches those eight alone" || fail "real check-lib.sh: linux \"$linux\", macos \"$macos\""
 change realtracesquery scripts/linux/traces-query.py
 affected base realtracesquery
 [ "$linux" = traces ] && [ "$macos" = none ] && pass "real tree: traces-query.py reaches traces alone, which reads the decision log by it" || fail "real traces-query.py: linux \"$linux\", macos \"$macos\""

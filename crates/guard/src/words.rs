@@ -418,7 +418,7 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
     let agents = b.kind.class() == model::OriginClass::Agent;
     Some(match layer(b) {
         Some(Layer::Reach) if b.event == "stop" => reach_why(b),
-        Some(l @ (Layer::OtherApp | Layer::SignIn | Layer::Evade | Layer::Program | Layer::Device)) => layer_why(b, l),
+        Some(l @ (Layer::OtherApp | Layer::SignIn | Layer::Evade | Layer::Module | Layer::Program | Layer::Device)) => layer_why(b, l),
         Some(Layer::Planting) if agents && (on_path(b) || installed(b)) => "agents install programs and packages as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Planting) if agents && application(b) => "agents install and update applications as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Planting) if application(b) && matches!(b.kind, AgentKind::Exposed | AgentKind::Content) => "an application may update itself through a program it starts, so Guard tells you and does not stop it",
@@ -716,6 +716,8 @@ enum Layer {
     Traces,
     /// R-046: a program run from an open file, told or refused, on Linux.
     Evade,
+    /// R-047: code from outside asked the Linux kernel for a module.
+    Module,
     /// A connection to what would act for the session outside it, on Linux:
     /// the service manager (R-017), another application (R-018), a daemon as
     /// good as root (R-027) or this machine's own SSH server (R-028).
@@ -753,6 +755,7 @@ fn layer(b: &Block) -> Option<Layer> {
         r if r == policy::lookalike::RULE => Some(Layer::Lookalike),
         r if r == policy::traces::RULE => Some(Layer::Traces),
         r if r == policy::evade::RULE => Some(Layer::Evade),
+        r if r == policy::modules::RULE => Some(Layer::Module),
         r if r == policy::tools::RULE => Some(Layer::Program),
         r if r == policy::devices::RULE => Some(Layer::Device),
         _ => None,
@@ -1750,6 +1753,7 @@ fn layer_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
         (Layer::Traces, _) => traces_tried(b, home),
         (Layer::Evade, _) if b.event == "setxattr" => format!("set a file attribute of {} bytes, large enough to carry a payload", clean(b.detail.as_deref().unwrap_or("0"), NAME_LEN)),
         (Layer::Evade, _) => "run a program from an open file rather than from a name".to_owned(),
+        (Layer::Module, _) => format!("ask the kernel for the module {}", clean(&b.file, NAME_LEN)),
         (Layer::Program, _) => format!("run {}, {}", program_name(b), program_kind(b)),
         (Layer::Device, _) => device_tried(b),
     }
@@ -1881,6 +1885,7 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         Layer::Traces => "it is a record of what happened on this machine, and a session has no work in it",
         Layer::Evade if b.event == "setxattr" => "an attribute large enough to carry a payload is kept with the file and read by no program that reads its content, so it is told, never refused",
         Layer::Evade => "a program run from an open file, as one held only in memory is, is not seen by any mark on a file system, and a session has no work in it that needs one",
+        Layer::Module => "a module adds kernel code this computer was not using, which code from outside could then reach",
         Layer::Program => PROGRAM_WHY,
         Layer::Device => device_why(b),
     }
@@ -3019,6 +3024,7 @@ fn layer_act(b: &Block, l: Layer, home: Option<&str>, platform: Platform) -> Act
         Layer::Evade if b.event == "setxattr" => Act::new("putting a lot of data in a file's attributes", "put a lot of data in a file's attributes", "Nothing was written.")
             .worry(Worry::Same("Copying a file with its attributes does this too.")),
         Layer::Evade => Act::new("running a program from memory", "ran a program from memory", "It was not run.").worry(Worry::Unusual),
+        Layer::Module => Act::new("asking for a kernel module", "asked for a kernel module", "Guard stopped the request. The program may find that feature missing.").worry(rare_for_a_package(b)),
         Layer::Program => program_act(b),
         Layer::Device => {
             let what = if device_what(b).contains(',') { "a device" } else { device_what(b) };
@@ -8367,8 +8373,8 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         // Worded as a credential's file, by its protected kind.
         const FILES: [&str; 11] = ["R-001", "R-002", "R-003", "R-004", "R-005", "R-006", "R-007", "R-008", "R-009", "R-010", "R-011"];
         // Worded as a layer of its own (`Layer`), or by the block's event.
-        const LAYERS: [&str; 24] = [
-            "R-012", "R-013", "R-014", "R-015", "R-016", "R-017", "R-018", "R-019", "R-020", "R-021", "R-022", "R-023", "R-024", "R-025", "R-033", "R-035", "R-036", "R-037", "R-038", "R-039", "R-042", "R-043", "R-044", "R-046",
+        const LAYERS: [&str; 25] = [
+            "R-012", "R-013", "R-014", "R-015", "R-016", "R-017", "R-018", "R-019", "R-020", "R-021", "R-022", "R-023", "R-024", "R-025", "R-033", "R-035", "R-036", "R-037", "R-038", "R-039", "R-042", "R-043", "R-044", "R-046", "R-047",
         ];
         // Worded as a file the rule names, by its own block's words.
         const OTHERS: [&str; 6] = ["R-026", "R-027", "R-028", "R-029", "R-030", "R-031"];
@@ -8431,6 +8437,31 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         let mut b = block();
         b.rule = policy::evade::RULE.into();
         assert!(layer(&b).is_some());
+    }
+
+    /// R-047: a module the kernel was asked for is told and refused in plain
+    /// words, which name it, and a refusal says what the program sees.
+    #[test]
+    fn a_module_asked_for_is_told_and_refused_in_plain_words() {
+        let mut asked = planted("module", "net-pf-29", policy::modules::MODULE.what);
+        (asked.rule, asked.credential, asked.kind) = (policy::modules::RULE.into(), "files".into(), AgentKind::Remote);
+        asked.outcome = Outcome::Told;
+        let (title, body) = notification(&asked, None);
+        assert!(title.ends_with(" asked for a kernel module"), "{title}");
+        assert!(body.starts_with("Guard allowed it. ") && body.contains("ask the kernel for the module net-pf-29") && body.contains("If that login was not you"), "{body}");
+        let line = log_line(&asked, None);
+        assert!(line.contains("Allowed “zsh” to ask the kernel for the module net-pf-29") && line.contains("R-047"), "{line}");
+        asked.outcome = Outcome::Denied;
+        let (title, body) = notification(&asked, None);
+        assert!(title.ends_with(" was stopped asking for a kernel module"), "{title}");
+        assert!(body.starts_with("Guard stopped the request. The program may find that feature missing."), "{body}");
+        assert!(!body.contains("loaded"), "Guard knows of the request alone: {body}");
+        let said = agent_message(&asked, None);
+        assert!(said.contains("trying to ask the kernel for the module net-pf-29"), "{said}");
+        asked.file = "net\x1b[2J".into();
+        for text in [body, notification(&asked, None).1, log_line(&asked, None)] {
+            assert!(!text.contains(['\x1b', '\u{2014}', '\u{2013}']), "{text}");
+        }
     }
 
     /// R-046: a session's set of a large attribute is told in plain words, by

@@ -289,7 +289,7 @@ echo "phrase-check: stand-in done"
 EOF
 } > "$G/scripts/linux/phrase-check.sh"
 # The Linux checks written after phrase: traces, disguise, credplaces, foldermoves, programs,
-# devices, behave and agentsfound are given SRC and OUT, and sysplaces, evasion and traceprogs
+# devices, behave, agentsfound and kernelparts are given SRC and OUT, and sysplaces, evasion and traceprogs
 # SRC alone, as release-check.sh runs them.
 {
 	cat "$T/lines.sh"
@@ -390,6 +390,15 @@ lines FAIL: "${FAKE_AGENTSFOUND_FAIL:-0}"
 echo "agents-found-check: stand-in done"
 EOF
 } > "$G/scripts/linux/agents-found-check.sh"
+{
+	cat "$T/lines.sh"
+	cat << 'EOF'
+[ -n "${OUT:-}" ] || { echo "stand-in kernel-parts-check: no OUT given"; exit 2; }
+lines pass: "${FAKE_KERNELPARTS_PASS:-50}"
+lines FAIL: "${FAKE_KERNELPARTS_FAIL:-0}"
+echo "kernel-parts-check: stand-in done"
+EOF
+} > "$G/scripts/linux/kernel-parts-check.sh"
 # A stand-in cargo, first on the guest's PATH through HOME, for the cases
 # that run build, clippy and tests on the host: it records its arguments
 # and exits as its environment says. clean removes the programs build makes
@@ -588,7 +597,7 @@ run() {
 has_line() { grep -E -q "^$1 +$2 +[0-9]+s  " "$out/summary.txt" 2> /dev/null; }
 said() { grep -F -q -- "$1" "$out/summary.txt" 2> /dev/null; }
 
-all="build clippy tests bind closed selfprotect lineage sshagent persist reads attackcred attackpersist rootsession outside install session ci-ordinary ci-reach-enforce ci-reach-observe ci-reach-own-shell ci-step-own-observe ci-self-hosted devinstall sshagent-install cli busproxy footholds remote exposed content canaries network tripwire signin netdefault volume input rootsock guardfiles phrase traces disguise credplaces foldermoves sysplaces evasion traceprogs programs devices behave agentsfound deb deb-life left"
+all="build clippy tests bind closed selfprotect lineage sshagent persist reads attackcred attackpersist rootsession outside install session ci-ordinary ci-reach-enforce ci-reach-observe ci-reach-own-shell ci-step-own-observe ci-self-hosted devinstall sshagent-install cli busproxy footholds remote exposed content canaries network tripwire signin netdefault volume input rootsock guardfiles phrase traces disguise credplaces foldermoves sysplaces evasion traceprogs programs devices behave agentsfound kernelparts deb deb-life left"
 
 # No arguments, and a check with no such name: a usage, exit 2, nothing run.
 canned_linux
@@ -598,7 +607,7 @@ rc=$?
 [ "$rc" = 2 ] && [ ! -s "$T/calls" ] && grep -q "^usage: " "$T/driver-usage.txt" && pass "no OUT: a usage, exit 2, nothing run" || fail "no OUT: exit $rc, calls: $(cat "$T/calls"): $(cat "$T/driver-usage.txt")"
 # Its list of checks is every check, in the order they run, the new ones after
 # tripwire and before deb.
-grep -F -x -q "checks: $all " "$T/driver-usage.txt" && pass "the usage names every check, signin to agentsfound between tripwire and deb" || fail "the usage's checks: $(grep '^checks:' "$T/driver-usage.txt")"
+grep -F -x -q "checks: $all " "$T/driver-usage.txt" && pass "the usage names every check, signin to kernelparts between tripwire and deb" || fail "the usage's checks: $(grep '^checks:' "$T/driver-usage.txt")"
 run unknown -- tests no-such-check
 [ "$rc" = 2 ] && [ ! -s "$T/calls" ] && grep -q "no-such-check" "$T/driver-unknown.txt" && pass "an unknown check: exit 2, named, nothing synced" || fail "an unknown check: exit $rc: $(cat "$T/driver-unknown.txt")"
 
@@ -1315,14 +1324,14 @@ for spec in signin:39 netdefault:35 volume:36 input:51 rootsock:56 guardfiles:13
 done
 
 # traces, disguise, credplaces, foldermoves, sysplaces, evasion, traceprogs, programs,
-# devices, behave and agentsfound: each check's script run, counted against its floor: every
+# devices, behave, agentsfound and kernelparts: each check's script run, counted against its floor: every
 # case a VM run passed for traces (50), disguise (40), sysplaces (182), evasion
-# (56), traceprogs (45) and foldermoves (190), and the FLOOR the script sets itself, which its text
+# (56), traceprogs (45), kernelparts (50) and foldermoves (190), and the FLOOR the script sets itself, which its text
 # says is provisional, for credplaces (85), programs (117), devices (60) and
 # behave (50) and agentsfound (110). Each fails with one case fewer, with one failing case
 # among enough passing ones, and with no script in the tree, naming it.
 canned_linux
-for spec in traces:50:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:182:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:117:programs-check devices:60:devices-check behave:50:behave-check agentsfound:110:agents-found-check; do
+for spec in traces:50:traces-check disguise:40:disguise-check credplaces:85:credential-places-check foldermoves:190:folder-moves-check sysplaces:182:system-places-check evasion:56:evasion-check traceprogs:45:trace-programs-check programs:117:programs-check devices:60:devices-check behave:50:behave-check agentsfound:110:agents-found-check kernelparts:50:kernel-parts-check; do
 	step=${spec%%:*}
 	rest=${spec#*:}
 	least=${rest%%:*}
@@ -1585,16 +1594,16 @@ grep -F -x -q -e "pass: no proxy's socket in any runtime folder" -e "FAIL: no pr
 n_left=$(grep -c -E '^(pass|FAIL): ' "$out/left.log" 2> /dev/null)
 grep -F -x -q -e "pass: nothing at /tmp/guard-closed-file" -e "FAIL: nothing at /tmp/guard-closed-file" "$out/left.log" 2> /dev/null &&
 	pass "left looks for daemon-check.sh closed's file in /tmp" || fail "left: closed's file in /tmp: $(grep 'guard-closed-file' "$out/left.log" 2> /dev/null | tr '\n' ' ')"
-# 188 = 152 it had + 13 for input-check.sh's and volume-check.sh's leftovers +
+# 231 = 153 it had + 13 for input-check.sh's and volume-check.sh's leftovers +
 # 23 for the checks after them: signin 4 (its programs folder, the record of
 # signed-in hosts, its proxy's unit, gsign), netdefault 6 (its programs folder,
 # its namespace and link, the forwarder's service and account, gnetdef),
 # volume's loop devices 1, rootsock 4 (three folders, grs1), guardfiles 3 (two
-# folders, ggf1) and phrase 5 (two folders, gph1, gph2, gphsvc); and 37 for the
-# checks after phrase: 24 places that must be absent (traces 2, disguise 2,
+# folders, ggf1) and phrase 5 (two folders, gph1, gph2, gphsvc); and 40 for the
+# checks after phrase: 26 places that must be absent (traces 2, disguise 2,
 # credplaces 1, foldermoves 1, sysplaces 4, evasion 2, traceprogs 2, programs 3, devices 3 and
-# behave 3, agentsfound 1), 12 accounts and devices' loop device.
-[ "$n_left" = 228 ] && pass "left has 228 cases, the 153 it had, 13 for input-check.sh's and volume-check.sh's leftovers, 23 for those of the checks after tripwire and 37 for those of the checks after phrase" || fail "left has $n_left cases, not 228"
+# behave 3, agentsfound 1, kernelparts 2), 13 accounts and devices' loop device.
+[ "$n_left" = 231 ] && pass "left has 231 cases, the 153 it had, 13 for input-check.sh's and volume-check.sh's leftovers, 23 for those of the checks after tripwire and 40 for those of the checks after phrase" || fail "left has $n_left cases, not 231"
 # And for what signin, netdefault, volume, rootsock, guardfiles and phrase make.
 ok=yes
 for p in /opt/guard-signin-check /var/lib/guard-linux/signed-hosts /opt/guard-netdefault-check /opt/guard-rootsock-check-programs /tmp/guard-rootsock-check-work \
@@ -1609,18 +1618,19 @@ for c in "guard-signin-proxy.service is not active" "guard-dns.service is not ac
 done
 [ "$ok" = yes ] && pass "left looks for what signin, netdefault, volume, rootsock, guardfiles and phrase make: folders, record, accounts, units, namespace, link and loop devices" || fail "left: the later checks' not all looked for: $(grep -e signin -e netdefault -e gnetdef -e rootsock -e guardfiles -e phrase -e vgnd0 -e loop "$out/left.log" 2> /dev/null | tr '\n' ' ')"
 # And for what the checks after phrase make: their programs, work, share and
-# mount folders, the settings file one makes, the twelve accounts and the loop
-# device of devices-check.sh's.
+# mount folders, the settings file and the node two make, the thirteen accounts
+# and the loop device of devices-check.sh's.
 ok=yes
 for p in /opt/guard-traces-check-programs /tmp/guard-traces-check-work /opt/guard-disguise-check-programs /tmp/guard-disguise-check-work \
 	/opt/guard-credential-places-check-programs /opt/guard-folder-moves-check-programs /opt/guard-system-places-check /tmp/guard-system-places-check /etc/sysctl.d/99-guard-system-places-check.conf \
 	/opt/guard-evasion-check /tmp/guard-evasion-check /opt/guard-trace-programs-check /tmp/guard-trace-programs-check \
 	/opt/guard-programs-check-programs /tmp/guard-programs-check-work /tmp/guard-programs-check-share \
 	/opt/guard-devices-check-programs /tmp/guard-devices-check-work /var/tmp/guard-devices-check-share \
-	/opt/guard-behave-check-programs /tmp/guard-behave-check-work /mnt/guard-behave-check /opt/guard-agents-found-check-programs; do
+	/opt/guard-behave-check-programs /tmp/guard-behave-check-work /mnt/guard-behave-check /opt/guard-agents-found-check-programs \
+	/opt/guard-kernel-parts-check /dev/guard-kernel-parts-check; do
 	grep -F -x -q -e "pass: nothing at $p" -e "FAIL: nothing at $p" "$out/left.log" 2> /dev/null || ok=no
 done
-for a in gtraces1 gdis1 gcred1 gmove1 gmove2 gsp1 gev1 gtr1 gprog1 gdev1 gbhv1 gfound1; do
+for a in gtraces1 gdis1 gcred1 gmove1 gmove2 gsp1 gev1 gtr1 gprog1 gdev1 gbhv1 gfound1 gkp1; do
 	grep -F -x -q -e "pass: no account $a" -e "FAIL: no account $a" "$out/left.log" 2> /dev/null || ok=no
 done
 grep -F -x -q -e "pass: no loop device holds an image of devices-check.sh's" -e "FAIL: no loop device holds an image of devices-check.sh's" "$out/left.log" 2> /dev/null || ok=no

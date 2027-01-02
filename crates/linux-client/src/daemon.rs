@@ -2309,6 +2309,7 @@ pub fn run(config: Config) -> i32 {
             report::trace_status(&mut status, config.trace_programs, files_named, &failed);
             report::tools_status(&mut status, config.session_tools);
             report::devices_status(&mut status, config.device_capture, config.device_raw, &failed);
+            report::module_status(&mut status, config.module_loads, &failed);
             for line in crate::outside::tell::reach_started(config.signals, config.attach, &failed, config.mode == Mode::Observe) {
                 log.info(line);
             }
@@ -2316,6 +2317,9 @@ pub fn run(config: Config) -> i32 {
                 log.info(line);
             }
             for line in crate::outside::tell::evade_started(config.exec_by_fd, config.hidden_attributes, &failed, config.mode == Mode::Observe) {
+                log.info(line);
+            }
+            if let Some(line) = crate::outside::tell::module_loads_started(config.module_loads, &failed, config.mode == Mode::Observe) {
                 log.info(line);
             }
             if !failed.contains(&crate::outside::load::Group::Guard) {
@@ -2398,11 +2402,12 @@ pub fn run(config: Config) -> i32 {
                 log.warning(line.clone());
                 groups_not.push(line);
             }
-            // Nor R-008's, R-044's, R-046's or R-102's, where they were asked for.
+            // Nor R-008's, R-044's, R-046's, R-047's or R-102's, where they were asked for.
             for (asked, words) in [
                 (config.guard_files.on(), crate::outside::run::GUARD_FILES_NOT_KEPT),
                 (config.guard_signals.on(), crate::outside::run::GUARD_SIGNALS_NOT_JUDGED),
                 (config.exec_by_fd.on() || config.hidden_attributes.on(), crate::outside::run::EVADE_NOT_JUDGED),
+                (config.module_loads.on(), crate::outside::run::MODULES_NOT_JUDGED),
                 (config.trace_programs.on(), crate::outside::run::TRACE_NOT_JUDGED),
                 (config.device_capture.on() || config.device_raw.on(), crate::outside::run::DEVICES_NOT_JUDGED),
             ] {
@@ -2417,6 +2422,7 @@ pub fn run(config: Config) -> i32 {
             report::network_status(&mut status, config.network.switches.network);
             report::tools_status(&mut status, config.session_tools);
             report::devices_status(&mut status, config.device_capture, config.device_raw, &[crate::outside::load::Group::Devices]);
+            report::module_status(&mut status, config.module_loads, &[crate::outside::load::Group::Modules]);
             let _ = shared.outside.set(status);
             exposed_at_listen = Err(format!("Guard's BPF programs are not loaded: {e}"));
             outside_not = Some(e);

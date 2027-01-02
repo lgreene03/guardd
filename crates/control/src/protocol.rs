@@ -1466,6 +1466,12 @@ pub struct LinuxOutside {
     pub device_capture: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub device_raw: String,
+    /// How R-047's program judges a request by a session from outside that the
+    /// kernel load a module, [`REACH_OFF`], [`REACH_TOLD`] or
+    /// [`REACH_REFUSED`], whether or not its group loaded: off unless asked
+    /// for. Empty from an older daemon, which had none, so not known.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub module_loads: String,
 }
 
 /// The rule that judges a session's run of a program named by its file's
@@ -1589,6 +1595,10 @@ pub const OUTSIDE_EVADE: &str = "evasion";
 /// `--device-raw` told or refused, in [`LinuxOutside::device_capture`] and
 /// [`LinuxOutside::device_raw`].
 pub const OUTSIDE_DEVICES: &str = "devices";
+/// R-047's program: a request by a session from outside that the kernel load a
+/// module, told or refused; loaded only with `--module-loads told` or
+/// `refused`, off by default, in [`LinuxOutside::module_loads`].
+pub const OUTSIDE_MODULES: &str = "module loads";
 /// [`LinuxOutside::signals`] and [`LinuxOutside::attach`] as `guardd-linux`
 /// is set: a program that is off is not loaded, one that is told lets
 /// through and tells, one that is refused refuses.

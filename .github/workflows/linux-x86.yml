@@ -7,8 +7,8 @@
 # No secret is read, every case is a stand-in, and nothing built or logged is
 # uploaded.
 #
-# Left out: volume, input, credplaces, foldermoves, programs, devices, behave
-# and agentsfound. Each runs only in a machine that
+# Left out: volume, input, credplaces, foldermoves, programs, devices, behave,
+# agentsfound and kernelparts. Each runs only in a machine that
 # scripts/vm/start-contained.sh started and marked as contained, which this
 # one is not. So a green run is not the whole release check, and every summary
 # lists them.
