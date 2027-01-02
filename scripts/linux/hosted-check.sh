@@ -65,7 +65,7 @@ outside 4: a user manager here does not come back from a restart, with no Guard 
 "
 
 # What the checks' virtual machine has and the image may not.
-PACKAGES="at bind9-dnsutils cron dbus-bin dbus-user-session gpg-agent libglib2.0-bin libnotify-bin lsof openssh-server pkexec python3-dbus python3-gi screen strace tmux"
+PACKAGES="at bind9-dnsutils cron dbus-bin dbus-user-session gpg-agent libglib2.0-bin libnotify-bin lsof nodejs openssh-server pkexec python3-dbus python3-gi screen strace tmux"
 
 die() {
 	echo "hosted-check: $*" >&2
@@ -121,11 +121,14 @@ quietly() {
 apt_install() { quietly "$TMP/apt.log" sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"; }
 
 # as_admin COMMAND...: as the checks' own account, with nothing of this job's
-# environment. ENDED, where set, is a command that ends one that hangs.
+# environment, nor its ignored SIGPIPE, which a shell cannot undo. ENDED, where
+# set, is a command that ends one that hangs.
 ENDED=""
+SIGPIPE=--default-signal=PIPE
+env "$SIGPIPE" true 2> /dev/null || SIGPIPE=""
 as_admin() {
-	# shellcheck disable=SC2086 # $ENDED is a command and its words, or none.
-	(cd / && sudo $ENDED runuser -u admin -- env -i HOME=/home/admin USER=admin LOGNAME=admin SHELL=/bin/bash LANG=C.UTF-8 \
+	# shellcheck disable=SC2086 # each is a command's words, or none.
+	(cd / && sudo $ENDED runuser -u admin -- env -i $SIGPIPE HOME=/home/admin USER=admin LOGNAME=admin SHELL=/bin/bash LANG=C.UTF-8 \
 		PATH=/home/admin/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@")
 }
 
