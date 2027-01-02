@@ -156,6 +156,10 @@ as_shipped() {
 		echo "$as_d: its default access list, $as_acl, taken off"
 	done
 	printf 'Package: git git-man\nPin: release o=LP-PPA-git-core\nPin-Priority: -1\n' | sudo tee /etc/apt/preferences.d/git-of-ubuntu
+	# The image's names its own account's runtime folder to every account, whose
+	# session bus is then looked for there. This is Ubuntu's.
+	grep -E '^(XDG_|DBUS_)' /etc/environment || echo "/etc/environment: no account's folder in it"
+	echo 'PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"' | sudo tee /etc/environment
 	apt_install lintian apport apport-core-dump-handler systemd-coredump-
 	sudo systemctl restart apport.service
 	echo "apport.service: $(systemctl is-enabled apport.service), $(systemctl is-active apport.service)"
