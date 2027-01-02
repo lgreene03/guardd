@@ -1,32 +1,36 @@
-# Guard's Linux crates and checks on x86_64, on GitHub's hosted Ubuntu 24.04
-# runner, the one x86_64 Linux machine the project has: the tests, clippy,
-# the release build, and the BPF programs and fanotify daemon against a real
-# kernel, Ubuntu's own cloud kernel; and, in a job of its own beside that one,
-# the package built, inspected, installed, upgraded and removed. An
-# arm64 Ubuntu VM runs everything else. It reads no secret and runs
-# only stand-in cases, and the package it builds goes no further than the
-# runner, which ends with the job.
+# Guard's Linux release check on x86_64, on GitHub's hosted Ubuntu 24.04
+# runner and its own kernel, Ubuntu's cloud kernel. Each check is
+# scripts/linux/release-check.sh's own, held to its floor there, less only the
+# cases this machine cannot run; scripts/linux/hosted-check.sh names those, and
+# which job runs which check. The jobs run side by side, each on a machine of
+# its own that ends with the job, and each ends with a summary of its checks.
+# No secret is read, every case is a stand-in, and nothing built or logged is
+# uploaded.
 #
-# Runs only on a push to the branch x86-check.
-# The two jobs run side by side and each spends
-# its own: x86 about 33 minutes, limited to 45, and package about 13, limited
-# to 30, so a push spends about 46.
+# Left out: volume, input, credplaces, foldermoves, programs, devices, behave
+# and agentsfound. Each runs only in a machine that
+# scripts/vm/start-contained.sh started and marked as contained, which this
+# one is not. So a green run is not the whole release check, and every summary
+# lists them.
+#
+# Runs on a push to the branch x86-check, or by hand.
 name: linux-x86
 
 on:
   push:
     branches: [x86-check]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  x86:
+  tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      # One list for both test steps, so that the second builds nothing.
-      CRATES: -p linux-client -p policy -p lineage -p model -p guard -p control -p git-credential-guard
+      # One list for every step, so that the second test step builds nothing.
+      CRATES: -p linux-client -p policy -p lineage -p model -p guard -p control -p git-credential-guard -p dlog
       # The tests that hold hostile input to a processor time of their own
       # thread's. This runner's two processors share their caches, so what
       # runs beside one of them slows it.
@@ -63,16 +67,22 @@ jobs:
 
       # A failed test fails the job and stops none of the steps after it.
       - name: Tests, the Linux crates, but the timed ones
+        id: tests
+        shell: bash
         run: |
+          echo "TESTS_BEGAN=$(date +%s)" >> "$GITHUB_ENV"
           skips=""
           for t in $TIMED; do skips="$skips --skip $t"; done
-          cargo test --locked --no-fail-fast $CRATES -- --exact $skips
+          cargo test --locked --no-fail-fast $CRATES -- --exact $skips 2>&1 | tee "$RUNNER_TEMP/tests.log"
 
-      - name: The timed tests, one at a time
+      - name: The timed tests, one at a time, and the count of both steps
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
+        env:
+          OTHERS: ${{ steps.tests.outcome }}
         run: |
           log=$RUNNER_TEMP/timed.log
           rc=0
+          verdict=pass
           cargo test --locked --no-fail-fast $CRATES -- --exact --test-threads=1 $TIMED > "$log" 2>&1 || rc=$?
           grep -E '^test [^ ]+ \.\.\. ' "$log" || true
           want=$(echo $TIMED | awk '{ print NF }')
@@ -80,29 +90,61 @@ jobs:
           echo "timed tests: exit $rc, $passed passed, exactly $want expected"
           if [ "$rc" != 0 ] || [ "$passed" != "$want" ]; then
             grep -E -A 4 'panicked at|^error' "$log" | cut -c1-400 | head -n 100 || true
-            exit 1
+            verdict=FAIL
           fi
+          least=$(sh scripts/linux/hosted-check.sh least tests)
+          set -- $(cat "$RUNNER_TEMP/tests.log" "$log" | awk '/^test result:/ { p += $4; f += $6; i += $8 } END { print p + 0, f + 0, i + 0 }')
+          [ "$OTHERS" = success ] && [ "$1" -ge "$least" ] && [ "$2" = 0 ] || verdict=FAIL
+          sh scripts/linux/hosted-check.sh row tests "$verdict" "$1" "$2" "$(( $(date +%s) - TESTS_BEGAN ))" "at least $least expected; $3 ignored"
+          [ "$verdict" = pass ]
 
       - name: Clippy, the Linux crates
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
-        run: cargo clippy --locked -p linux-client -p guard -p control -p git-credential-guard --all-targets -- -D warnings
+        run: |
+          began=$(date +%s)
+          verdict=pass
+          cargo clippy --locked $CRATES --all-targets -- -D warnings || verdict=FAIL
+          sh scripts/linux/hosted-check.sh row clippy "$verdict" - - "$(( $(date +%s) - began ))" "warnings as errors"
+          [ "$verdict" = pass ]
 
-      - name: Release build
-        id: build
-        if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
-        run: cargo build --locked --release -p linux-client -p guard -p git-credential-guard
+      - name: Summary
+        if: always()
+        run: sh scripts/linux/hosted-check.sh summary tests
+
+  # The checks that run as the release check runs them in its virtual machine,
+  # from a release build of the job's own, by an account of their own.
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [daemon, outside, install, kinds, rest]
+    env:
+      JOB: ${{ matrix.job }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Kernel facts
+        run: sh scripts/linux/kernel-facts.sh
+
+      - name: The machine as Ubuntu ships it
+        run: sh scripts/linux/hosted-check.sh as-shipped
+
+      - name: The machine as the checks need it
+        run: sh scripts/linux/hosted-check.sh ready
 
       # The control for outside-check's restart case: whether a user manager
-      # on this runner comes back from a restart with no Guard loaded at all.
-      # It has taken 90 s, its dbus.socket's set-environment
-      # children queued on the bus, so outside-check is told to leave its
-      # restart out whenever this takes 20 s or more.
+      # comes back from a restart here with no Guard loaded at all. Where that
+      # fails or takes 20 s or more, outside-check leaves its restart out.
       - name: A user manager's restart without Guard
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: matrix.job == 'outside'
         continue-on-error: true
         timeout-minutes: 4
         run: |
-          sudo useradd -m -s /bin/sh gctl
+          sudo useradd -m -d /run/gctl -s /bin/sh gctl
           u=$(id -u gctl)
           sudo systemctl start "user@$u.service"
           start=$(date +%s)
@@ -117,92 +159,15 @@ jobs:
           systemctl is-active "user@$u.service" || true
           systemctl status --no-pager --lines=0 "user@$u.service" | head -n 8 || true
           sudo systemctl stop "user@$u.service" || true
-          sudo userdel -r gctl || true
 
-      # GitHub's image leaves these for anyone to write, so Guard would not
-      # take the stand-in agents the checks put in /opt for the real ones'
-      # own programs, and would keep their providers off their lists.
-      - name: The folders only root writes, as Ubuntu ships them
-        id: folders
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          for d in /opt /usr/local /usr/local/bin; do
-            before=$(stat -c %a "$d")
-            sudo chmod go-w "$d"
-            echo "$d: mode $before, now $(stat -c %a "$d")"
-          done
+      # Ends before the job does, so that the summary is always written.
+      - name: The checks
+        timeout-minutes: 50
+        run: sh scripts/linux/hosted-check.sh run "$JOB"
 
-      # A dead man's switch, as in the VM: if the permission daemon a check
-      # starts stops answering, this kills it, so the runner frees itself.
-      # Each of the four checks after it goes on whatever another said, is held
-      # to its number of cases here, and fails the job in the last step if it
-      # did not pass.
-      - name: Stall-breaker
-        id: breaker
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: sudo bash scripts/linux/stall-breaker.sh start --for 1500
-
-      # Guard's own BPF programs on x86_64: whether the verifier takes each,
-      # and every case of the check. The flood is left out on a shared
-      # runner.
-      - name: The BPF programs (outside-check)
-        id: outside
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.breaker.outcome == 'success' }}
-        continue-on-error: true
-        run: sudo env SRC="$GITHUB_WORKSPACE" OUTSIDE_NO_FLOOD=1 OUTSIDE_NO_RESTART="${OUTSIDE_NO_RESTART:-}" sh scripts/linux/held-to.sh 421 sh scripts/linux/outside-check.sh
-
-      # The network layer's group, R-023: whether it loads on x86_64 and step 2's judging cases pass,
-      # the stand-in TCP and UDP servers network-check.sh makes itself alone.
-      # Steps 3 and 4 and the DNS stand-in they need are in scripts/linux.
-      - name: The network layer's group (network-check, step 2)
-        id: network
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.breaker.outcome == 'success' }}
-        continue-on-error: true
-        run: sudo env SRC="$GITHUB_WORKSPACE" NETWORK_CHECK_GROUP_ONLY=1 sh scripts/linux/held-to.sh 104 sh scripts/linux/network-check.sh
-
-      # The fanotify daemon's decisions on x86_64, where it reads x86_64's
-      # registers and system call numbers to tell a read from a write.
-      - name: The daemon's closed cases
-        id: closed
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.breaker.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          sudo env SRC="$GITHUB_WORKSPACE" sh scripts/linux/daemon-check.sh setup
-          rc=0
-          sudo env SRC="$GITHUB_WORKSPACE" sh scripts/linux/held-to.sh 93 sh scripts/linux/daemon-check.sh closed || rc=$?
-          sudo env SRC="$GITHUB_WORKSPACE" sh scripts/linux/daemon-check.sh cleanup
-          exit "$rc"
-
-      - name: R-022 and persistence on x86_64
-        id: reads
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.breaker.outcome == 'success' }}
-        continue-on-error: true
-        run: |
-          sudo env SRC="$GITHUB_WORKSPACE" sh scripts/linux/daemon-check.sh setup
-          rc=0
-          sudo env SRC="$GITHUB_WORKSPACE" sh scripts/linux/held-to.sh 64 sh scripts/linux/daemon-check.sh reads || rc=$?
-          sudo env SRC="$GITHUB_WORKSPACE" sh scripts/linux/daemon-check.sh cleanup
-          exit "$rc"
-
-      - name: What the stall-breaker saw
+      - name: Summary
         if: always()
-        run: sudo bash scripts/linux/stall-breaker.sh status || true
-
-      - name: Whether each check passed
-        if: ${{ !cancelled() }}
-        env:
-          OUTCOMES: >-
-            outside-check:${{ steps.outside.outcome }}
-            network-check:${{ steps.network.outcome }}
-            closed:${{ steps.closed.outcome }}
-            reads:${{ steps.reads.outcome }}
-        run: |
-          rc=0
-          for o in $OUTCOMES; do
-            echo "$o"
-            [ "${o#*:}" = success ] || rc=1
-          done
-          exit "$rc"
+        run: sh scripts/linux/hosted-check.sh summary "$JOB"
 
   # The package on x86_64: built with build-deb.sh as the release check's deb
   # and deb-life build it, then deb-check.sh inspect and life, each held to the
@@ -236,44 +201,8 @@ jobs:
           rustup default stable
           cargo --version
 
-      # What GitHub's image changes of Ubuntu 24.04 that Guard's installer
-      # refuses, or that the cases need, put back as Ubuntu ships it. The image
-      # leaves /opt, and has left /usr/local/bin, writable by every account,
-      # where the installer keeps programs root runs; and it has
-      # systemd-coredump in apport's place, so --bind-tools would change
-      # nothing. Its git is a later one, from the git-core PPA, where the cases
-      # read git's own words and bind its program. lintian is the package's own
-      # check.
       - name: The machine as Ubuntu ships it
-        run: |
-          for d in /opt /usr/local /usr/local/bin; do
-            before=$(stat -c %a "$d")
-            sudo chmod go-w "$d"
-            echo "$d: mode $before, now $(stat -c %a "$d")"
-          done
-          log=$RUNNER_TEMP/apt.log
-          { sudo apt-get update && sudo apt-get install -y --no-install-recommends lintian apport apport-core-dump-handler systemd-coredump-; } > "$log" 2>&1 || {
-            tail -n 40 "$log" | cut -c1-300
-            exit 1
-          }
-          grep -E '^(Setting up|Removing) ' "$log" | grep -E 'lintian|apport|coredump' || true
-          sudo systemctl restart apport.service
-          echo "apport.service: $(systemctl is-enabled apport.service), $(systemctl is-active apport.service)"
-          cat /proc/sys/kernel/core_pattern
-          grep -q '^|/usr/share/apport/apport' /proc/sys/kernel/core_pattern
-          git=$(apt-cache madison git | grep -v ppa | awk '{ print $3; exit }')
-          echo "git: $(dpkg-query -W -f='${Version}' git), Ubuntu's own ${git:-not found}"
-          [ -n "$git" ]
-          sudo apt-get install -y --no-install-recommends --no-remove --allow-downgrades "git=$git" "git-man=$git" > "$log" 2>&1 || {
-            tail -n 40 "$log" | cut -c1-300
-            exit 1
-          }
-          dpkg-query -W -f='${Package} ${Version}\n' git git-man
-          git --version
-          if dpkg-query -W -f='${Version}\n' git git-man | grep -q ppa; then
-            echo "git is still the PPA's"
-            exit 1
-          fi
+        run: sh scripts/linux/hosted-check.sh as-shipped
 
       # The installer's own look at the machine, before minutes go on a build.
       # Not as root, which refuses to run it from a folder another account can
@@ -318,15 +247,21 @@ jobs:
           [ -n "$want" ]
           want=$((want + 1))
           rc=0
+          began=$(date +%s)
           env SRC="$GITHUB_WORKSPACE" sh scripts/linux/deb-check.sh inspect "$(echo "$ART"/first/guard_*.deb)" "$ART/target-first" "$(echo "$ART"/again/guard_*.deb)" > "$ART/inspect.log" 2>&1 || rc=$?
           grep -E '^(pass|FAIL|note|deb-check|lintian exit|[EW]: )' "$ART/inspect.log" | cut -c1-400 || true
           passed=$(grep -c '^pass:' "$ART/inspect.log" || true)
-          echo "inspect: exit $rc, $passed passed, at least $want expected"
-          grep -q '^pass: lintian: ' "$ART/inspect.log" || {
-            echo "lintian did not run, or did not pass"
-            exit 1
-          }
-          [ "$rc" = 0 ] && [ "$passed" -ge "$want" ]
+          failed=$(grep -c '^FAIL' "$ART/inspect.log" || true)
+          note="exit $rc, at least $want expected"
+          verdict=FAIL
+          if ! grep -q '^pass: lintian: ' "$ART/inspect.log"; then
+            note="$note; lintian did not run, or did not pass"
+          elif [ "$rc" = 0 ] && [ "$failed" = 0 ] && [ "$passed" -ge "$want" ]; then
+            verdict=pass
+          fi
+          echo "inspect: $passed passed, $failed failed, $note"
+          sh scripts/linux/hosted-check.sh row deb "$verdict" "$passed" "$failed" "$(( $(date +%s) - began ))" "$note"
+          [ "$verdict" = pass ]
 
       - name: Stall-breaker
         id: breaker
@@ -354,8 +289,18 @@ jobs:
           kill "$watcher" 2> /dev/null || true
           grep -E '^(pass|FAIL|==|note|deb-check|cleanup|by hand)' "$ART/life.log" | cut -c1-400 || true
           passed=$(grep -c '^pass:' "$ART/life.log" || true)
-          echo "life: exit $rc in $(( $(date +%s) - began )) s, $passed passed, at least ${want:-?} expected"
-          [ "$rc" = 0 ] && [ -n "$want" ] && [ "$passed" -ge "$want" ]
+          failed=$(grep -c '^FAIL' "$ART/life.log" || true)
+          took=$(( $(date +%s) - began ))
+          note="exit $rc, at least ${want:-?} expected"
+          verdict=FAIL
+          if [ "$rc" = 0 ] && [ "$failed" = 0 ] && [ -n "$want" ] && [ "$passed" -ge "$want" ]; then verdict=pass; fi
+          echo "life: $passed passed, $failed failed in $took s, $note"
+          sh scripts/linux/hosted-check.sh row deb-life "$verdict" "$passed" "$failed" "$took" "$note"
+          [ "$verdict" = pass ]
+
+      - name: Nothing stopped answering
+        if: ${{ !cancelled() && steps.breaker.outcome == 'success' }}
+        run: sh scripts/linux/hosted-check.sh watched
 
       - name: What failed, and what the machine says
         if: always()
@@ -379,3 +324,7 @@ jobs:
           df -h / | cut -c1-120
           echo "== what the stall-breaker saw"
           sudo bash scripts/linux/stall-breaker.sh status | tail -n 60 | cut -c1-300 || true
+
+      - name: Summary
+        if: always()
+        run: sh scripts/linux/hosted-check.sh summary package

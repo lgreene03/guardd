@@ -144,7 +144,7 @@ Only TCP is counted, and told when the connection ends. QUIC and other datagrams
 
 ### Not shown
 
-No real agent or package has been tried against public hosts with the layer refusing. The latest cases have run on kernel 7.0 alone, and not on 6.8. On x86-64 only the judging cases run, on GitHub’s machine. The tripwire counts refusals, not places told, so an agent that searches by many told connections is not stopped by it.
+No real agent or package has been tried against public hosts with the layer refusing. The latest cases have run on kernel 7.0 alone, and not on 6.8, on arm64 and on x86_64. The tripwire counts refusals, not places told, so an agent that searches by many told connections is not stopped by it.
 
 ## Seeing and changing it
 

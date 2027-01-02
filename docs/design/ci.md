@@ -2,7 +2,7 @@
 
 **Built:** the action (`action/README.md` describes it), `guard-session`, which wraps one step’s command, the sessions it opens in `guardd-linux`, an installer for a self-hosted runner, and a harness that plays six jobs with a stand-in for the runner.
 
-**Run:** in an Ubuntu VM only, on Linux 7.0 on arm64. There the six jobs, `guard-session`’s own check, the closed folders’ and the installer’s have passed. The newest cases of those checks have not been run in the VM. On GitHub’s hosted x86_64 runner the crates, the BPF programs, two of the daemon’s checks and the package have run; the harness and `guard-session`’s check are not shown on x86_64.
+**Run:** in an Ubuntu VM only, on Linux 7.0 on arm64. There the six jobs, `guard-session`’s own check, the closed folders’ and the installer’s have passed. The newest cases of those checks have not been run in the VM. On x86_64 the six jobs, `guard-session`’s check and the installer’s pass on GitHub’s hosted machine.
 
 **Not run:** the action has never run on GitHub’s runners, nor with GitHub’s runner application. It carries no Guard programs yet, so as it stands every run refuses to start.
 

@@ -87,6 +87,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 
 - macOS: `guard-setup`, with reproducible builds, and upgrades that hand over from the old service to the new. It needs a virtual machine with System Integrity Protection off.
 - Linux: a `.deb` for Ubuntu 24.04, as a preview.
+- Uninstalling Guard from a self-hosted GitHub runner takes away the folder made for the runner’s service, unless it holds something else.
 - An install over an installed Guard keeps every setting it is not given, and names at its end those that are not the usual ones. `--ssh-agent`, on macOS `--no-broker`, `--no-root` and `--no-consumer`, and on Linux `--git-helper`, `--ssh-protection` and `--no-bind-tools`, turn back what their opposites set. For the usual settings throughout, remove Guard and install it again. An older macOS install made with `--no-ssh-agent` recorded nothing of it, so the first install of this version turns the agent on once more.
 
 ### Off by default, or not finished

@@ -38,7 +38,7 @@ On a Kubernetes node, the design covers credentials, startup places, code from o
 ## What the runs covered
 
 - **macOS:** versions 26.6.2 and 27.2, with System Integrity Protection off, on Apple silicon alone.
-- **Linux:** Ubuntu 24.04 on arm64 with kernel 7.0. An earlier release check also ran on kernel 6.8, and most newer checks have not. On x86_64 the crates’ tests, the BPF programs, two of the daemon’s checks and the package have run on GitHub’s hosted machine; the full release check has not.
+- **Linux:** Ubuntu 24.04 on arm64 with kernel 7.0. An earlier release check also ran on kernel 6.8, and most newer checks have not. On x86_64, with Ubuntu’s kernel 7.0 for cloud machines, the release check passes on GitHub’s hosted machine but for eight checks that run only in a contained virtual machine: `volume`, `input`, `credplaces`, `foldermoves`, `programs`, `devices`, `behave` and `agentsfound`.
 - **Agents:** stand-ins and, for some checks, real agents without a live model. The long runs use no live model. Kiro CLI, Cline’s CLI and OpenClaw on both systems, and Cursor’s agent, Copilot CLI, OpenCode and Aider on Linux, are shown on the host alone.
 - **Not measured:** how often Guard stops real work or raises a false alarm, and what it costs on real hardware. In the macOS test machines, half of all decisions took 43 microseconds or less on version 26, and 39 on version 27.
 
