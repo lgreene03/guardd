@@ -318,7 +318,14 @@ run() {
 		failed=$((failed + 1))
 	fi
 	took=$(($(date +%s) - start))
-	printf '%-8s %-5s %4ds  %s\n' "$name" "$verdict" "$took" "$(tail -n 1 "$out/$name.log")" | tee -a "$summary"
+	said="$(tail -n 1 "$out/$name.log")"
+	# A case that failed fails its check, whatever the check says at its end.
+	if [ "$verdict" = pass ] && lost="$(grep -m 1 -E '^ *FAIL: ' "$out/$name.log")"; then
+		verdict=FAIL
+		failed=$((failed + 1))
+		said="ended as passed with a failed case in its log: ${lost#"${lost%%F*}"}"
+	fi
+	printf '%-8s %-5s %4ds  %s\n' "$name" "$verdict" "$took" "$said" | tee -a "$summary"
 }
 # An opt-in check's line: run's, which takes it only when it is named, since
 # the default is CHECKS alone.

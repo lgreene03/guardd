@@ -40,7 +40,8 @@ fi
 # The stand-in repository the driver runs from: the driver, and a stand-in
 # for each script its run lines name. Each stand-in writes its name and its
 # arguments, each after a bar, to STUB/calls, so an argument with a space in
-# it stays one; FAKE_FAIL names scripts that fail, and FAKE_REBOOT makes the
+# it stays one; FAKE_FAIL names scripts that fail, FAKE_LOST those that print a
+# failed case and still end as passed, and FAKE_REBOOT makes the
 # reboot check end as one that missed the race (untested) or left something
 # (left).
 mkdir -p "$T/repo/scripts/vm" "$T/bin" "$T/home"
@@ -59,6 +60,7 @@ echo "stand-in $n running"
 case " ${FAKE_MOVE:-} " in *" $n "*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb > "$STUB/head" ;; esac
 case " ${FAKE_DIRTY:-} " in *" $n "*) printf ' M scripts/x.sh\n?? scripts/y.sh\n' >> "$STUB/status" ;; esac
 case " ${FAKE_FAIL:-} " in *" $n "*) echo "stand-in $n: FAILED"; exit 1 ;; esac
+case " ${FAKE_LOST:-} " in *" $n "*) printf '%s\n' "pass: one" "   FAIL: two" ;; esac
 if [ "$n" = reboot-uninstall-check.sh ]; then
 	case ${FAKE_REBOOT:-} in
 	untested)
@@ -335,6 +337,8 @@ run netfilterfail FAKE_FAIL=netfilter-probe.sh -- stand-in-vm "$T/out-netfilterf
 run onefail FAKE_FAIL=tamper-check.sh -- stand-in-vm "$T/out-onefail"
 [ "$rc" = 1 ] && has_line tamper FAIL && has_line diagnose pass && [ "$(order_of)" = "$all " ] && pass "a failing check: FAIL, the rest still run, exit 1" || fail "onefail: exit $rc: $(cat "$out/summary.txt")"
 [ "$(verdict)" = "Release check in stand-in-vm: 1 check(s) failed; see $T/out-onefail/*.log." ] && pass "the verdict counts the failure" || fail "verdict: $(verdict)"
+run lost FAKE_LOST=tamper-check.sh -- stand-in-vm "$T/out-lost" tamper diagnose
+[ "$rc" = 1 ] && has_line tamper FAIL && has_line diagnose pass && grep -q '^tamper .* ended as passed with a failed case in its log: FAIL: two$' "$out/summary.txt" && pass "a check that prints a failed case and ends as passed: FAIL, and the case named" || fail "lost: exit $rc: $(cat "$out/summary.txt")"
 run fullnottested FAKE_REBOOT=untested -- stand-in-vm "$T/out-fullnottested" reboot
 [ "$rc" = 1 ] && has_line reboot FAIL && called "reboot-uninstall-check.sh|stand-in-vm|$T/out-fullnottested/reboot" && pass "full tier: a reboot check that missed the race fails, as it always has" || fail "full not tested: exit $rc: $(cat "$out/summary.txt")"
 
