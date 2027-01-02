@@ -331,7 +331,11 @@ do_uninstall() {
 	fi
 	release_lineage || say "guardd-linux's cgroup hierarchy could not be taken away; it ends at the next boot"
 	rm -f "$UNIT_FILE"
-	[ -n "$runner_unit" ] && rm -f "/etc/systemd/system/$runner_unit.d/guard.conf"
+	if [ -n "$runner_unit" ]; then
+		rm -f "/etc/systemd/system/$runner_unit.d/guard.conf"
+		# Left where the administrator has drop-ins of their own in it.
+		rmdir -- "/etc/systemd/system/$runner_unit.d" 2> /dev/null
+	fi
 	if [ -n "$runner_dir" ]; then
 		check_runner_dir
 		check_env

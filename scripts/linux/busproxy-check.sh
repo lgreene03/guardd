@@ -271,6 +271,12 @@ expect "status says every session is refused the Secret Service" "$OUT/status.lo
 echo "== socket activation"
 as "$PROXY" dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner string:org.freedesktop.Notifications > "$OUT/first.out" 2>&1
 expect "the first connection is served: the bus's NameHasOwner answered" "$OUT/first.out" "boolean"
+# Why not, in the proxy's own words and the bus's.
+if ! has "$OUT/first.out" "boolean"; then
+	for u in "$PROXY_UNIT" dbus.service; do
+		journalctl -q --no-pager -o cat -n 12 "_SYSTEMD_USER_UNIT=$u" "_UID=$(id -u "$ACCOUNT")" 2>&1 | cut -c1-400 | sed "s/^/note: $u: /"
+	done
+fi
 if [ "$(user_ctl is-active "$PROXY_UNIT")" = active ] && [ -n "$(proxy_pid)" ] && [ "$(proxy_pid)" != 0 ]; then
 	ok "the proxy was started by its socket, as $ACCOUNT, pid $(proxy_pid)"
 else

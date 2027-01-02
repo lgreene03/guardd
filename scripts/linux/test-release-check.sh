@@ -104,7 +104,7 @@ EOF
 {
 	cat "$T/lines.sh"
 	cat << 'EOF'
-lines pass: "${FAKE_INSTALL_PASS:-60}"
+lines pass: "${FAKE_INSTALL_PASS:-61}"
 lines FAIL: "${FAKE_INSTALL_FAIL:-0}"
 [ -z "${FAKE_INSTALL_MAKES:-}" ] || mkdir -p "$FAKE_INSTALL_MAKES"
 exit "${FAKE_INSTALL_RC:-0}"
@@ -156,6 +156,7 @@ devinstall_stub
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in outside-check: no SRC given"; exit 2; }
 lines pass: "${FAKE_OUTSIDE_PASS:-444}"
+echo "stand-in outside-check: no restart \"${OUTSIDE_NO_RESTART:-}\""
 lines FAIL: "${FAKE_OUTSIDE_FAIL:-0}"
 EOF
 } > "$G/scripts/linux/outside-check.sh"
@@ -989,6 +990,23 @@ canned_linux
 empty_hash=$(printf '' | shasum -a 256 | cut -d' ' -f1)
 guest_run outside
 grep -q "^== programs under test: built from stand-in-commit, the tree is stand-in-commit; guardd-linux $empty_hash\$" "$T/guest-outside.txt" && [ "$grc" = 0 ] && tail -n 1 "$T/guest-outside.txt" | grep -q "^result: pass outside: " && pass "a check that runs the programs: its log's head names the commit and guardd-linux's hash, and it passes where they are this tree's" || fail "programs current: exit $grc: $(head -n 3 "$T/guest-outside.txt"): $(tail -n 1 "$T/guest-outside.txt")"
+# A lower least, given where a machine cannot run a named case.
+gl_list=$(sed -n 's/^outside:\([0-9]*\)$/\1/p' "$script")
+gl_lower=$((gl_list - 4))
+export FAKE_OUTSIDE_PASS="$gl_lower" GUARD_LEAST="$gl_lower" OUTSIDE_NO_RESTART=1
+guest_run outside
+[ "$grc" = 0 ] && [ "$(tail -n 1 "$T/guest-outside.txt")" = "result: pass outside: $gl_lower passed, 0 failed, at least $gl_lower expected, $gl_list in the virtual machine" ] && grep -q 'no restart "1"' "$T/guest-outside.txt" && pass "a lower least holds the check to that many, and its line says both; outside-check.sh is told of the restart" || fail "a lower least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
+GUARD_LEAST=$((gl_lower + 1))
+guest_run outside
+[ "$grc" = 1 ] && pass "one case fewer than the lower least fails" || fail "fewer than the lower least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
+unset GUARD_LEAST OUTSIDE_NO_RESTART
+guest_run outside
+[ "$grc" = 1 ] && grep -q 'no restart ""' "$T/guest-outside.txt" && pass "with no lower least given, the list's own holds" || fail "no lower least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
+unset FAKE_OUTSIDE_PASS
+export GUARD_LEAST=$((gl_list + 1))
+guest_run outside
+unset GUARD_LEAST
+[ "$grc" = 0 ] && tail -n 1 "$T/guest-outside.txt" | grep -q "at least $gl_list expected$" && pass "a least above the list's own changes nothing" || fail "a higher least: exit $grc: $(tail -n 1 "$T/guest-outside.txt")"
 printf 'a-later-commit\n' > "$G/.tree-commit"
 guest_run outside
 [ "$grc" = 1 ] && grep -q "^result: FAIL outside: the programs in .*/target/release were built from stand-in-commit, not from this tree, a-later-commit; run the build check\$" "$T/guest-outside.txt" && ! grep -q "stand-in outside-check" "$T/guest-outside.txt" && pass "programs built from another commit than the tree's: the check fails, naming both, and does not run" || fail "stale commit: exit $grc: $(cat "$T/guest-outside.txt")"
@@ -1326,8 +1344,8 @@ done
 
 # Fewer cases than the check's least: a failure; the checks after it still run.
 canned_linux
-run fewer FAKE_INSTALL_PASS=59 --
-has_line install FAIL && has_line session pass && has_line left pass && [ "$rc" = 1 ] && pass "59 of 60 cases: install fails, the rest still run, exit 1" || fail "fewer: exit $rc: $(cat "$out/summary.txt")"
+run fewer FAKE_INSTALL_PASS=60 --
+has_line install FAIL && has_line session pass && has_line left pass && [ "$rc" = 1 ] && pass "60 of 61 cases: install fails, the rest still run, exit 1" || fail "fewer: exit $rc: $(cat "$out/summary.txt")"
 said "Release check in stand-in-vm: 1 check(s) failed" && pass "the verdict counts the failure" || fail "verdict: $(tail -n 1 "$out/summary.txt")"
 
 # A failing case among enough passing ones.
@@ -1338,7 +1356,7 @@ has_line closed FAIL && has_line bind pass && [ "$rc" = 1 ] && pass "93 passing 
 # A check script that exits non-zero with enough cases.
 canned_linux
 run exitone FAKE_INSTALL_RC=1 --
-has_line install FAIL && pass "60 cases but exit 1: install fails" || fail "exitone: $(grep '^install' "$out/summary.txt")"
+has_line install FAIL && pass "61 cases but exit 1: install fails" || fail "exitone: $(grep '^install' "$out/summary.txt")"
 
 # A check that leaves one of Guard's places it did not find fails, naming
 # it, though every case passed; one found there before it is no leftover of
@@ -1349,7 +1367,7 @@ canned_linux
 case $T in *[[:space:]]*) fp=/var/tmp/guard-release-check-test-place-$$ ;; *) fp=$T/footprint-place ;; esac
 rm -rf "$fp"
 run leaves "RC_FOOTPRINT=$fp" "FAKE_INSTALL_MAKES=$fp" --
-has_line install FAIL && grep '^install ' "$out/summary.txt" | grep -q -F "60 passed, 0 failed, at least 60 expected; left behind, not there before it: $fp" && has_line session pass && [ "$rc" = 1 ] && pass "a check that leaves a place of Guard's it did not find fails, naming it" || fail "leaves: exit $rc: $(grep '^install ' "$out/summary.txt")"
+has_line install FAIL && grep '^install ' "$out/summary.txt" | grep -q -F "61 passed, 0 failed, at least 61 expected; left behind, not there before it: $fp" && has_line session pass && [ "$rc" = 1 ] && pass "a check that leaves a place of Guard's it did not find fails, naming it" || fail "leaves: exit $rc: $(grep '^install ' "$out/summary.txt")"
 mkdir -p "$fp"
 run found "RC_FOOTPRINT=$fp" "FAKE_INSTALL_MAKES=$fp" --
 has_line install pass && has_line session pass && pass "a place there before the check is not its leftover" || fail "found: $(grep '^install ' "$out/summary.txt")"
@@ -1394,7 +1412,7 @@ said "Release check in stand-in-vm: 3 check(s) failed" && [ "$rc" = 1 ] && pass 
 # A check script's own exit is named once, not the guest's beside it.
 canned_linux
 run failexit FAKE_INSTALL_RC=3 --
-grep -E -q '^install +FAIL +[0-9]+s  60 passed, 0 failed, at least 60 expected; exit 3$' "$out/summary.txt" && pass "a FAIL line names its check script's exit once, and not its own" || fail "exit named: $(grep '^install' "$out/summary.txt")"
+grep -E -q '^install +FAIL +[0-9]+s  61 passed, 0 failed, at least 61 expected; exit 3$' "$out/summary.txt" && pass "a FAIL line names its check script's exit once, and not its own" || fail "exit named: $(grep '^install' "$out/summary.txt")"
 
 # Checks named: build first, then those named once each, then left.
 canned_linux
@@ -2005,7 +2023,7 @@ canned deb 0 "result: skip deb: a stand-in's skip"
 run tierbranchskip -- --tier=branch
 said "Release check in stand-in-vm, branch tier, not a release check: every check run passed; left out: deb-life; skipped: deb." && [ "$rc" = 0 ] && pass "--tier=branch with a check that skips: both said in the verdict" || fail "branch skip: exit $rc: $(tail -n 1 "$out/summary.txt")"
 canned_linux
-run tierbranchfail FAKE_INSTALL_PASS=59 -- --tier branch
+run tierbranchfail FAKE_INSTALL_PASS=60 -- --tier branch
 [ "$rc" = 1 ] && has_line install FAIL && said "Release check in stand-in-vm, branch tier, not a release check: 1 check(s) failed; see $out/*.log." && pass "--tier branch with a failure: exit 1, the verdict saying the tier" || fail "branch fail: exit $rc: $(tail -n 1 "$out/summary.txt")"
 run tiernamed -- bind --tier branch deb-life tests
 [ "$rc" = 0 ] && [ "$(order_of)" = "build bind deb-life tests left " ] && has_line deb-life skip && has_line bind pass && grep -q "^Tier: branch, not a release check: deb-life left out, the rest as in the full release check; only the checks named: bind deb-life tests\.$" "$out/summary.txt" && pass "--tier branch among checks named: deb-life left out in its place, the Tier line naming the checks" || fail "branch named: exit $rc, order $(order_of): $(grep '^Tier' "$out/summary.txt")"

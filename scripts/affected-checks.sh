@@ -53,9 +53,9 @@
 #                          every Linux check
 #   what checks install    packaging/linux/ every Linux check; the rest of
 #                          packaging/, and app/, every macOS check
-#   the run on x86_64      what is_x86_run below names, which the x86_64
-#                          run's jobs build from or run: x86 yes,
-#                          beside what its own rule gives
+#   the run on x86_64      x86 yes for whatever reaches a Linux check, since
+#                          that run has them all but the few its machine
+#                          cannot run, and for what is_x86_run below names
 #   the CI harness         scripts/ci-harness/jobs/JOB.json ci-JOB; the rest
 #   and the action         of scripts/ci-harness/ and action/ every CI job,
 #                          since run-job.sh stages the whole harness and the
@@ -271,15 +271,14 @@ is_host_test() {
 	return 1
 }
 
-# What the x86_64 run's two jobs (.github/workflows/linux-x86.yml) run,
-# and what the package is built from beside the crates. release-check.sh, from
-# which the job reads two floors alone, is not here, since most changes to it
-# are to other checks'.
+# What the x86_64 run (.github/workflows/linux-x86.yml) uses besides the
+# Linux checks' own files, and what the package is built from beside the
+# crates.
 is_x86_run() {
 	case $1 in
 	packaging/linux/build-deb.sh | packaging/linux/build-env.sh | packaging/linux/guard-setup.sh | packaging/linux/guard-analyse.service | \
 		packaging/linux/deb/* | packaging/hook-cases.tsv | scripts/linux/deb-check.sh | scripts/linux/journal-wait.sh | \
-		scripts/linux/kernel-facts.sh | scripts/linux/stall-breaker.sh | scripts/linux/held-to.sh | \
+		scripts/linux/kernel-facts.sh | scripts/linux/stall-breaker.sh | scripts/linux/held-to.sh | scripts/linux/hosted-check.sh | \
 		scripts/linux/outside-check.sh | scripts/linux/network-check.sh | scripts/linux/daemon-check.sh)
 		return 0
 		;;
@@ -666,6 +665,7 @@ while IFS= read -r p; do
 	[ -n "$p" ] || continue
 	ph=""
 	classify "$p" < /dev/null
+	case $pl in *[!\ ]*) px=yes ;; esac
 	by_hand_rule "$p"
 	if [ "$explain" = yes ]; then
 		# shellcheck disable=SC2086

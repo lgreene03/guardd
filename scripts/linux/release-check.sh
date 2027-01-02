@@ -370,7 +370,7 @@ attackcred:85
 attackpersist:44
 rootsession:127
 outside:444
-install:60
+install:61
 session:251
 ci-ordinary:37
 ci-reach-enforce:37
@@ -761,10 +761,21 @@ counted() {
 }
 
 # judge EXIT PASSED FAILED [MORE]: pass when EXIT is 0, nothing failed and
-# at least the check's least passed.
+# at least the check's least passed. GUARD_LEAST, which hosted-check.sh gives
+# where GitHub's machine cannot run a named case, is a lower least, and said.
 judge() {
 	jd_least=$(least_of "$name")
-	jd_note="$2 passed, $3 failed, at least $jd_least expected${4:+; $4}"
+	jd_lower=""
+	case ${GUARD_LEAST:-} in
+	'' | *[!0-9]*) ;;
+	*)
+		if [ "$GUARD_LEAST" -lt "$jd_least" ]; then
+			jd_lower=", $jd_least in the virtual machine"
+			jd_least=$GUARD_LEAST
+		fi
+		;;
+	esac
+	jd_note="$2 passed, $3 failed, at least $jd_least expected$jd_lower${4:+; $4}"
 	if [ "$1" -eq 0 ] && [ "$3" -eq 0 ] && [ "$2" -ge "$jd_least" ]; then
 		result pass "$jd_note"
 	fi
@@ -939,7 +950,7 @@ check_rootsession() { check_proto rootsession; }
 # stand-ins; it leaves no pin.
 check_outside() {
 	[ -f scripts/linux/outside-check.sh ] || result FAIL "there is no scripts/linux/outside-check.sh in this tree"
-	run_logged "$art/outside-check.log" root env SRC="$SRC" OUTSIDE_KEEP="$art/guardd.log" sh scripts/linux/outside-check.sh
+	run_logged "$art/outside-check.log" root env SRC="$SRC" OUTSIDE_KEEP="$art/guardd.log" OUTSIDE_NO_RESTART="${OUTSIDE_NO_RESTART:-}" sh scripts/linux/outside-check.sh
 	counted "$art/outside-check.log" '^pass:' '^FAIL'
 	judge "$ran" "$n_pass" "$n_fail"
 }

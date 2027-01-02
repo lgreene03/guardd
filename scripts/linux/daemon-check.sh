@@ -332,8 +332,12 @@ wait_started() {
         sleep 0.02
         i=$((i + 1))
     done
-    echo "FAIL guardd-linux did not start"
-    systemctl status --no-pager guardd-linux
+    # To standard error, since a caller may drop the rest.
+    {
+        echo "FAIL guardd-linux did not start"
+        systemctl status --no-pager guardd-linux
+        journal_now | tail -n 20 | cut -c1-500
+    } >&2
     exit 1
 }
 

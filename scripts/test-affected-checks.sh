@@ -269,31 +269,31 @@ noted "scripts/vm/guest/orphan.sh" && noted "scripts/docs-site.py" && pass "help
 # harness, a job, the stand-in npm package, the action, their host tests.
 change linuxcheck scripts/linux/cli-check.sh
 affected base linuxcheck
-expect "scripts/linux/cli-check.sh: cli alone, not busproxy, whose stand-in's docstring names it" cli none no
+expect "scripts/linux/cli-check.sh: cli alone, not busproxy, whose stand-in's docstring names it" cli none yes
 change standin scripts/linux/standin-notes.py
 affected base standin
-expect "a stand-in two checks run: both" "cli busproxy" none no
+expect "a stand-in two checks run: both" "cli busproxy" none yes
 change protohelper scripts/linux/cred-guard.c
 affected base protohelper
-expect "cred-guard.c, which daemon-check.sh builds: its steps and left" "$PROTO" none no
+expect "cred-guard.c, which daemon-check.sh builds: its steps and left" "$PROTO" none yes
 change outsidehelper scripts/linux/outside-probe.py
 affected base outsidehelper
-expect "outside-probe.py: outside alone" outside none no
+expect "outside-probe.py: outside alone" outside none yes
 change cilib scripts/ci-harness/lib/job.js
 affected base cilib
-expect_hand "the CI harness's lib/job.js: every CI job, and the action's and the harness's own tests by hand" "$CI_ALL" none no "$ACTION"
+expect_hand "the CI harness's lib/job.js: every CI job, and the action's and the harness's own tests by hand" "$CI_ALL" none yes "$ACTION"
 change cijob scripts/ci-harness/jobs/ordinary.json
 affected base cijob
-expect "the job ordinary.json: ci-ordinary alone" ci-ordinary none no
+expect "the job ordinary.json: ci-ordinary alone" ci-ordinary none yes
 change npm scripts/linux/standin/npm/package.json
 affected base npm
-expect "the stand-in npm package run-job.sh copies: every CI job" "$CI_ALL" none no
+expect "the stand-in npm package run-job.sh copies: every CI job" "$CI_ALL" none yes
 change cargostandin scripts/linux/standin/cargo/Cargo.toml
 affected base cargostandin
 expect "a stand-in package nothing the release check runs names: no check" none none no
 change action action/lib/x.js
 affected base action
-expect_hand "the action's lib/x.js: every CI job, and the action's and the harness's own tests by hand" "$CI_ALL" none no "$ACTION"
+expect_hand "the action's lib/x.js: every CI job, and the action's and the harness's own tests by hand" "$CI_ALL" none yes "$ACTION"
 change actiontest action/test/x.test.js
 affected base actiontest
 expect_hand "a test of the action's: no check, and the tests by hand" none none no "$ACTION"
@@ -318,7 +318,7 @@ LINE=true
 change drivers scripts/vm/release-check.sh scripts/linux/release-check.sh
 LINE="# changed"
 affected base drivers
-expect "both release checks themselves: every check of each" "$LINUX_ALL" "$MAC_ALL" no
+expect "both release checks themselves: every check of each" "$LINUX_ALL" "$MAC_ALL" yes
 change deb packaging/linux/build-deb.sh packaging/linux/deb/postinst
 affected base deb
 expect "packaging/linux, which the package is built from: every Linux check, and the x86_64 run, which builds it" "$LINUX_ALL" none yes
@@ -390,11 +390,11 @@ affected base wordschanged
 expect "a word changed in words.rs: every check" "$LINUX_ALL" "$MAC_ALL" yes
 rewrite floor scripts/linux/release-check.sh 's/^programs:[0-9]*$/programs:999/'
 affected base floor
-expect "one check's floor alone: that check" programs none no
+expect "one check's floor alone: that check" programs none yes
 rewrite floorandmore scripts/linux/release-check.sh 's/^programs:[0-9]*$/programs:999/; $a\
 true'
 affected base floorandmore
-expect "a floor and a line of code: every Linux check" "$LINUX_ALL" none no
+expect "a floor and a line of code: every Linux check" "$LINUX_ALL" none yes
 rewrite remark scripts/vm/release-check.sh '2a\
 # a remark'
 affected base remark
@@ -500,12 +500,12 @@ expect "a helper renamed, its check changed with it: that check" none service no
 # A mix: the union, in each release check's order.
 change mixed docs/testing.md scripts/vm/diagnose-check.sh scripts/vm/guest/tokens.sh scripts/linux/cli-check.sh scripts/ci-harness/jobs/self-hosted.json
 affected base mixed
-expect "documents, two macOS scripts and two Linux ones: the union, in order" "ci-self-hosted cli" "tokens codex diagnose" no
+expect "documents, two macOS scripts and two Linux ones: the union, in order" "ci-self-hosted cli" "tokens codex diagnose" yes
 
 # HEAD by default, and --explain, which says what each path reached.
 g checkout -q mixed
 affected base
-expect "HEAD by default" "ci-self-hosted cli" "tokens codex diagnose" no
+expect "HEAD by default" "ci-self-hosted cli" "tokens codex diagnose" yes
 affected --explain base
 grep -q "^explain: scripts/vm/diagnose-check.sh: linux none; macos diagnose; x86 no$" "$T/out.txt" && grep -q "^explain: docs/testing.md: linux none; macos none; x86 no$" "$T/out.txt" && [ "$linux" = "ci-self-hosted cli" ] && pass "--explain: a line for each path, the summary unchanged" || fail "explain: $(cat "$T/out.txt" | tr '\n' '|')"
 g checkout -q base
@@ -656,7 +656,7 @@ esac
 for realc in signin netdefault volume input rootsock guardfiles phrase; do
 	change "real-$realc-check" "scripts/linux/$realc-check.sh"
 	affected base "real-$realc-check"
-	[ "$linux" = "$realc" ] && [ "$macos" = none ] && [ "$x86" = no ] && [ "$hand" = none ] && pass "real tree: scripts/linux/$realc-check.sh reaches $realc alone, and no macOS check" || fail "real $realc-check.sh: linux \"$linux\", macos \"$macos\", x86 \"$x86\""
+	[ "$linux" = "$realc" ] && [ "$macos" = none ] && [ "$x86" = yes ] && [ "$hand" = none ] && pass "real tree: scripts/linux/$realc-check.sh reaches $realc alone, and no macOS check" || fail "real $realc-check.sh: linux \"$linux\", macos \"$macos\", x86 \"$x86\""
 done
 # The checks written after phrase: each script reaches its check alone, and no
 # macOS check; the scripts are not all named for their checks.
@@ -665,7 +665,7 @@ for realc in traces:traces-check disguise:disguise-check credplaces:credential-p
 	reals=${realc#*:}
 	change "real-$realn-check" "scripts/linux/$reals.sh"
 	affected base "real-$realn-check"
-	[ "$linux" = "$realn" ] && [ "$macos" = none ] && [ "$x86" = no ] && [ "$hand" = none ] && pass "real tree: scripts/linux/$reals.sh reaches $realn alone, and no macOS check" || fail "real $reals.sh: linux \"$linux\", macos \"$macos\", x86 \"$x86\""
+	[ "$linux" = "$realn" ] && [ "$macos" = none ] && [ "$x86" = yes ] && [ "$hand" = none ] && pass "real tree: scripts/linux/$reals.sh reaches $realn alone, and no macOS check" || fail "real $reals.sh: linux \"$linux\", macos \"$macos\", x86 \"$x86\""
 done
 change reallib scripts/linux/check-lib.sh
 affected base reallib
@@ -692,29 +692,28 @@ case " $linux " in *" signin "*) pass "real tree: scripts/signin-query.py reache
 change realphrasequery scripts/vm/guest/phrase-query.py
 affected base realphrasequery
 case " $linux " in *" phrase "*) ! noted "reaches no release check" && pass "real tree: guest/phrase-query.py, which the Linux phrase check installs, reaches phrase on Linux" || fail "real phrase-query.py: notes: $notes" ;; *) fail "real phrase-query.py: linux \"$linux\"" ;; esac
-# What the x86_64 run's jobs run, as the workflow names it, and what
-# the package is built from or its check reads beside: each reaches that run.
-# release-check.sh, of which the job reads two floors, does not, nor do files
-# the package leaves out.
+# What the x86_64 run's jobs run, as the workflow names it, what the Linux
+# checks run, and what the package is built from or its check reads beside:
+# each reaches that run. Host tests and the Mac's own files do not.
 x86_job=$(grep -v '^ *#' "$root/.github/workflows/linux-x86.yml" |
 	grep -o -E '(scripts/linux|packaging/linux)/[a-z-]+[.]sh' | grep -v '/release-check[.]sh$' | sort -u)
-for realp in packaging/linux/build-deb.sh packaging/linux/guard-setup.sh scripts/linux/deb-check.sh \
-	scripts/linux/held-to.sh scripts/linux/outside-check.sh scripts/linux/network-check.sh scripts/linux/daemon-check.sh; do
+for realp in packaging/linux/build-deb.sh packaging/linux/guard-setup.sh scripts/linux/deb-check.sh scripts/linux/stall-breaker.sh; do
 	printf '%s\n' "$x86_job" | grep -q -x -F "$realp" || fail "the x86_64 workflow does not name $realp: $x86_job"
 done
 x86_n=0
-for realp in $x86_job packaging/linux/build-env.sh packaging/linux/guard-analyse.service packaging/hook-cases.tsv scripts/linux/journal-wait.sh \
+for realp in $x86_job scripts/linux/hosted-check.sh scripts/linux/held-to.sh scripts/linux/outside-check.sh scripts/linux/network-check.sh scripts/linux/daemon-check.sh \
+	packaging/linux/guardd-linux.service packaging/linux/selfhosted/install.sh packaging/linux/build-env.sh packaging/linux/guard-analyse.service packaging/hook-cases.tsv scripts/linux/journal-wait.sh \
 	packaging/linux/deb/postinst packaging/linux/deb/prerm packaging/linux/deb/postrm packaging/linux/deb/lintian-overrides packaging/linux/deb/README.Debian packaging/linux/deb/copyright; do
 	x86_n=$((x86_n + 1))
 	change "real-x86-$x86_n" "$realp"
 	affected base "real-x86-$x86_n"
 	[ "$rc" = 0 ] && [ "$x86" = yes ] && pass "real tree: $realp reaches the x86_64 run, whose jobs run, read or pack it" || fail "real $realp: exit $rc, x86 \"$x86\""
 done
-for realp in packaging/linux/guardd-linux.service packaging/linux/selfhosted/install.sh packaging/linux/test-guard-setup.sh packaging/guard-setup.sh; do
+for realp in packaging/linux/test-guard-setup.sh packaging/guard-setup.sh scripts/linux/test-hosted-check.sh; do
 	x86_n=$((x86_n + 1))
 	change "real-x86-$x86_n" "$realp"
 	affected base "real-x86-$x86_n"
-	[ "$rc" = 0 ] && [ "$x86" = no ] && pass "real tree: $realp, which is not in the package, does not reach the x86_64 run" || fail "real $realp: exit $rc, x86 \"$x86\""
+	[ "$rc" = 0 ] && [ "$x86" = no ] && pass "real tree: $realp, which no Linux check runs, does not reach the x86_64 run" || fail "real $realp: exit $rc, x86 \"$x86\""
 done
 change realreachcrate crates/es-client/src/reach.rs
 affected base realreachcrate

@@ -386,7 +386,7 @@ Ordinary work meets some of these: a container’s set-up that runs `chmod 777` 
 
 **Program names are weak evidence.** R-103 knows a program by its file name, and on macOS by its signature too, so a renamed copy on Linux is missed, and so is the same act done inside another program. The commands that change Linux’s firewall, its audit rules, SELinux’s mode and kernel settings, and those that delete a file system’s snapshots, are known this way alone. Deleting the files a backup program keeps is not told. An application built on Electron or Chromium is told when a flag names a program for it to start, but not when it is run as Node.js or with its debugger open, which developers do. Setting up a container’s network or a virtual machine as root uses them too, and is told once for each kind in a session. A raw device that something else opened and handed to the session is not judged either.
 
-**What has been shown is limited.** Tests in virtual machines ran on macOS 26 and 27 with System Integrity Protection off, and on Ubuntu 24.04 with kernel 7.0 on arm64. On kernel 6.8 and on x86_64 only part of the checks has run. The cost of the BPF programs to other work, and how often Guard stops legitimate work, have not been measured. Nobody outside the project has audited it.
+**What has been shown is limited.** Tests in virtual machines ran on macOS 26 and 27 with System Integrity Protection off, and on Ubuntu 24.04 with kernel 7.0 on arm64. On x86_64 all but eight of the release check’s checks have run, on GitHub’s hosted machine, and on kernel 6.8 only part of them. The cost of the BPF programs to other work, and how often Guard stops legitimate work, have not been measured. Nobody outside the project has audited it.
 
 ### Installation
 
