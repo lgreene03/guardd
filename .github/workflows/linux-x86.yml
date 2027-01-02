@@ -144,7 +144,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 4
         run: |
-          sudo useradd -m -s /bin/sh gctl
+          sudo useradd -m -d /run/gctl -s /bin/sh gctl
           u=$(id -u gctl)
           sudo systemctl start "user@$u.service"
           start=$(date +%s)

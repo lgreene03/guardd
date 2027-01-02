@@ -89,7 +89,7 @@ Most checks use a **stand-in** for the agent: a program that Guard is told to tr
 - **How often Guard gets in the way** of real work, or raises a false alarm. No measure has been made.
 - **What Guard costs on real hardware.** Timings in a virtual machine are not those of a Mac or a server.
 - **How a live model behaves** when it is refused. The long runs use no live model.
-- **Other systems.** Only the versions above have been run. On x86_64, `.github/workflows/linux-x86.yml` runs the Linux release check on GitHub’s hosted machine, by hand or on a push to the branch `x86-check`. It leaves out eight checks, which run only in a contained virtual machine, and, where the machine cannot do it without Guard either, the restart of a user manager in `outside`. Each run’s summary names what it left out.
+- **Other systems.** Only the versions above have been run. On x86_64, `.github/workflows/linux-x86.yml` runs the Linux release check on GitHub’s hosted machine, by hand or on a push to the branch `x86-check`. It leaves out eight checks, which run only in a contained virtual machine. Each run’s summary names what it left out.
 
 [Where each system stands](where-each-os-stands.md) lists what has been shown only on the host.
 
