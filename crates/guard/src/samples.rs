@@ -499,7 +499,7 @@ fn worded_sources() -> Vec<(String, policy::Platform, String)> {
     }
     let read = |f: std::path::PathBuf| {
         let name = f.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
-        let linux = name.contains("linux") || name.contains("control") || name.ends_with("/network.rs");
+        let linux = name.contains("linux") || name.contains("control") || name.ends_with("/network.rs") || name.ends_with("/set.rs");
         let text = std::fs::read_to_string(&f).unwrap();
         (name, if linux { Linux } else { MacOs }, text)
     };
@@ -518,6 +518,10 @@ fn in_passing(mut n: Named) -> Option<Named> {
     let verbs = ["resume", "list", "on", "off", "reader", "add", "remove"];
     let own = |a: &String| a.starts_with('-') || a.contains(|c: char| c.is_ascii_digit() || "/:".contains(c)) || verbs.contains(&a.as_str()) || a.contains("example.com") || a == "node";
     let kept = 1 + n.args[1..].iter().take_while(|a| own(a)).count();
+    // A setting and its value are any words.
+    if n.args[0] == "set" {
+        return Some(n);
+    }
     n.args.truncate(kept);
     // The name alone of one that takes an argument names it and gives no
     // command to run.

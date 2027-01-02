@@ -27,7 +27,7 @@ Add `--json` to `status`, `get`, `why`, `log`, `ran`, `coverage`, `self-test`, `
 
 ## Settings
 
-`guard get` lists the settings you may want to change: what each is now, what that means, and the usual value where yours differs. `guard get records` shows one, with the option that changes it. It asks for no password, and shows nothing inside an agent’s session.
+`guard get` lists the settings you may want to change: what each is now, what that means, and the usual value where yours differs. `guard get records` shows one, and how to change it. It asks for no password, and shows nothing inside an agent’s session.
 
 Where the running Guard says what it is set to, that is what you see, and a line says so if the installer recorded something else. For the others you see what was last installed, which does not say that the part is working.
 
@@ -43,7 +43,21 @@ Where the running Guard says what it is set to, that is what you see, and a line
 | `analyser` | on Linux `on`, `off`; on macOS `off`, `on` | on Linux `--analyse`; on macOS `--analyse`, `--no-analyse` | The second program that looks through Guard’s log. Turning it on also sets `log-detail` to `all`, and turning it off to `decisions`, unless you give `--log-level` too. |
 | `log-detail` | on Linux `sessions`, `decisions`, `all`; on macOS `decisions`, `sessions`, `all` | `--log-level` | How much the log keeps. At every level that includes your own use of a credential file, and when each session started. On macOS `all` records every program started on the Mac, yours too. |
 
-To change one, install Guard again with its option, as [below](#options-of-install).
+On Linux, `sudo guard set` changes one and keeps every other:
+
+```sh
+sudo guard set records told
+```
+
+It first says what will change, and says so plainly if the change lowers your protection. Afterwards it says how to undo it. Without `sudo` it changes nothing and says what to type, and it is refused inside every session, as the administrator too. If the setting has that value already, nothing changes.
+
+Your files stay protected while the change takes effect, as they do during an upgrade. If Guard does not start with the new value, or cannot be covered while it starts again, the old value is put back and you are told. You are also told if there was a moment when an agent’s reads may have been let through. Putting the old value back can take more than two minutes, and until it is done sessions are refused more than usual. A change may start Guard again, which ends every exception.
+
+`ssh-agent guard` makes an SSH agent for the account that runs `sudo`. `git-login guard` is for the account Guard was installed for, and says what to type for another.
+
+Turning `analyser` on with `guard set` leaves `log-detail` as it is, or sets it to `sessions` if it was `decisions`. Turning it off leaves `log-detail` alone, but forgets a model, or a detector’s state, that you gave the installer.
+
+On macOS, install Guard again with the option, as [below](#options-of-install). `guard set` there only says which option that is.
 
 ## Changing what is allowed
 
@@ -85,7 +99,7 @@ It is not on your PATH, so type its whole path. You start it with `sudo` yoursel
 | On Linux | What it does |
 |---|---|
 | `sh packaging/linux/guard-setup.sh check` | Says whether this machine will do, and which coding agents here Guard would hold. Changes nothing. |
-| `sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard` | Changes a setting, with an option from below. |
+| `sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard` | Changes what `sudo guard set` does not, with an option from below. |
 | `sudo /opt/guard/bin/guard-setup status` | Says what is installed. |
 | `sudo /opt/guard/bin/guard-setup restart` | Starts the service again. |
 | `sudo /opt/guard/bin/guard-setup uninstall` | Removes an install made without the package. With the package, use `sudo apt remove guard`. |

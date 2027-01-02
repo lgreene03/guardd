@@ -69,7 +69,8 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 ### Commands and app
 
 - `guard status`, `log`, `coverage`, `self-test`, `exposure`, `tripwire` and `diagnose`.
-- `guard get`, for the settings you may want to change: what each is now, what that means and which are not the usual ones. `guard get NAME` shows one, with the option of the installer’s that changes it. Inside a session it shows none.
+- `guard get`, for the settings you may want to change: what each is now, what that means and which are not the usual ones. `guard get NAME` shows one, and how to change it. Inside a session it shows none.
+- On Linux, `sudo guard set NAME VALUE` changes one of those settings and keeps the others. It says what will change, whether that lowers your protection, and how to undo it. Files stay protected while it takes effect. If Guard does not start with the new value, the old one is put back, and any moment without protection is said. Every session is refused it. On macOS it says which option of the installer’s to use.
 - `guard why`, for a command that failed: what Guard refused in the last ten minutes and how to go on, or the last refusal before that. `sudo guard why` reads the decision log too, and says so where Guard refused nothing in that time.
 - `sudo guard log` shows the pauses and exceptions among the blocks: when each was given, ended or ran out, and for an exception who gave it and what it covers. The decision log records each at every level.
 - The decision log says when each session ended: at every level on Linux, and at the levels `sessions` and `all` on macOS.

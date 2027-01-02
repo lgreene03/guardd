@@ -547,8 +547,16 @@ while [ $i -lt 300 ] && [ ! -s /home/gfoot1/udpmany.py.ready ]; do
 done
 echo "recorded: the holder of UDP sockets holds $(cat /home/gfoot1/udpmany.py.ready 2> /dev/null) UDP sockets on loopback$(head -c 200 "$OUT/udpmany.out" | tr '\n' ' ')"
 sleep 6
-as_user gfoot1 "$GUARD" exposure > "$OUT/exposure-full.txt" 2>&1
 x=$OUT/exposure-full.txt
+# On a busy machine the listing may not be made in time, and the one before is
+# given and said to be: asked again, for the one made since.
+i=0
+while :; do
+	as_user gfoot1 "$GUARD" exposure > "$x" 2>&1
+	i=$((i + 1))
+	[ "$i" -lt 6 ] && grep -q "This listing is from before" "$x" || break
+	sleep 2
+done
 expect "past its room the listing says more sockets wait than it reads" "$x" "More sockets wait than the listing reads"
 expect_not "and does not say OpenSSH's server is off" "$x" "OpenSSH's server: off"
 if grep -q -E '^Listening to the network beyond this machine \([1-9]' "$x" || has "$x" "ran out of its time"; then

@@ -101,7 +101,7 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   parent, is judged as every other consumer, and the log says so. None
   unless given.
   --stand-in, beside the daemon's own flags, runs no daemon but a stand-in
-  for one while it restarts: for 30 s at most it refuses a session the files
+  for one while it restarts: for 180 s at most it refuses a session the files
   the daemon would refuse once its time was up, but those located by an
   environment variable (R-032), and judges nothing else.
   --stand-in-for-a-stall is the same, started by a daemon that is stuck and

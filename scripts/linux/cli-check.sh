@@ -462,7 +462,7 @@ expect "guard get shows that records are refused, as by default" "$OUT/get1.txt"
 expect_not "guard get knows every setting, with no sudo" "$OUT/get1.txt" "not known"
 expect_not "guard get finds guardd-linux running with what was installed" "$OUT/get1.txt" "Guard runs with this now"
 as_user gcli1 "$GUARD" get connections > "$OUT/get-one.txt" 2>&1
-expect "guard get connections says how to change it" "$OUT/get-one.txt" "To change it, install Guard again with --network told or --network on."
+expect "guard get connections says how to change it" "$OUT/get-one.txt" "    sudo guard set connections told"
 as_user gcli1 "$GUARD" get connections --json > "$OUT/get1.json" 2>&1
 expect_line "guard get --json gives the value guardd-linux runs with" "$OUT/get1.json" '{"observing":false,"settings":[{"name":"connections","value":"off","usual":"told",' '"from":"daemon"'
 as_user gcli1 "$(agent_of gcli1)" -c 'guard get; guard get records; guard get --json' > "$OUT/get-inside.txt" 2>&1

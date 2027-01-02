@@ -32,6 +32,7 @@ pub const INSTALLER_TOOLS: [(&str, &str); 2] = [("git", "/usr/bin/git"), ("gh", 
 pub const USAGE: &str = "\
 usage: guard status [--json]
        guard get [NAME] [--json]
+       guard set NAME VALUE
        guard why [--json]
        guard log [-n COUNT] [--json [--words]]
        guard log --sessions [-n COUNT] [--json]
@@ -61,6 +62,9 @@ is on, and guard log says what was refused and how to let it through.
             agent uses Docker: what each is now, what that means and which
             are not the usual ones. With NAME, that one, and how to change
             it. Not shown inside a session
+  set       changes one of those settings and keeps the others: sudo guard
+            set NAME VALUE. It says what will change first, and how to undo
+            it after. Refused inside a session
   why       after a command failed: what Guard refused you in the last ten
             minutes, the newest three, with how to go on from each, or the
             last refusal before that. Run it as root (sudo guard why), for
@@ -5257,7 +5261,7 @@ pub(crate) mod tests {
     fn the_help_names_every_command_and_says_what_it_is_for() {
         let (synopsis, rest) = USAGE.split_once("\n\n").expect("two parts");
         for cmd in [
-            "status", "get", "log", "ran", "coverage", "self-test", "exposure", "network", "tripwire", "phrase", "allow", "revoke", "pause", "resume", "diagnose", "canaries",
+            "status", "get", "set", "log", "ran", "coverage", "self-test", "exposure", "network", "tripwire", "phrase", "allow", "revoke", "pause", "resume", "diagnose", "canaries",
         ] {
             assert!(synopsis.lines().any(|l| l.trim_start_matches("usage: ").trim_start().starts_with(&format!("guard {cmd}"))), "{cmd}: {synopsis}");
             assert!(rest.lines().any(|l| l.strip_prefix("  ").and_then(|l| l.strip_prefix(cmd)).is_some_and(|l| l.starts_with(' '))), "{cmd}: {rest}");

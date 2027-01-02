@@ -67,6 +67,7 @@ fi
 #   guard-setup.sh status
 #   guard-setup.sh ssh-agent enable --user NAME
 #   guard-setup.sh ssh-agent disable
+#   guard-setup.sh set NAME VALUE
 #   guard-setup.sh restart
 #   guard-setup.sh repair-holds
 #   guard-setup.sh node-flag [--remove]
@@ -826,7 +827,7 @@ die() {
 }
 usage() {
 	[ $# -eq 0 ] || printf 'guard-setup: %s\n' "$*" >&2
-	echo "usage: guard-setup.sh install --programs DIR [--bind-tools | --no-bind-tools] [--ssh-agent | --no-ssh-agent] [--ssh-protection | --no-ssh-protection] [--git-helper | --no-git-helper] [--session-bus told|refused] [--path-lookalike off|told|refused] [--developer NAME] [--canaries | --no-canaries] [--remote-sessions off|told|refused [--remote-over-ssh]] [--content-sessions off|told|refused (--handler NAME=own:PATH | --handler NAME=child:PATH | --handler NAME=mediator:PATH)...] [--exposed-sessions off|told|refused [--listing-interval-s SECONDS]] [--root-sockets told|scripts|all] [--network off|told|on (told unless given or recorded; off keeps the old default) [--network-agents told|refused] [--network-remote off|told|refused]] [--tripwire off|told|paused|stopped [--tripwire-threshold N] [--tripwire-window-s SECONDS]] [--input off|told|refused] [--volumes off|told [--volume MOUNT]... [--volume-own MOUNT]...] [--no-volume] [--no-volume-own] [--history off|told] [--system-secrets off|told|refused] [--session-tools off|told] [--device-capture off|told|refused] [--device-raw off|told|refused] [--traces off|told|refused] [--disguise off|told] [--log-level decisions|sessions|all] [--analyse on|off [--analyse-model NAME [--analyse-server-user ACCOUNT] [--analyse-server-file PATH]]] [--analyse-detector DETECTOR=off|shadow|told]... [--analyser-action off|told|paused [--analyser-hold DETECTOR]... [--analyser-per-day N]] | upgrade --programs DIR [--developer NAME] [--remote-over-ssh] | check | uninstall | status | ssh-agent (enable --user NAME|disable) [--remote-over-ssh] | restart | repair-holds | node-flag [--remove] | network (add|remove) LIST=HOST --programs DIR [--developer NAME] [--remote-over-ssh]" >&2
+	echo "usage: guard-setup.sh install --programs DIR [--bind-tools | --no-bind-tools] [--ssh-agent | --no-ssh-agent] [--ssh-protection | --no-ssh-protection] [--git-helper | --no-git-helper] [--session-bus told|refused] [--path-lookalike off|told|refused] [--developer NAME] [--canaries | --no-canaries] [--remote-sessions off|told|refused [--remote-over-ssh]] [--content-sessions off|told|refused (--handler NAME=own:PATH | --handler NAME=child:PATH | --handler NAME=mediator:PATH)...] [--exposed-sessions off|told|refused [--listing-interval-s SECONDS]] [--root-sockets told|scripts|all] [--network off|told|on (told unless given or recorded; off keeps the old default) [--network-agents told|refused] [--network-remote off|told|refused]] [--tripwire off|told|paused|stopped [--tripwire-threshold N] [--tripwire-window-s SECONDS]] [--input off|told|refused] [--volumes off|told [--volume MOUNT]... [--volume-own MOUNT]...] [--no-volume] [--no-volume-own] [--history off|told] [--system-secrets off|told|refused] [--session-tools off|told] [--device-capture off|told|refused] [--device-raw off|told|refused] [--traces off|told|refused] [--disguise off|told] [--log-level decisions|sessions|all] [--analyse on|off [--analyse-model NAME [--analyse-server-user ACCOUNT] [--analyse-server-file PATH]]] [--analyse-detector DETECTOR=off|shadow|told]... [--analyser-action off|told|paused [--analyser-hold DETECTOR]... [--analyser-per-day N]] | upgrade --programs DIR [--developer NAME] [--remote-over-ssh] | check | uninstall | status | ssh-agent (enable --user NAME|disable) [--remote-over-ssh] | set NAME VALUE | restart | repair-holds | node-flag [--remove] | network (add|remove) LIST=HOST --programs DIR [--developer NAME] [--remote-over-ssh]" >&2
 	echo "       BPF programs, each off unless asked for, on install: [--attach off|told|refused] [--signals off|told|refused] [--guard-files off|told|refused] [--guard-signals off|told|refused] [--exec-by-fd off|told|refused] [--hidden-attributes off|told] [--trace-programs off|told|refused]" >&2
 	exit 2
 }
@@ -974,7 +975,8 @@ work=""
 pt_tmp_now=""
 STAND_IN=guard-stand-in.service
 STAND_IN_FILE=/run/systemd/system/$STAND_IN
-# Whether this run started one: another run's is never this one's to end.
+# Whether one stands for this run, which then ends it: one it started, or one
+# left by a start that failed.
 standing=no
 # Remove the work folder DIR: its files by their names, then it, once empty.
 work_gone() {
@@ -1772,9 +1774,13 @@ reload_daemon() {
 restart_daemon() {
 	# Someone asked for this start, so it waits for none that failed before.
 	rm -f -- "${STARTS:?}"
-	if systemctl is-active --quiet "$UNIT" && "$BIN/guardd-linux" --help 2> /dev/null | grep -q -e '--stand-in'; then
+	if systemctl is-active --quiet "$STAND_IN"; then
+		# Left by a start that failed: it covers this one, and ends with it.
+		standing=yes
+	elif systemctl is-active --quiet "$UNIT" && "$BIN/guardd-linux" --help 2> /dev/null | grep -q -e '--stand-in'; then
 		stand_in_start || {
 			stand_in_end
+			[ "${no_gap:-no}$mending" != yesback ] || die "Guard could not keep your files protected while it restarts, so it did not restart"
 			say "NOTE: nothing could stand in for guardd-linux, so a session's reads are not refused for the moment its restart takes"
 		}
 	fi
@@ -1847,7 +1853,7 @@ wait_started() {
 	fi
 	daemon_said | grep -e 'consumer' -e 'core dumps' -e 'ptrace_scope' -e 'core limit' | sed 's/^/guard-setup: guardd-linux says: /'
 	if [ "$standing" = yes ] && ! systemctl is-active --quiet "$STAND_IN"; then
-		say "NOTE: what stood in for guardd-linux ended before guardd-linux said it started, so a session's reads may have been let through for a moment"
+		say "NOTE: what stood in for guardd-linux ended before guardd-linux said it started, so a session's reads may have been let through for a moment" >&2
 	fi
 	stand_in_end
 }
@@ -1983,6 +1989,7 @@ mend() {
 	trap '' HUP INT PIPE TERM
 	md_new=1
 	if [ "$md_from" != off ] && [ -n "$new_pid" ]; then
+		! systemctl is-active --quiet "$STAND_IN" || standing=yes
 		wait_started 10 > /dev/null
 		md_new=$?
 	fi
@@ -3913,7 +3920,8 @@ apply_git_helper() {
 	helper_set sha256 "$(sha256sum < "$GIT_HELPER" | cut -d' ' -f1)"
 	[ "$ag_put" = no ] || say "$GIT_HELPER is set-group-ID to $HELPER_GROUP: git starts it with that group, which keeps your other processes out of it, whatever ptrace_scope"
 	set_no_setid_dumps
-	change_gitconfig
+	# guard set changes the developer's git settings for git-login alone.
+	[ "${setting:-no}" = yes ] && [ "$cs_key" != git_helper ] || change_gitconfig
 	remove_old_lock
 }
 
@@ -4507,6 +4515,7 @@ less:$cc_who is in $cc_groups, which makes an account as good as root, so an age
 # file.
 check_programs() {
 	[ -n "$programs" ] || usage "--programs is needed"
+	[ "$programs" != "$BIN" ] || { check_programs_installed && return; }
 	[ -d "$programs" ] && [ "$(realpath -e -- "$programs")" = "$programs" ] || die "--programs $programs is not a folder named by its real path"
 	cp_why=$(unsafe_folder "$programs")
 	[ -z "$cp_why" ] || die "--programs $programs is not in folders root's alone: $cp_why"
@@ -6877,8 +6886,10 @@ EOF
 	tell_root_groups say
 
 	# Node.js's flag, for an agent installed by npm (node-flag, above).
-	node_flag "$(node_developer)"
-	canaries_step
+	[ "${setting:-no}" = yes ] || {
+		node_flag "$(node_developer)"
+		canaries_step
+	}
 	case ${exposed:-off} in told | refused) say "$(exposed_on_text "$exposed" "${listing_interval:-60}")" ;; esac
 	case ${root_sockets:-$ROOT_SOCKETS_DEFAULT} in scripts | all) say "$(root_sockets_text "$root_sockets")" ;; esac
 	bpf_say
@@ -8241,6 +8252,153 @@ cmd_ssh_agent() {
 	say "done"
 }
 
+# Held while guard set changes one.
+SET_LOCK=/run/guard-set.lock
+# The settings of guard set, as guard names them: each value, the key and the
+# value setup.conf records for it, and install's option.
+SETTINGS="ssh-agent guard ssh_agent UID --ssh-agent
+ssh-agent own ssh_agent no --no-ssh-agent
+git-login guard git_helper yes --git-helper
+git-login own git_helper no --no-git-helper
+connections told network told --network told
+connections scripts network on --network on
+connections off network off --network off
+docker told root_sockets told --root-sockets told
+docker scripts root_sockets scripts --root-sockets scripts
+docker all root_sockets all --root-sockets all
+drives told volumes told --volumes told
+drives off volumes off --volumes off
+records refused traces refused --traces refused
+records told traces told --traces told
+records off traces off --traces off
+searching told tripwire told --tripwire told
+searching paused tripwire paused --tripwire paused
+searching stopped tripwire stopped --tripwire stopped
+searching off tripwire off --tripwire off
+analyser on analyse on --analyse on
+analyser off analyse off --analyse off
+log-detail sessions log_level sessions --log-level sessions
+log-detail decisions log_level decisions --log-level decisions
+log-detail all log_level all --log-level all"
+
+# Whether this runs outside every session, by what guardd-linux says of guard
+# here: in one, or with no guardd-linux to say, guard get shows no setting.
+outside_now() { case $("$BIN/guard" get --json 2> /dev/null) in '{"observing":'*) ;; *) return 1 ;; esac; }
+
+# set_install OPTIONS [RECORD]: an install over this one with OPTIONS, over
+# setup.conf's text RECORD where given, which keeps every other setting. It is
+# told no account but where one is needed, since it would record it. The
+# package's folder holds what a part turned off took from $BIN.
+set_install() {
+	trap 'set_ended $?' EXIT
+	setting=yes
+	SUDO_UID=""
+	[ "$cs_key" = git_helper ] || SUDO_USER=""
+	if [ -n "${2:-}" ]; then
+		make_work
+		printf '%s\n' "$2" > "$work/setup.conf"
+		put "$work/setup.conf" "$CONF" 644
+	fi
+	if [ "$1" = --ssh-agent ]; then
+		cmd_ssh_agent enable --user "$cs_who"
+		return
+	fi
+	sn_from=$BIN
+	[ ! -f "$PACKAGE_RECORD" ] || ! cmp -s -- "$0" "$PACKAGE_SETUP" || sn_from=${PACKAGE_SETUP%/*}
+	# shellcheck disable=SC2086
+	cmd_install --programs "$sn_from" $1
+}
+# The git helper a failed one took from $BIN is put there again, since an
+# install from a folder has it nowhere else, and the one that follows needs it.
+set_ended() {
+	# What is said before this line is why an install ended.
+	say "the install ends here"
+	if [ "$1" != 0 ] && [ -n "$work" ] && [ -f "$(was_file git-helper)" ] && [ ! -e "$GIT_HELPER" ]; then
+		(put "$(was_file git-helper)" "$GIT_HELPER" 755)
+	fi
+	cleanup
+}
+# The lines of an install's that the person needs, one that warns with its
+# reasons, each of those further in.
+set_shown() {
+	printf '%s\n' "$2" | awk -v want="^guard-setup: ($1): " '/^guard-setup: [^ ]/ { on = $0 ~ want } on'
+}
+
+# set NAME VALUE: change one setting, as guard set does once it has said what
+# changes. Where Guard does not run with it, or nothing can stand in for
+# guardd-linux meanwhile, what was recorded before is installed again.
+cmd_set() {
+	[ $# = 2 ] || usage "set takes a NAME and a VALUE, as guard get shows them"
+	preflight
+	[ -f "$CONF" ] || die "Guard is not installed here by this installer (no $CONF): run install"
+	cmp -s -- "$0" "$BIN/guard-setup" || die "run the installed copy, $BIN/guard-setup, so that what it writes is the installed Guard's"
+	outside_now || die "Guard changes no setting from inside a session, nor while it is not running, so nothing was changed. Run this from your own terminal"
+	cs_key=$(printf '%s\n' "$SETTINGS" | awk -v n="$1" -v v="$2" '$1 == n && $2 == v { print $3 }')
+	[ -n "$cs_key" ] || die "$1 takes no value $2, so nothing was changed: guard get shows the settings, and guard get NAME the values of one"
+	# A file only root can open: whoever can open one can hold its lock.
+	(umask 077 && : >> "$SET_LOCK") && exec 9< "$SET_LOCK" && flock -n 9 || die "another setting is being changed, so nothing was changed: run this again in a moment"
+	for cs_k in $(printf '%s\n' "$SETTINGS" | awk '!seen[$3]++ { print $3 }'); do
+		grep -q "^$cs_k=" "$CONF" || die "this Guard was installed by an earlier version, which recorded no $cs_k, so changing one setting would settle others too. Nothing was changed: upgrade Guard first"
+	done
+	cs_was=$(cat "$CONF")
+	cs_want=$(printf '%s\n' "$SETTINGS" | awk -v n="$1" -v v="$2" '$1 == n && $2 == v { print $4 }')
+	cs_new=$(printf '%s\n' "$SETTINGS" | awk -v n="$1" -v v="$2" '$1 == n && $2 == v { print $5 ($6 == "" ? "" : " " $6) }')
+	if [ "$cs_want" = UID ]; then
+		cs_want=${SUDO_UID:-}
+		cs_who=""
+		! agent_on "$cs_want" || cs_who=$(getent passwd "$cs_want" | cut -d: -f1)
+		[ -n "$cs_who" ] || die "no account of yours is known here, so no SSH agent was made and nothing was changed. Run this with sudo from your own account, or name one: sudo $BIN/guard-setup ssh-agent enable --user NAME"
+	fi
+	# An install that turns the analyser on or off sets the log's level too.
+	if [ "$cs_key" = analyse ]; then
+		cs_level=$(conf_value log_level)
+		if [ "$2" = on ] && [ "$(conf_value analyse)" != on ]; then
+			cs_new="$cs_new --analyse-detector discovery_burst=told"
+			[ "${cs_level:-decisions}" != decisions ] || cs_level=sessions
+		fi
+		cs_new="$cs_new --log-level ${cs_level:-decisions}"
+	fi
+	trap '' HUP INT PIPE TERM
+	no_gap=yes
+	# The inner brackets hold what its exit says too.
+	if cs_said=$( (set_install "$cs_new") 2>&1); then
+		cs_show="NOTE|git configuration"
+		[ "$2" != guard ] || cs_show="$cs_show|warning"
+		set_shown "$cs_show" "$cs_said"
+		[ "$(conf_value "$cs_key")" = "$cs_want" ] || die "$1 is NOT $2: $CONF records $(conf_value "$cs_key")"
+		if [ "$(cat "$CONF")" = "$cs_was" ]; then
+			say "$1 was recorded as $2 already. Guard runs with it, and no setting has changed"
+			return 0
+		fi
+		# The helper is made for the git of the account Guard was installed for.
+		cs_for=""
+		[ "$1 $2" != "git-login guard" ] || cs_for=$(recorded_developer)
+		[ "$cs_for" != "${SUDO_USER:-}" ] || cs_for=""
+		say "$1 is $2 now${cs_for:+ for $cs_for}, and every other setting is kept"
+		[ -z "$cs_for" ] || say "for the git of $(printable "${SUDO_USER:-another account}"), from that account: git config --global credential.helper $GIT_HELPER"
+		return 0
+	fi
+	case $cs_said in
+	*"this run ended before its last step"*) ;;
+	*)
+		printf '%s\n' "$cs_said" >&2
+		die "$1 was not changed, for the reason above"
+		;;
+	esac
+	no_gap=no
+	cs_why=$(printf '%s\n' "$cs_said" | sed -n -e '/^guard-setup: the install ends here$/q' -e 's/^guard-setup: //p' | tail -n 1)
+	case $cs_why in
+	"guardd-linux did not start"* | "guardd-linux is alive"* | "cannot start $UNIT") cs_why="Guard did not start with it" cs_log=". journalctl -u guardd-linux has its last words" ;;
+	"Guard could not keep"*) cs_log=". To change it all the same, install Guard again with $cs_new" ;;
+	esac
+	if cs_again=$( (set_install "" "$cs_was") 2>&1) && [ "$(cat "$CONF")" = "$cs_was" ] && outside_now; then
+		set_shown NOTE "$cs_said$NEWLINE$cs_again" >&2
+		die "$1 was not changed: $cs_why. What it was before is back, and Guard runs${cs_log:-}"
+	fi
+	printf '%s\n' "$cs_said" "$cs_again" >&2
+	die "$1 MAY NOT BE AS IT WAS, AND GUARD MAY BE OFF: what was tried is above, and guard status says what runs"
+}
+
 # The programs installed, for ssh-agent enable and disable: each root's alone
 # down its path, guard-ssh-agent among them for enable, and a guardd-linux
 # that takes the agent's options.
@@ -8276,6 +8434,13 @@ cmd_uninstall() {
 	# folders are still there, holding only its own files.
 	if [ "$cu_ours" = no ] && only_ours "$ETC" && only_ours "$BIN" && only_ours /opt/guard; then
 		cu_ours=yes
+	fi
+	# One left by a start that failed would refuse everyone their files and
+	# sudo, once the hierarchy that tells it who is in a session is gone.
+	if systemctl is-active --quiet "$STAND_IN"; then
+		standing=yes
+		stand_in_end
+		say "stopped $STAND_IN, which stood in for guardd-linux"
 	fi
 	# The notifier first, so that none tells of guardd-linux's stop.
 	cu_notify=$(unsafe_file "$NOTIFY_FILE" yes)
@@ -8485,6 +8650,7 @@ cmd_uninstall() {
 		gone "$AGENT_CLIENTS"
 		secret_items_gone
 		gone "$CONF"
+		rm -f "${SET_LOCK:?}"
 		# What runs cut short left, in Guard's folders and every other
 		# folder put writes into, and in /run.
 		for cu_p in $(leftovers); do
@@ -9118,6 +9284,7 @@ upgrade) cmd_upgrade "$@" ;;
 uninstall) cmd_uninstall "$@" ;;
 status) cmd_status "$@" ;;
 ssh-agent) cmd_ssh_agent "$@" ;;
+set) cmd_set "$@" ;;
 network) cmd_network "$@" ;;
 restart) cmd_restart "$@" ;;
 repair-holds) cmd_repair_holds "$@" ;;
