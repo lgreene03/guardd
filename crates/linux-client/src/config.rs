@@ -2494,6 +2494,49 @@ mod tests {
         }
     }
 
+    /// Each setting `guard get` shows that is a flag here takes the words its
+    /// table gives and no other setting's, is reported by the same word, and is
+    /// at its usual one unless the unit gives it.
+    #[test]
+    fn the_flags_take_the_words_of_guards_table_of_settings() {
+        const NAMES: [&str; 6] = ["connections", "docker", "drives", "records", "searching", "log-detail"];
+        let rows: Vec<Vec<&str>> = include_str!("../../guard/src/settings.tsv").lines().filter(|l| l.starts_with("linux\t")).map(|l| l.split('\t').collect()).collect();
+        let is = |c: &Config, name: &str| {
+            let mut said = ::control::protocol::LinuxOutside::default();
+            crate::report::network_status(&mut said, c.network.switches.network);
+            crate::report::root_sockets_status(&mut said, c.root_sockets);
+            match name {
+                "connections" => said.network,
+                "docker" => said.root_sockets,
+                "drives" => c.volumes.setting.name().to_owned(),
+                "records" => serde_json::to_value(crate::report::traces_word(c.traces)).unwrap().as_str().unwrap().to_owned(),
+                "searching" => c.tripwire.setting.name().to_owned(),
+                _ => c.log_level.name().to_owned(),
+            }
+        };
+        let words: std::collections::BTreeSet<&str> = rows.iter().map(|r| r[5]).collect();
+        for name in NAMES {
+            let of: Vec<&Vec<&str>> = rows.iter().filter(|r| r[1] == name).collect();
+            let flag = of[0][6].split(' ').next().expect("a flag");
+            for word in &words {
+                let mut args = vec!["--enforce", "--default-roots", "--decision-log", "/var/lib/guard-linux/decisions.jsonl", flag, word];
+                if name == "connections" && *word != "off" {
+                    args.extend(["--network-dns-socket", "/run/guard-dns/dns.sock"]);
+                }
+                let taken = match parse(&args) {
+                    Ok(Command::Run(c)) => Some(is(&c, name)),
+                    _ => None,
+                };
+                assert_eq!(taken.as_deref(), of.iter().any(|r| r[5] == *word).then_some(*word), "{args:?}");
+            }
+            let usual = of.iter().find(|r| r[3] == "usual").expect("a usual value")[5];
+            // The unit always gives these two.
+            if !["connections", "log-detail"].contains(&name) {
+                assert_eq!(is(&config(&["--enforce", "--default-roots"]), name), usual, "{name}");
+            }
+        }
+    }
+
     /// R-045's setting is told unless given, off or told once; any other word
     /// is refused, and the help says it.
     #[test]

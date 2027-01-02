@@ -69,6 +69,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 ### Commands and app
 
 - `guard status`, `log`, `coverage`, `self-test`, `exposure`, `tripwire` and `diagnose`.
+- `guard get`, for the settings you may want to change: what each is now, what that means and which are not the usual ones. `guard get NAME` shows one, with the option of the installer’s that changes it. Inside a session it shows none.
 - `guard why`, for a command that failed: what Guard refused in the last ten minutes and how to go on, or the last refusal before that. `sudo guard why` reads the decision log too, and says so where Guard refused nothing in that time.
 - `sudo guard log` shows the pauses and exceptions among the blocks: when each was given, ended or ran out, and for an exception who gave it and what it covers. The decision log records each at every level.
 - The decision log says when each session ended: at every level on Linux, and at the levels `sessions` and `all` on macOS.

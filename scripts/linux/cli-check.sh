@@ -451,6 +451,20 @@ expect "guard status says no exception and no pause apply" "$OUT/status1.txt" "E
 expect "guard status says no notifier watches yet, and that a session can stop one" "$OUT/status1.txt" "Notifier: none is watching for you, so you are told of no block. The desktop session starts guard notify; any session can stop, mask or replace it"
 as_user gcli1 "$GUARD" status --json > "$OUT/status1.json" 2>&1
 expect "guard status --json carries the Linux part" "$OUT/status1.json" '"linux": {'
+as_user gcli1 "$GUARD" get > "$OUT/get1.txt" 2>&1
+expect "guard get shows that connections are not looked at, as installed" "$OUT/get1.txt" "connections  off        usual is told"
+expect "guard get shows the SSH agent left alone, as installed" "$OUT/get1.txt" "ssh-agent    own        usual is guard"
+expect "guard get shows git's settings left alone, as installed" "$OUT/get1.txt" "git-login    own        usual is guard"
+expect "guard get shows that records are refused, as by default" "$OUT/get1.txt" "records      refused"
+expect_not "guard get knows every setting, with no sudo" "$OUT/get1.txt" "not known"
+expect_not "guard get finds guardd-linux running with what was installed" "$OUT/get1.txt" "Guard runs with this now"
+as_user gcli1 "$GUARD" get connections > "$OUT/get-one.txt" 2>&1
+expect "guard get connections says how to change it" "$OUT/get-one.txt" "To change it, install Guard again with --network told or --network on."
+as_user gcli1 "$GUARD" get connections --json > "$OUT/get1.json" 2>&1
+expect_line "guard get --json gives the value guardd-linux runs with" "$OUT/get1.json" '{"observing":false,"settings":[{"name":"connections","value":"off","usual":"told",' '"from":"daemon"'
+as_user gcli1 "$(agent_of gcli1)" -c 'guard get; guard get records; guard get --json' > "$OUT/get-inside.txt" 2>&1
+expect "inside a session, guard get says that no setting is shown" "$OUT/get-inside.txt" "where Guard's settings are not shown"
+if has "$OUT/get-inside.txt" "records" || has "$OUT/get-inside.txt" "--"; then bad "inside a session, guard get gives: $(head -c 600 "$OUT/get-inside.txt")"; else ok "inside a session, guard get names no setting and no option"; fi
 as_user gcli1 "$GUARD" coverage > "$OUT/coverage1.txt" 2>&1
 expect "guard coverage shows the AWS credentials refused" "$OUT/coverage1.txt" "Enforced (R-001)"
 expect "guard coverage shows the SSH agent not guarded" "$OUT/coverage1.txt" "Not guarded: Linux tells Guard of no connect"

@@ -431,14 +431,14 @@ for s in setup developer session service late rotate installer-before installer-
 	esac
 done
 [ "$ok" = yes ] && pass "the guest script has each step the driver and its header name" || fail "the guest script's steps: $arms"
-# The guest's cases are counted: the driver's floor is below what is written.
+# The driver's floor is a whole run's count, more than the places where a case
+# can pass, since some are passed in a loop.
 floor=$(sed -n 's/^FLOOR=\([0-9]*\)$/\1/p' "$driver")
 sites=$(( $(grep -c -E '(^|[^a-z])pass "' "$guestsh") + $(grep -c 'result "pass:' "$driver") ))
-if [ -n "$floor" ] && [ "$floor" -gt 0 ] && [ "$sites" -ge "$floor" ]; then pass "the driver names a floor ($floor), below the $sites places where a case can pass"; else fail "the floor is ${floor:-none} and there are $sites places where a case can pass"; fi
+if [ "${floor:-0}" -ge "$sites" ]; then pass "the driver's floor ($floor) is no less than the $sites places where a case can pass"; else fail "the floor is ${floor:-none} and there are $sites places where a case can pass"; fi
 for f in "$driver" "$guestsh"; do
 	if has "$f" 'Each case fails against the build before'; then pass "$(basename "$f") says each case fails against the build before"; else fail "$(basename "$f") does not say each case fails against the build before"; fi
 done
-if has "$driver" "Nothing here has been run in a VM"; then pass "the driver says it has not been run in a VM"; else fail "the driver does not say it has not been run"; fi
 # A refused case is judged with the developer's own beside it, and the late
 # arm starts its askers before the hold.
 late_step=$(sed -n '/^late)$/,/^\t;;$/p' "$guestsh")

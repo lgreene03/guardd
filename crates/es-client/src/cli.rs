@@ -1926,6 +1926,36 @@ mod tests {
         }
     }
 
+    /// Each setting `guard get` shows that is kept here takes the words its
+    /// table gives and no other setting's, is reported by the same word, and is
+    /// at its usual one where it is left out, but the network layer, which is
+    /// off.
+    #[test]
+    fn the_configuration_takes_the_words_of_guards_table_of_settings() {
+        let rows: Vec<Vec<&str>> = include_str!("../../guard/src/settings.tsv").lines().filter(|l| l.starts_with("macos\t")).map(|l| l.split('\t').collect()).collect();
+        let is = |c: &Config, name: &str| {
+            match name {
+                "connections" => crate::net_tell::switches_reported(&c.network).setting,
+                "drives" => c.volumes.setting.name().to_owned(),
+                "records" => path_lookalike_reported(c.traces, true).to_owned(),
+                "searching" => c.tripwire.setting.name().to_owned(),
+                _ => c.log_level.name().to_owned(),
+            }
+        };
+        let words: std::collections::BTreeSet<&str> = rows.iter().map(|r| r[5]).collect();
+        for name in ["connections", "drives", "records", "searching", "log-detail"] {
+            let of: Vec<&Vec<&str>> = rows.iter().filter(|r| r[1] == name).collect();
+            for word in &words {
+                let section = of[0][4].trim_start_matches('/').split('/').rev().fold(format!("\"{word}\""), |inner, key| format!("{{\"{key}\": {inner}}}"));
+                let json = DAEMON.replace("\"quiet\": true", &format!("\"quiet\": true, {}", &section[1..section.len() - 1]));
+                let taken = from_json(&json).ok().map(|c| is(&c, name));
+                assert_eq!(taken.as_deref(), of.iter().any(|r| r[5] == *word).then_some(*word), "{name} {word}");
+            }
+            let usual = of.iter().find(|r| r[3] == "usual").expect("a usual value")[5];
+            assert_eq!(is(&from_json(DAEMON).unwrap(), name), if name == "connections" { "off" } else { usual }, "{name}");
+        }
+    }
+
     /// Guard's SSH agent proxy, off unless the section names an account:
     /// each account a person's, once, with the agent it fronts if not the
     /// keys' job's, which R-007 must know by its path, so that the late

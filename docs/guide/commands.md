@@ -7,6 +7,7 @@ There are two programs. `guard` is the one you use from day to day. `guard-setup
 | Command | What it does |
 |---|---|
 | `guard status` | Says whether Guard is on, and what is allowed or paused now. It also says how many records Guard knows are missing from its log since it started, if any, and how many it left out on purpose because many came close together. It says neither of these inside an agent’s session, or on Linux where Guard was started without a log of its own. |
+| `guard get` | Shows the [settings](#settings) you may want to change, and what each is now. |
 | `guard why` | After a command failed, shows what Guard refused you in the last ten minutes, the newest three, and how to go on. Where there is none, shows the last one before that, if Guard still holds it. On a Mac it leaves out what Guard refused its own self-test. With `sudo`, it covers every account and reads the decision log too, and only then can it say that Guard refused nothing in that time. With `--json`, `nothing_refused` is `true` for that, and speaks of the last ten minutes alone. Inside an agent’s session it gives no command that allows anything, and nor does `guard log`. |
 | `guard log` | Shows the last 20 things refused or told. `-n 50` shows more, up to 1,000. With `sudo`, it also shows the pauses and exceptions in that time, at most as many as `-n` says. |
 | `guard log --sessions` | Lists the recent sessions, each with a count of what was refused. |
@@ -21,7 +22,27 @@ There are two programs. `guard` is the one you use from day to day. `guard-setup
 | `guard help` | Lists every command. Inside an agent’s session it leaves out those that change what Guard enforces, which are refused there. |
 | `guard --version` | Says which version of the command this is. |
 
-Add `--json` to `status`, `why`, `log`, `coverage`, `self-test`, `exposure` or `network` for output a program can read.
+Add `--json` to `status`, `get`, `why`, `log`, `coverage`, `self-test`, `exposure` or `network` for output a program can read.
+
+## Settings
+
+`guard get` lists the settings you may want to change: what each is now, what that means, and the usual value where yours differs. `guard get records` shows one, with the option that changes it. It asks for no password, and shows nothing inside an agent’s session.
+
+Where the running Guard says what it is set to, that is what you see, and a line says so if the installer recorded something else. For the others you see what was last installed, which does not say that the part is working.
+
+| Name | Values, the usual one first | Option of `install` | What it is about |
+|---|---|---|---|
+| `ssh-agent` | `guard`, `own` | `--ssh-agent`, `--no-ssh-agent` | Who holds your SSH keys. With `own`, Guard cannot limit how a session uses them. |
+| `git-login` | on Linux `guard`, `own` | `--git-helper`, `--no-git-helper` | Linux only. With `guard`, git in a session can use a login stored in a file. With `own`, your git settings are left alone and it cannot, unless `--bind-tools` is on. |
+| `connections` | `told`, `off`; on Linux also `scripts`; on macOS also `on` | `--network` | Connections to new servers. `scripts`, which is `--network on`, refuses install scripts all but their registry. On macOS `on` does the same as `told` and refuses nothing. |
+| `docker` | on Linux `told`, `scripts`, `all` | `--root-sockets` | Linux only. Docker and similar. `scripts` refuses them to install scripts, and `all` to agents too. |
+| `drives` | `told`, `off`; on macOS also `refused` | `--volumes` | USB drives and shared folders, and on macOS folders that sync to a cloud, where only writing counts. `refused` stops only writing there, and only by install scripts and by what a program that other machines can reach starts, not by an agent. |
+| `records` | `refused`, `told`, `off` | `--traces` | Changing shell history, logs and other records. |
+| `searching` | `told`, `paused`, `stopped`, `off` | `--tripwire` | What happens to a session that seems to be searching for a gap. |
+| `analyser` | on Linux `on`, `off`; on macOS `off`, `on` | on Linux `--analyse`; on macOS `--analyse`, `--no-analyse` | The second program that looks through Guard’s log. Turning it on also sets `log-detail` to `all`, and turning it off to `decisions`, unless you give `--log-level` too. |
+| `log-detail` | on Linux `sessions`, `decisions`, `all`; on macOS `decisions`, `sessions`, `all` | `--log-level` | How much the log keeps. At every level that includes your own use of a credential file. On macOS `all` records every program started on the Mac, yours too. |
+
+To change one, install Guard again with its option, as [below](#options-of-install).
 
 ## Changing what is allowed
 
@@ -74,22 +95,15 @@ On a first install, leave an option out to have its usual setting. When you inst
 
 To have the usual settings throughout, remove Guard, which deletes its logs and exceptions, then install it with no options. On macOS, `uninstall --export-history DIR` saves the record of what was stopped first.
 
+The options of `ssh-agent`, `git-login`, `connections`, `docker`, `drives`, `records`, `searching`, `analyser` and `log-detail` are under [Settings](#settings). These are others:
+
 | Option | Values, the usual one first | What it is about |
 |---|---|---|
-| `--network` | `told`, `on`, `off` | Connections to new servers. On Linux, `on` refuses install scripts all but their registry. On macOS it refuses nothing. |
-| `--traces` | `refused`, `told`, `off` | Changing shell history, logs and other records. |
-| `--tripwire` | `told`, `paused`, `stopped`, `off` | What happens to a session that seems to be searching for a gap. |
 | `--remote-sessions` | macOS `told`, Linux `off`; `refused` | Logins over SSH. On Linux either setting makes every such login a session, which cannot use `sudo` or change Guard. **Never turn it on for a Linux machine you reach only over SSH.** On macOS only `refused` stops `sudo`. |
 | `--exposed-sessions` | `told`, `refused`, `off` | What is started by a program that other machines can reach. |
-| `--volumes` | `told`; on macOS also `refused` | USB drives and shared folders. `refused` stops only writing there, and only by install scripts and by what a program that other machines can reach starts, not by an agent. |
 | `--disguise` | `told`, `off` | Files whose names hide what they are. |
-| `--root-sockets` | `told`, `scripts`, `all` | Linux only: Docker and similar. `all` refuses them. |
 | `--bind-tools` | off unless given | On macOS, lets Homebrew’s `gh` use its login in a session, until Homebrew upgrades it: then run `guard-setup bind-tools`, above. On Linux, lets Ubuntu’s `git` and `gh` use theirs, at a cost to debugging on the whole machine. `--no-bind-tools` ends it. |
-| `--no-ssh-agent` | `--ssh-agent` | Keeps your own SSH agent. Guard then cannot limit how a session uses your keys. `--ssh-agent` turns Guard’s on again, on Linux for the account it was installed for. |
-| `--no-git-helper` | `--git-helper` | Linux only: leaves your git settings alone, so git in a session cannot use a login stored in a file. `--git-helper` turns Guard’s helper on again. |
 | `--canaries` | off unless given | Decoy credentials. |
-| `--log-level` | `decisions`, `sessions`, `all` | How much the log keeps. The Linux package starts with `sessions`. On macOS `all` records every program started on the Mac, yours too. |
-| `--analyse` | on macOS given or not; on Linux `on`, `off` | The analyser. Turning it on or off sets the log’s level to what goes with it, on macOS `all` while it is on, unless you give `--log-level`. `--no-analyse` turns it off on macOS. |
 | `--forward-blocks` | off unless given | macOS only: copies each alert to the system’s log, for a company’s collector. |
 
 Each installer has more, described in the comments at the top of `packaging/guard-setup.sh` and `packaging/linux/guard-setup.sh`.

@@ -5530,6 +5530,37 @@ done << EOF
 --bind-tools#--no-bind-tools
 --broker#--no-broker
 EOF
+# The table guard get is built with: an install with no option records each
+# usual value, and each option records what it says.
+# st_at KEY: what is recorded at KEY of the table's.
+st_at() {
+	case "$1" in
+	*\?) if [ -e "$fr/Guard/${1%\?}" ]; then echo there; else echo missing; fi ;;
+	/ssh_agent)
+		if grep -qF '"ssh_agent": {"off": true}' "$fr/Guard/guardd.json"; then
+			echo off
+		elif grep -qF "\"ssh_agent\": {\"accounts\": [{\"uid\": $me}]" "$fr/Guard/guardd.json"; then
+			echo accounts
+		fi
+		;;
+	*) plutil -extract "$(printf '%s' "${1#/}" | tr / .)" raw -o - "$fr/Guard/guardd.json" ;;
+	esac
+}
+st_table="$repo/crates/guard/src/settings.tsv"
+km_root
+km_s="$(SUDO_UID="$me" fake_install)" st_n=0
+while IFS="$(printf '\t')" read -r st_on st_name st_value st_is st_key st_stored st_opt st_says; do
+	[ "$st_on:$st_is" = macos:usual ] || continue
+	st_n=$((st_n + 1))
+	[ "$(st_at "$st_key")" = "$st_stored" ] || bad "guard get's $st_name is usually $st_value, and a first install records $(st_at "$st_key")"
+done < "$st_table"
+while IFS="$(printf '\t')" read -r st_on st_name st_value st_is st_key st_stored st_opt st_says; do
+	[ "$st_on" = macos ] || continue
+	st_n=$((st_n + 1))
+	km_s="$(SUDO_UID="$me" fake_install $st_opt < /dev/null)"
+	[ "$km_s" = 0 ] && [ "$(st_at "$st_key")" = "$st_stored" ] && ok "guard get's $st_name $st_value: $st_opt records it" || bad "$st_opt: status $km_s, records $(st_at "$st_key"), not $st_stored"
+done < "$st_table"
+[ "$st_n" = 27 ] && ok "every value of the table on macOS was tried, and the seven usual ones are a first install's" || bad "the table's values on macOS: $st_n tried, not 27"
 # A list given replaces the whole of the one before.
 km_root
 km_s="$(fake_install --root claude_code:path:/opt/x/agent)$(fake_install --root codex:path:/opt/y/agent)"
