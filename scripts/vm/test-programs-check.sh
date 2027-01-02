@@ -35,9 +35,10 @@ for a in $acts; do
 done
 # Every kind has a case, but prompt, module, audit-changed, firewall-changed and
 # snapshot-deleted, whose programs are Linux's,
-# kernel-name, which Linux alone has, and fetched-javascript, which needs a
+# kernel-name and environment-set, which Linux alone has, owner-changed, which
+# a session must be root for, and fetched-javascript, which needs a
 # runtime the VM has not.
-covered=" $acts $(printf '%s\n' "$named" | tr ' ' '\n' | sed 's/.*://' | tr '\n' ' ') prompt module audit-changed firewall-changed snapshot-deleted kernel-name fetched-javascript "
+covered=" $acts $(printf '%s\n' "$named" | tr ' ' '\n' | sed 's/.*://' | tr '\n' ' ') prompt module audit-changed firewall-changed snapshot-deleted kernel-name environment-set owner-changed fetched-javascript "
 missing=""
 for k in $(sed -n '/pub fn name(self)/,/^    }/p' "$policy" | sed -n 's/^            Class::[A-Za-z]* => "\(.*\)",$/\1/p'); do
 	case "$covered" in
@@ -47,7 +48,7 @@ for k in $(sed -n '/pub fn name(self)/,/^    }/p' "$policy" | sed -n 's/^       
 done
 [ -z "$missing" ] && pass "every kind a Mac can have is run" || fail "no case for:$missing"
 
-singles=$(sed -n '/^cases)/,/^	;;/p' "$guest" | grep -c -e 'pass "' -e '^	hidden_once ')
+singles=$(sed -n '/^cases)/,/^	;;/p' "$guest" | grep -c -e 'pass "' -e '^	hidden_once ' -e '^	untold ')
 offs=$(sed -n '/^off)/,/^	;;/p' "$guest" | grep -c 'pass "')
 floor=$(sed -n 's/^FLOOR=//p' "$driver")
 want=$((($(count "$named") + $(count "$acts")) * 2 + singles + offs + 2))

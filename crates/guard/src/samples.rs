@@ -148,8 +148,21 @@ pub fn sets() -> Vec<Set> {
         (packaged::Kind::Trusted, "/etc/ssl/certs/ca-certificates.crt"),
         (packaged::Kind::Unit, "/usr/lib/systemd/system/x.service"),
         (packaged::Kind::DeviceRule, "/usr/lib/udev/rules.d/99-x.rules"),
+        (packaged::Kind::Program, "/usr/bin/ssh"),
+        (packaged::Kind::AdminProgram, "/usr/sbin/sshd"),
+        (packaged::Kind::Library, "/usr/lib/x86_64-linux-gnu/libc.so.6"),
+        (packaged::Kind::Application, "/opt/google/chrome/chrome"),
+        (packaged::Kind::DesktopEntry, "/usr/share/applications/x.desktop"),
+        (packaged::Kind::LoginScreen, "/etc/login.defs"),
+        (packaged::Kind::Service, "/etc/default/ssh"),
+        (packaged::Kind::BrowserProfile, "/home/dev/.config/google-chrome/Default/Preferences"),
+        (packaged::Kind::Mail, "/home/dev/Mail/inbox"),
+        (packaged::Kind::Packages, "/usr/bin/ssh"),
     ] {
         out.push(set(kind.protected(), &[file], &["open", "create", "delete", "rename"]));
+    }
+    for (kind, file) in [(packaged::Kind::Watcher, "/etc/audit/rules.d/audit.rules"), (packaged::Kind::Backup, "/var/backups/x")] {
+        out.push(set(kind.protected(), &[file], &["delete", "rename"]));
     }
     out.push(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "open", "delete", "truncate", "create", "copy", "clone", "link", "change", bulk::MANY]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["rename", "exchangedata"]), ["rename to /tmp/a.txt".to_owned(), "exchangedata to /tmp/a.txt".to_owned()]));
@@ -164,7 +177,8 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(outside::LAUNCHD, &["/bin/launchctl"], &["launchctl"]), ["launchctl bootstrap gui/501 x.plist".to_owned(), "launchctl submit".to_owned()]));
     out.push(set(outside::LAUNCHD, &["org.freedesktop.systemd1"], &["connect_out"]));
     out.push(set(outside::SCHEDULED, &["/usr/bin/crontab"], &["crontab", "at", "batch"]));
-    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open", "osascript"]), ["open -a Terminal x.command".to_owned(), "osascript -e x".to_owned()]));
+    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open", "osascript", "installer"]), ["open -a Terminal x.command".to_owned(), "osascript -e x".to_owned()]));
+    out.push(with(set(outside::OTHER_APP, &["/usr/bin/open"], &["open"]), ["open vnc://192.0.2.1".to_owned(), "open smb://192.0.2.1/share".to_owned()]));
     out.push(set(outside::OTHER_APP, &["/run/user/1000/bus"], &["connect_out"]));
     out.push(set(outside::OTHER_APP, &["/Users/e2/.docker/run/docker.sock"], &["connect"]));
     out.push(set(outside::PLACE, &["/Users/e2/x/app.sock"], &["delete", "bind", "create", "copy", "clone", "mount", "remount"]));
@@ -174,7 +188,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(prompt::PROMPT, &["/usr/bin/osascript"], &["osascript"]), ["hidden answer".to_owned(), prompt::UNREADABLE.to_owned()]));
     out.push(set(prompt::KEYCHAIN_ITEMS, &["/usr/bin/security"], &["security"]));
     out.push(with(set(prompt::KEYCHAIN_ITEMS, &["/usr/bin/security"], &["security"]), [prompt::ONE_PASSWORD, prompt::LAST_PASSWORD].map(str::to_owned)));
-    out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &["connect"]), net::CLASSES.iter().map(|c| net::reason(*c).to_owned())));
+    out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &["connect"]), net::CLASSES.map(net::reason).into_iter().chain(addressed::KINDS.map(addressed::Kind::reason)).map(str::to_owned)));
     out.push(with(set(net::NETWORK, &["203.0.113.9:443 (exfil.example)"], &[net::SENT]), net::POTS.map(|pot| net::Amount { pot, bytes: 12_600_000 }.args().join(" "))));
     out.push(with(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["task", "suspend", "exec"]), reach::ROUTES.iter().map(|r| r.name().to_owned())));
     out.push(set(reach::PROTECTED, &["/Applications/Notes.app/Contents/MacOS/Notes"], &["trace", "thread"]));
@@ -1389,9 +1403,9 @@ fn rules() -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// Rules whose decisions are never a block: a login to this machine, which has
-/// words of its own in `guard log`, and one only the Windows words use.
-const NEVER_A_BLOCK: [&str; 2] = ["R-025", "R-034"];
+/// The rule whose decisions are never a block: a login to this machine, which
+/// has words of its own in `guard log`.
+const NEVER_A_BLOCK: [&str; 1] = ["R-025"];
 
 /// Every block a daemon could tell of, and more: each rule the policy crate has,
 /// with everything it protects, by every event any feed names.
@@ -1599,8 +1613,8 @@ fn kept_at(path: &str) -> Vec<(&'static str, &'static str)> {
             let files = [guarded_on(p, &path), reads::protected_at_on(p, &path), records::block_protected(p, &path), policy::holds_protected_on(p, &path)];
             out.extend(files.into_iter().flatten().map(|k| (k.rule, k.what)));
             out.extend([persist::planted_on(p, &path), persist::holds_planted_on(p, &path)].into_iter().flatten().map(|k| (persist::RULE, k.what)));
-            out.extend(bundles::of_on(p, &path).map(|_| (persist::RULE, bundles::APPLICATION.what)));
-            out.extend(packaged::kind_on(p, &path).map(|k| (persist::RULE, k.protected().what)));
+            out.extend(bundles::of_on(p, &path).or_else(|| bundles::elsewhere_on(p, &path)).map(|_| (persist::RULE, bundles::APPLICATION.what)));
+            out.extend(packaged::removed_on(p, &path).into_iter().flat_map(|k| [k, k.installed()]).map(|k| (persist::RULE, k.protected().what)));
         }
     }
     out

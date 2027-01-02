@@ -17,9 +17,11 @@
 use browsers::{MACOS_CHROMIUM, MACOS_GECKO};
 use model::{AgentKind, AgentTag, EventKind, StartsAgent, Verdict};
 
+pub mod addressed;
 pub mod agent;
 pub mod broker;
 mod browsers;
+pub use browsers::is_linux_browser;
 pub mod bulk;
 pub mod bundles;
 pub mod canary;
@@ -54,7 +56,6 @@ pub mod reach;
 pub mod records;
 pub mod remote;
 pub mod script;
-pub mod service;
 pub mod settings;
 pub mod system;
 pub mod tamper;

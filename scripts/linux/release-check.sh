@@ -369,7 +369,7 @@ reads:66
 attackcred:85
 attackpersist:44
 rootsession:127
-outside:430
+outside:438
 install:60
 session:251
 ci-ordinary:37
@@ -387,7 +387,7 @@ remote:67
 exposed:59
 content:65
 canaries:20
-network:239
+network:252
 tripwire:48
 signin:39
 netdefault:35
@@ -400,10 +400,10 @@ traces:50
 disguise:40
 credplaces:85
 foldermoves:190
-sysplaces:64
+sysplaces:182
 evasion:56
 traceprogs:45
-programs:90
+programs:117
 devices:60
 behave:50
 agentsfound:110

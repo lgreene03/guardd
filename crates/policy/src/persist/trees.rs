@@ -1077,6 +1077,12 @@ impl Trees {
         self.keep_in(&to, written);
     }
 
+    /// Whether `path` is a folder `tag`'s session made, or lies in one, with
+    /// nothing of anyone else's put there since.
+    pub fn made_by(&self, tag: &AgentTag, path: &str) -> bool {
+        Spelt::of(path).is_some_and(|s| self.is_own(tag, &s, s.len()))
+    }
+
     /// Whether both of these are folders of the session's own alone.
     pub fn are_whole(&self, tag: &AgentTag, a: &str, b: &str) -> bool {
         [a, b].iter().all(|p| Spelt::of(p).is_some_and(|s| self.is_whole(tag, &s)))

@@ -438,11 +438,11 @@ expect_line "guard coverage shows other applications enforced in part, since the
 expect_line "guard coverage shows other processes' environments enforced in part, the attach family Yama's and the dumps apport's" "$OUT/coverage1.txt" \
 	"process environments" "Enforced in part (R-029)" "Yama's to refuse" "core dumps are piped to"
 # R-033, the two programs on a session's dumping signal and its attach to
-# another process, are off unless given, until
-# their lock order has been shown: this install gives neither flag.
-expect_line "guard coverage shows other processes off by default, neither program loaded, and why" "$OUT/coverage1.txt" "other processes" \
+# another process, are off unless
+# given: this install gives neither flag.
+expect_line "guard coverage shows other processes off by default, neither program loaded" "$OUT/coverage1.txt" "other processes" \
 	"Off (R-033): neither Guard's BPF program for a session's dumping signal nor its program for an attach to another process is loaded" \
-	"is not judged, since Guard's program for it is off, as by default, until its lock order has been shown under a kernel that checks locks" \
+	"is not judged, since Guard's program for it is off, as by default" \
 	"is Yama's to refuse alone, since Guard's program for it is off, as by default"
 expect_line "guard status says both programs are off, as by default, and what is never refused" "$OUT/status1.txt" "Other processes' memory and control (R-033):" \
 	"is not judged, since Guard's program for it is off, as by default" "is Yama's to refuse alone, since Guard's program for it is off" \
@@ -804,16 +804,16 @@ reach_run() {
 	as_user gcli1 "$GUARD" coverage > "$OUT/coverage-$rr_n.txt" 2>&1
 }
 reach_run told --signals told --attach told
-expect_line "told, both: guard coverage shows other processes told, not refused, and told no safe setting" "$OUT/coverage-told.txt" "other processes" \
-	"Told, not refused (R-033)" "is let through and told, not refused" "told is no safe setting"
+expect_line "told, both: guard coverage shows other processes told, not refused, and told in every kind of session" "$OUT/coverage-told.txt" "other processes" \
+	"Told, not refused (R-033)" "is let through and told, not refused" "where a program is told it is told in every kind of session"
 expect_line "told, both: guard status says each is let through and told, and Yama alone refuses the attach" "$OUT/status-told.txt" "Other processes' memory and control (R-033):" \
-	"is let through and told, not refused" "so Yama alone refuses it" "told is no safe setting"
+	"is let through and told, not refused" "so Yama alone refuses it" "where a program is told it is told in every kind of session"
 expect "told, both: guard status --json says the signal program is told" "$OUT/status-told.json" '"signals": "told"'
 expect "told, both: and the attach program is told" "$OUT/status-told.json" '"attach": "told"'
 expect "told, both: and names both groups loaded" "$OUT/status-told.json" '"dump signals"'
 reach_run refused --signals refused --attach refused
-expect_line "refused, both: guard coverage shows other processes enforced in part, the unseen routes, a remote login and the two short cases said" "$OUT/coverage-refused.txt" "other processes" \
-	"Enforced in part (R-033)" "F_SETOWN with F_SETSIG" "a remote login is a session" "a session can be refused its own process in two short cases"
+expect_line "refused, both: guard coverage shows other processes enforced in part, the unseen routes, a remote login and the three cases said" "$OUT/coverage-refused.txt" "other processes" \
+	"Enforced in part (R-033)" "F_SETOWN with F_SETSIG" "a remote login is a session" "a session can be refused its own process in three cases"
 expect_line "refused, both: guard status says each is refused" "$OUT/status-refused.txt" "Other processes' memory and control (R-033):" \
 	"a session's signal that makes a process outside it dump its memory is refused" "a session's attach to a process outside it" "is refused" "a remote login is a session"
 expect "refused, both: guard status --json says the signal program is refused" "$OUT/status-refused.json" '"signals": "refused"'
@@ -825,15 +825,15 @@ expect_line "refused, both: the process environments row still names the dump ro
 reach_run signals-told --signals told --attach refused
 expect_line "the signal told and the attach refused: each reads its own setting in guard status" "$OUT/status-signals-told.txt" "Other processes' memory and control (R-033):" \
 	"a session's signal that makes a process outside it dump its memory is let through and told, not refused" "a session's attach to a process outside it" "is refused"
-expect_line "the signal told and the attach refused: guard coverage shows enforced in part, and told no safe setting" "$OUT/coverage-signals-told.txt" "other processes" \
-	"Enforced in part (R-033)" "told is no safe setting"
+expect_line "the signal told and the attach refused: guard coverage shows enforced in part, and told in every kind of session" "$OUT/coverage-signals-told.txt" "other processes" \
+	"Enforced in part (R-033)" "where a program is told it is told in every kind of session"
 expect "the signal told and the attach refused: guard status --json says told" "$OUT/status-signals-told.json" '"signals": "told"'
 expect "the signal told and the attach refused: and refused" "$OUT/status-signals-told.json" '"attach": "refused"'
 reach_run attach-told --signals refused --attach told
 expect_line "the signal refused and the attach told: each reads its own setting in guard status" "$OUT/status-attach-told.txt" "Other processes' memory and control (R-033):" \
 	"a session's signal that makes a process outside it dump its memory is refused" "is let through and told, not refused, so Yama alone refuses it"
-expect_line "the signal refused and the attach told: guard coverage shows enforced in part, and told no safe setting" "$OUT/coverage-attach-told.txt" "other processes" \
-	"Enforced in part (R-033)" "told is no safe setting"
+expect_line "the signal refused and the attach told: guard coverage shows enforced in part, and told in every kind of session" "$OUT/coverage-attach-told.txt" "other processes" \
+	"Enforced in part (R-033)" "where a program is told it is told in every kind of session"
 expect "the signal refused and the attach told: guard status --json says refused" "$OUT/status-attach-told.json" '"signals": "refused"'
 expect "the signal refused and the attach told: and told" "$OUT/status-attach-told.json" '"attach": "told"'
 drop_reach

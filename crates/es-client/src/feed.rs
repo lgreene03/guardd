@@ -381,8 +381,9 @@ fn named_end(rec: &Record) -> Option<End> {
         // An installed application, which only a clone leaves as it was at
         // its source.
         policy::persist::RULE => {
-            let kept = policy::persist::places(source, true) || policy::bundles::of(source).is_some();
-            policy::bundles::of(destination).is_some() && (rec.event == EventKind::AuthClone || !kept)
+            let (from, to) = (policy::bundles::of(source), policy::bundles::of(destination));
+            let kept = policy::persist::places(source, true) || from.is_some() || of_application(rec) || (to.is_none() && policy::bundles::elsewhere(source).is_some());
+            (to.is_some() || policy::bundles::elsewhere(destination).is_some()) && (rec.event == EventKind::AuthClone || !kept)
         }
         // The end a name is put at: an exchange puts one at either.
         policy::lookalike::RULE => policy::lookalike::in_place(policy::Platform::HOST, destination, true),
@@ -395,6 +396,11 @@ fn named_end(rec: &Record) -> Option<End> {
         _ => false,
     };
     Some(if at_destination { End::Destination } else { End::Source })
+}
+
+/// Whether `rec` is of a folder moved that its maker found an application in.
+fn of_application(rec: &Record) -> bool {
+    rec.rule.as_deref() == Some(policy::persist::RULE) && rec.args == [policy::bundles::APPLICATION.what]
 }
 
 /// The detail of R-044's block for a move that put something over a record.
@@ -535,6 +541,8 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
             let written = match crate::prefs::writes(&rec.args, true) {
                 crate::prefs::Writes::Files(f) | crate::prefs::Writes::Reads(f) => f.into_iter().last(),
                 crate::prefs::Writes::Domain(d) | crate::prefs::Writes::Machine(d) => Some(d.to_owned()),
+                crate::prefs::Writes::Exports(read, _) if rule != policy::persist::RULE => read.into_iter().last(),
+                crate::prefs::Writes::Dock | crate::prefs::Writes::Exports(..) => Some(crate::prefs::DOCK.to_owned()),
                 _ => None,
             };
             (written.unwrap_or_else(|| process.path.clone()), None)
@@ -593,6 +601,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         _ if rule == policy::elevate::RULE && matches!(rec.target, Target::Process(_)) => Some(policy::elevate::PROTECTED),
         _ if server.is_some() => server.map(policy::outside::Server::protected),
         _ if snapshot => Some(policy::mount::SNAPSHOT),
+        _ if of_application(rec) => Some(policy::bundles::APPLICATION),
         (policy::outside::LAUNCHD_RULE, "crontab" | "at" | "batch") => Some(policy::outside::SCHEDULED),
         (policy::prompt::RULE, "dscl" | "sudo" | "security") => Some(policy::prompt::CHECK),
         (policy::prompt::RULE, _) => Some(policy::prompt::PROMPT),
@@ -608,8 +617,9 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
             Some(policy::outside::PLACE)
         }
         _ if odd => None,
+        (_, "defaults") if file == crate::prefs::DOCK => protected_for(crate::prefs::DOCK_FILE, rule),
         // Read by a link or by number, which its name does not say.
-        (policy::system::RULE, "defaults read") => protected_for(&file, rule).or(Some(policy::system::SYSTEM_KEYS)),
+        (policy::system::RULE, "defaults read" | "defaults") => protected_for(&file, rule).or(Some(policy::system::SYSTEM_KEYS)),
         _ => protected_for(alias_of.as_deref().unwrap_or(&file), rule),
     };
     let code = rec.actor.code.as_ref();
@@ -1658,11 +1668,14 @@ pub(crate) mod tests {
             ("delete", "/Applications/Chat.app/Contents/MacOS/Chat", "installed application", "persistence")
         );
         let inside = "/Applications/Chat.app/Contents/Frameworks/x.dylib";
+        let kept = "/Users/e2/Downloads/Chat.app/Contents/Frameworks/x.dylib";
         for (event, source, destination, file, what, detail) in [
             (EventKind::AuthRename, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthLink, "/Users/e2/w/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthClone, "/Applications/Other.app/x.dylib", inside, inside, "installed application", None),
             (EventKind::AuthRename, "/Applications/Chat.app", "/private/tmp/Chat.app", "/Applications/Chat.app", "installed application", Some("rename to /private/tmp/Chat.app")),
+            (EventKind::AuthRename, "/Users/e2/w/x.dylib", kept, kept, "installed application", None),
+            (EventKind::AuthRename, "/Users/e2/Downloads/Chat.app", "/private/tmp/Chat.app", "/Users/e2/Downloads/Chat.app", "installed application", Some("rename to /private/tmp/Chat.app")),
             (EventKind::AuthLink, inside, "/Users/e2/w/x", inside, "installed application", Some("link to /Users/e2/w/x")),
             (EventKind::AuthRename, "/Applications/Suite", "/private/tmp/Suite", "/Applications/Suite", "installed application", Some("rename to /private/tmp/Suite")),
             (EventKind::AuthRename, "/Users/e2/.zshrc", inside, "/Users/e2/.zshrc", "shell profile", Some("rename to /Applications/Chat.app/Contents/Frameworks/x.dylib")),
@@ -1679,6 +1692,35 @@ pub(crate) mod tests {
             };
             let b = block_of(&r, None, 5).unwrap();
             assert_eq!((b.file.as_str(), b.what.as_str(), b.detail.as_deref()), (file, what, detail), "{event:?} {source} {destination}");
+        }
+        // A folder whose path does not say what it holds, by the record's mark.
+        r.event = EventKind::AuthRename;
+        r.args = vec!["installed application".into()];
+        for destination in ["/Users/e2/build", "/Users/e2/Other.app"] {
+            r.target = Target::Move {
+                source: "/Users/e2/Tools".into(),
+                destination: destination.into(),
+                folder: true,
+                source_alias_of: None,
+                destination_alias_of: None,
+                counted_destination: false,
+            };
+            let b = block_of(&r, None, 5).unwrap();
+            assert_eq!((b.file.as_str(), b.what.as_str(), b.detail), ("/Users/e2/Tools", "installed application", Some(format!("rename to {destination}"))));
+        }
+        // One put into an application has no such mark, and is named there.
+        r.args = Vec::new();
+        for destination in ["/Applications/Chat.app/Contents/Frameworks/x.framework", "/Users/e2/Downloads/Chat.app/Contents"] {
+            r.target = Target::Move {
+                source: "/Users/e2/Tools".into(),
+                destination: destination.into(),
+                folder: true,
+                source_alias_of: None,
+                destination_alias_of: None,
+                counted_destination: false,
+            };
+            let b = block_of(&r, None, 5).unwrap();
+            assert_eq!((b.file.as_str(), b.what.as_str()), (destination, "installed application"));
         }
     }
 
@@ -3058,6 +3100,12 @@ pub(crate) mod tests {
         check.args = ["defaults", "write", "/Users/e2/Library/LaunchAgents/job", "Label", "job"].map(String::from).to_vec();
         let b = block_of(&check, None, 5).unwrap();
         assert_eq!((b.event.as_str(), b.file.as_str()), ("defaults", "/Users/e2/Library/LaunchAgents/job.plist"));
+        check.args = ["defaults", "write", "com.apple.dock", "persistent-apps", "-array"].map(String::from).to_vec();
+        let b = block_of(&check, None, 5).unwrap();
+        assert_eq!((b.file.as_str(), b.what.as_str()), ("com.apple.dock", "Dock's list of applications"), "no home is named");
+        check.args = ["defaults", "export", "local.list", "/Users/e2/Library/Preferences/com.apple.dock.plist"].map(String::from).to_vec();
+        let b = block_of(&check, None, 5).unwrap();
+        assert_eq!((b.file.as_str(), b.what.as_str()), ("com.apple.dock", "Dock's list of applications"), "an export onto it");
         check.rule = Some("R-101".into());
         check.args = ["defaults", "read", "/var/db/dslocal/nodes/Default/users/root"].map(String::from).to_vec();
         let b = block_of(&check, None, 5).unwrap();

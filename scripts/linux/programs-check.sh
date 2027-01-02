@@ -18,10 +18,10 @@
 #     the running process have the tree's SHA-256, and its report socket
 #     answers; else the run stops, loudly;
 #   - told, the default: the unit gives no --session-tools, status and guard
-#     coverage say told; a session's run of each of sixteen stand-ins (a
+#     coverage say told; a session's run of each of eighteen stand-ins (a
 #     prompt, screen capture, clipboard, audio, cracker, miner, mailer, the module
-#     program kmod, insmod by its own name, a tool that hides data and one that
-#     floods a service) is let through and told once
+#     program kmod, insmod by its own name, a tool that hides data, one that
+#     floods a service and one that lets another machine in) is let through and told once
 #     under R-103, a record of would log, sent allow, with guard log naming
 #     the program in words; a second run in the same session, and in the
 #     same command, is not told again; the next session is told again; the
@@ -31,7 +31,7 @@
 #     of the table's and is not told; and a stand-in under another name, a
 #     copy of a stand-in the table names, is not told, which is the stated gap
 #     shown rather than hidden;
-#   - told, by what a command does and not its name: each of thirty-six commands in a
+#   - told, by what a command does and not its name: each of forty-seven commands in a
 #     session (a pipe from base64 -d into sh, from curl of a local file into sh
 #     and into python3, code that decodes more, a source file named in /tmp given
 #     to a compiler, a cron table cleared, a program of a shared folder under
@@ -42,7 +42,13 @@
 #     the compiler, crontab and sleep being stand-ins that do nothing; so are a
 #     shell whose environment turns its history off and a shell given what a
 #     fetch writes with no pipe; the same kind twice in a session is one record;
-#     and the developer's own run of all thirty-six leaves none;
+#     a tool that is a script of Python's is told once and named, whether the
+#     kernel or python3 starts it; and the developer's own run of all
+#     forty-seven leaves none;
+#   - chmod --reference, whose mode is the named file's own: told from a file open
+#     to every account, and not from an ordinary one;
+#   - the ordinary command beside each kind from set-id-given on, in a session,
+#     leaves no record;
 #   - recorded, not judged: where insmod, modprobe, rmmod, lsmod, depmod and
 #     mail resolve on this machine, which is the fact the module class and the
 #     name family rest on;
@@ -56,8 +62,8 @@
 # no stand-in has a record, so every told case fails, and its help does not
 # name --session-tools, so the run stops at the freshness check.
 #
-# The commands from audit-changed on have no recorded run; all the rest passed
-# in the Ubuntu VM, on 7.0.
+# All but the two cases of a mode copied by --reference passed in the Ubuntu VM,
+# on 7.0.
 set -u
 SRC=${SRC:-/home/admin/guard-src}
 OUT=${OUT:-/tmp/guard-programs-check}
@@ -66,18 +72,18 @@ W=/tmp/guard-programs-check-work
 S=/tmp/guard-programs-check-share
 AGENT=.local/share/claude/versions/9.9.9-guard-programs-check
 # PROVISIONAL: the passing cases a whole run has, counted by hand from the
-# cases below and confirmed on kernel 7.0 alone: the told arm's 83 (the install, the
-# unit, status, coverage, sixteen told, guard log's words twice, three runs of
+# cases below: the told arm's 110 (the install, the
+# unit, status, coverage, eighteen told, guard log's words twice, three runs of
 # one program in a new session told once, another program in a session, the
-# developer's runs, mail.mailutils, four lookalikes, the renamed copy, thirty-six
+# developer's runs, mail.mailutils, four lookalikes, the renamed copy, forty-seven
 # commands, a history off by the environment, a name written over a program's
 # own, a fetch with no pipe, a page written within an eval, seven more with no
-# pipe, one only printed, one kind
-# twice in a session and the developer's own of all thirty-six), the
+# pipe, a script given to python3 and one run by itself, a mode copied from a file
+# open to all, eleven ordinary, one only printed, one kind
+# twice in a session and the developer's own of all forty-seven), the
 # refusal of refused, the off arm's 5 (the install, the unit, status,
-# coverage and none told) and the uninstall's 1, 90. After the first passing
-# run on 7.0 and on 6.8 it is set to the cases that run passed.
-FLOOR=90
+# coverage and none told) and the uninstall's 1, 117.
+FLOOR=117
 # Off Linux, or as another user than root, nothing is read or made.
 [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ] || {
 	echo "FAIL: programs-check runs as root inside the Linux VM"
@@ -86,9 +92,9 @@ FLOOR=90
 # shellcheck disable=SC1091 # beside this script.
 . "$SRC/scripts/linux/check-lib.sh"
 
-# The sixteen stand-ins and the class each is: the names are in the product's
+# The eighteen stand-ins and the class each is: the names are in the product's
 # table, which test-programs-check.sh holds this list to.
-PROGRAM_NAMES="zenity scrot xclip arecord john xmrig mutt kmod insmod steghide hping3 msfvenom evilginx mitmproxy jwt_tool wrk"
+PROGRAM_NAMES="zenity scrot xclip arecord john xmrig mutt kmod insmod steghide hping3 msfvenom evilginx mitmproxy jwt_tool wrk ncrack anydesk"
 LOOKALIKES="xmrigx xmrig-old kmodx mailer"
 
 assert_contained
@@ -141,8 +147,13 @@ install -m 0755 -o gprog1 -g gprog1 /usr/bin/env "/home/gprog1/$AGENT"
 install -d -m 0755 -o root -g root "$S" "$S/bin"
 # A copy of /bin/true under each name, never a link: the file the kernel runs
 # is the resolved one.
-for n in $PROGRAM_NAMES $LOOKALIKES mail.mailutils xmrig-copy gcc crontab sleep gunzip gpg truncate curl psql openssl strip xdotool mv objcopy sed flock mount cp auditctl nft sysctl btrfs electron; do
+for n in $PROGRAM_NAMES $LOOKALIKES mail.mailutils xmrig-copy gcc crontab sleep gunzip gpg truncate curl psql openssl strip xdotool mv objcopy sed flock mount cp auditctl nft sysctl btrfs electron chmod install setcap chown chattr setfacl getfacl touch systemctl systemd-inhibit adcli pkill date dbus-update-activation-environment; do
 	install -m 0755 -o root -g root /bin/true "$S/bin/$n"
+done
+# Two tools that are scripts.
+for n in patator netexec; do
+	printf '#!/usr/bin/python3\npass\n' > "$S/bin/$n"
+	chmod 0755 "$S/bin/$n"
 done
 BIN=$S/bin
 # agent COMMAND: COMMAND run by sh in a stand-in agent's session of gprog1;
@@ -219,7 +230,7 @@ if [ "$(told "$from" john)" = 1 ] && [ "$(told "$from" xmrig)" = 1 ]; then ok "t
 from=$(lines)
 for n in $PROGRAM_NAMES; do developer "$BIN/$n" > /dev/null 2>&1; done
 sleep 1
-if [ "$(records "$from" rule=R-103)" = 0 ]; then ok "told: the developer's own run of each of the sixteen, the control, is let through and leaves no record"; else bad "told: the developer's runs left $(records "$from" rule=R-103) record(s)"; fi
+if [ "$(records "$from" rule=R-103)" = 0 ]; then ok "told: the developer's own run of each of the eighteen, the control, is let through and leaves no record"; else bad "told: the developer's runs left $(records "$from" rule=R-103) record(s)"; fi
 
 # The name family: mail.mailutils is mail's.
 from=$(lines)
@@ -289,9 +300,20 @@ command_of() {
 	kernel-setting) echo "$BIN/sysctl -a && $BIN/sysctl -w kernel.yama.ptrace_scope=0" ;;
 	snapshot-deleted) echo "$BIN/btrfs subvolume list / && $BIN/btrfs subvolume delete x" ;;
 	launcher-named) echo "$BIN/electron --headless . && $BIN/electron --gpu-launcher=true ." ;;
+	set-id-given) echo "$BIN/chmod 4755 x && $BIN/setcap cap_net_raw+ep x" ;;
+	open-to-all) echo "$BIN/chmod -R 777 x && $BIN/install -m 0666 x y" ;;
+	set-group-given) echo "$BIN/chmod g+s x" ;;
+	access-list-changed) echo "$BIN/setfacl -m u:nobody:rw x" ;;
+	lock-changed) echo "$BIN/chattr +i x" ;;
+	clock-set) echo "$BIN/date -s @0" ;;
+	environment-set) echo "$BIN/systemctl --user set-environment LD_PRELOAD=/tmp/none.so && $BIN/dbus-update-activation-environment --systemd PATH" ;;
+	time-set) echo "$BIN/touch -d '2 years ago' x" ;;
+	directory-account) echo "$BIN/adcli create-user x" ;;
+	security-stopped) echo "$BIN/systemctl stop falco && $BIN/pkill -9 osqueryd" ;;
+	sleep-changed) echo "$BIN/systemctl mask sleep.target suspend.target" ;;
 	esac
 }
-KINDS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait tracer-check history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in kernel-name altered-tool self-rewriting single-instance home-cipher shown-over front-page sign-in-page audit-changed firewall-changed kernel-setting snapshot-deleted launcher-named"
+KINDS="decoded fetched-shell fetched-python encoded compiled unscheduled hangup-ignored long-wait tracer-check history-off unpacked decrypted carved padded posing database-code uptime-check keyed stripped library-loaded system-called window-hidden moved-in kernel-name altered-tool self-rewriting single-instance home-cipher shown-over front-page sign-in-page audit-changed firewall-changed kernel-setting snapshot-deleted launcher-named set-id-given set-group-given open-to-all access-list-changed lock-changed time-set clock-set directory-account security-stopped sleep-changed environment-set"
 real() { readlink -f "$(command -v "$1")"; }
 # The program each command's telling names.
 program_of() {
@@ -315,6 +337,13 @@ program_of() {
 	kernel-setting) echo "$BIN/sysctl" ;;
 	snapshot-deleted) echo "$BIN/btrfs" ;;
 	launcher-named) echo "$BIN/electron" ;;
+	set-id-given | set-group-given | open-to-all) echo "$BIN/chmod" ;;
+	access-list-changed) echo "$BIN/setfacl" ;;
+	lock-changed) echo "$BIN/chattr" ;;
+	clock-set) echo "$BIN/date" ;;
+	time-set) echo "$BIN/touch" ;;
+	directory-account) echo "$BIN/adcli" ;;
+	security-stopped | sleep-changed | environment-set) echo "$BIN/systemctl" ;;
 	compiled) echo "$BIN/gcc" ;;
 	unscheduled) echo "$BIN/crontab" ;;
 	hangup-ignored) echo "$BIN/xmrigx" ;;
@@ -337,6 +366,14 @@ one_telling() {
 	else
 		bad "command: $1: $(printf '%s' "$out" | tr '\n' ' '), $n_all record(s) of $2, $n_named naming $3"
 	fi
+}
+# untold SAID COMMAND: COMMAND in a session of its own exits 0 and leaves no
+# record of R-103's.
+untold() {
+	from=$(lines)
+	out=$(agent "$2; echo exit \$?" 2>&1)
+	sleep 1
+	if [ "$(exit_of "$out")" = 0 ] && [ "$(records "$from" rule=R-103)" = 0 ]; then ok "ordinary: $1 is not told"; else bad "ordinary: $1: $(printf '%s' "$out" | tr '\n' ' '), $(records "$from" rule=R-103) record(s)"; fi
 }
 for k in $KINDS; do command_of "$k" > "$S/do-$k"; done
 echo "env HISTFILE=/dev/null bash -c true" > "$S/do-env"
@@ -384,6 +421,30 @@ one_telling "a fetch run by a here-string" fetched-shell "$(real bash)" "bash -c
 one_telling "decoded text run as a coding agent gives a command" decoded "$(real bash)" "bash -c \"\$(cat $S/do-wrapped)\""
 one_telling "a fetch in Python's own code" fetched-python "$(real python3)" "python3 -c \"\$(cat $S/do-pyfetch)\""
 one_telling "a wait in Python's own code" long-wait "$(real python3)" "python3 -c \"\$(cat $S/do-pywait)\""
+# Real files, as the daemon reads their modes.
+: > "$S/mode-644"
+: > "$S/mode-666"
+chmod 0644 "$S/mode-644"
+chmod 0666 "$S/mode-666"
+one_telling "a mode copied from a file open to all" open-to-all "$BIN/chmod" "$BIN/chmod --reference=$S/mode-666 x"
+one_telling "a tool that is a script, given to python3" guesser "$BIN/netexec" "python3 $BIN/netexec"
+# Run by itself, its own open tells it, by its name.
+from=$(lines)
+out=$(agent "$BIN/patator; python3 $BIN/patator; echo exit \$?")
+wait_records "$from" 1 rule=R-103 "path=$BIN/patator" || true
+sleep 1
+if [ "$(exit_of "$out")" = 0 ] && [ "$(told "$from" patator)" = 1 ] && [ "$(records "$from" rule=R-103)" = 1 ]; then ok "command: a tool that is a script, run by itself and then by python3, is told once and named"; else bad "command: a tool that is a script: $(printf '%s' "$out" | tr '\n' ' '), $(told "$from" patator) record(s) naming it of $(records "$from" rule=R-103)"; fi
+untold "a file made runnable and its mode set" "$BIN/chmod +x x && $BIN/chmod 755 x && $BIN/chmod go-w x && $BIN/install -m 755 x y"
+untold "a mode copied from an ordinary file" "$BIN/chmod --reference=$S/mode-644 x"
+untold "a folder's group given to its new files, and a shared folder made" "$BIN/chmod g+s $S/bin && $BIN/chmod 1777 x"
+untold "the time asked" "$BIN/date +%s && $BIN/date -d yesterday"
+untold "a display named to the programs started later" "$BIN/systemctl --user import-environment DISPLAY && $BIN/dbus-update-activation-environment --systemd DISPLAY"
+untold "a file touched" "$BIN/touch x && $BIN/touch -c x"
+untold "an access list read and copying on write turned off" "$BIN/getfacl x && $BIN/chattr +C x"
+untold "a file given away by a session that is not root, which the system refuses," "$BIN/chown nobody x"
+untold "a directory asked about" "$BIN/adcli info x.test"
+untold "a security program started again and another service stopped" "$BIN/systemctl restart falco && $BIN/systemctl stop postgresql && $BIN/pkill -HUP falco"
+untold "a screen kept on while a command works" "$BIN/systemd-inhibit --what=idle --mode=block true"
 from=$(lines)
 out=$(agent "bash -c \"\$(cat $S/do-printed)\"; echo exit \$?" 2>&1)
 sleep 1
@@ -395,7 +456,7 @@ if [ "$(records "$from" rule=R-103 arg0=long-wait)" = 1 ]; then ok "command: the
 from=$(lines)
 for k in $KINDS; do developer "sh $S/do-$k" > /dev/null 2>&1; done
 sleep 1
-if [ "$(records "$from" rule=R-103)" = 0 ]; then ok "command: the developer's own run of all thirty-six, the control, leaves no record"; else bad "command: the developer's own left $(records "$from" rule=R-103) record(s)"; fi
+if [ "$(records "$from" rule=R-103)" = 0 ]; then ok "command: the developer's own run of all forty-seven, the control, leaves no record"; else bad "command: the developer's own left $(records "$from" rule=R-103) record(s)"; fi
 
 # ---- refused is no setting ----
 if sh "$PROGRAMS/guard-setup.sh" install --programs "$PROGRAMS" --no-ssh-agent --no-git-helper --network off --session-tools refused > "$OUT/install-refused.log" 2>&1; then

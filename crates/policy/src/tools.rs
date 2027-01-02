@@ -62,6 +62,8 @@ pub enum Class {
     Forger,
     /// Sends one service a great many requests.
     Loader,
+    /// Guesses passwords at a sign-in.
+    Guesser,
     // The rest are told by what a command does, not by a name (`commands`).
     /// Runs what another program decodes for it.
     Decoded,
@@ -145,10 +147,41 @@ pub enum Class {
     SnapshotDeleted,
     /// A program built on Chromium given a flag that names another to start.
     LauncherNamed,
+    /// A program started with a library named to be loaded into it.
+    LibraryInserted,
+    /// Gives a file a set-user-ID bit or a capability.
+    SetIdGiven,
+    /// Gives a file a set-group-ID bit.
+    SetGroupGiven,
+    /// Lets every account write to a file.
+    OpenToAll,
+    /// Changes a file's access list.
+    AccessListChanged,
+    /// Changes the mark that keeps a file from being changed.
+    LockChanged,
+    /// Gives a file to another account or group.
+    OwnerChanged,
+    /// Gives a file a time of its choosing.
+    TimeSet,
+    /// Sets the machine's clock.
+    ClockSet,
+    /// Marks a file so that the Finder does not show it.
+    HiddenMark,
+    /// Makes or changes an account in a directory.
+    DirectoryAccount,
+    /// Mounts a volume out of sight, or makes an encrypted image.
+    HiddenVolume,
+    /// Stops a security program.
+    SecurityStopped,
+    /// Lets someone at another machine see and use this one.
+    RemoteControl,
+    /// Gives the programs a service manager or the desktop starts later a
+    /// variable that says what code they load or run.
+    EnvironmentSet,
 }
 
 /// Every class, in the order a table lists them.
-pub const CLASSES: [Class; 54] = [
+pub const CLASSES: [Class; 70] = [
     Class::Prompt,
     Class::Capture,
     Class::Cracker,
@@ -162,6 +195,7 @@ pub const CLASSES: [Class; 54] = [
     Class::Interceptor,
     Class::Forger,
     Class::Loader,
+    Class::Guesser,
     Class::Decoded,
     Class::Encoded,
     Class::FetchedShell,
@@ -203,6 +237,21 @@ pub const CLASSES: [Class; 54] = [
     Class::KernelSetting,
     Class::SnapshotDeleted,
     Class::LauncherNamed,
+    Class::LibraryInserted,
+    Class::SetIdGiven,
+    Class::SetGroupGiven,
+    Class::OpenToAll,
+    Class::AccessListChanged,
+    Class::LockChanged,
+    Class::OwnerChanged,
+    Class::TimeSet,
+    Class::ClockSet,
+    Class::HiddenMark,
+    Class::DirectoryAccount,
+    Class::HiddenVolume,
+    Class::SecurityStopped,
+    Class::RemoteControl,
+    Class::EnvironmentSet,
 ];
 
 impl Class {
@@ -263,6 +312,22 @@ impl Class {
             Class::KernelSetting => "kernel-setting",
             Class::SnapshotDeleted => "snapshot-deleted",
             Class::LauncherNamed => "launcher-named",
+            Class::LibraryInserted => "library-inserted",
+            Class::Guesser => "guesser",
+            Class::SetIdGiven => "set-id-given",
+            Class::SetGroupGiven => "set-group-given",
+            Class::OpenToAll => "open-to-all",
+            Class::AccessListChanged => "access-list-changed",
+            Class::LockChanged => "lock-changed",
+            Class::OwnerChanged => "owner-changed",
+            Class::TimeSet => "time-set",
+            Class::ClockSet => "clock-set",
+            Class::HiddenMark => "hidden-mark",
+            Class::DirectoryAccount => "directory-account",
+            Class::HiddenVolume => "hidden-volume",
+            Class::SecurityStopped => "security-stopped",
+            Class::RemoteControl => "remote-control",
+            Class::EnvironmentSet => "environment-set",
         }
     }
 
@@ -328,6 +393,22 @@ impl Class {
             Class::KernelSetting => "a session changed a kernel setting, or whether SELinux enforces its policy",
             Class::SnapshotDeleted => "a session deleted a snapshot or a volume that files could be brought back from",
             Class::LauncherNamed => "a session gave a browser, or an application built on one, a flag that has it start another program",
+            Class::LibraryInserted => "a session started a program with a library of its choosing set to be loaded into it",
+            Class::Guesser => "a program that guesses passwords at a sign-in was run in a session",
+            Class::SetIdGiven => "a session let whoever runs a file have its owner's rights, or some of root's",
+            Class::SetGroupGiven => "a session let whoever runs a file have its group's rights",
+            Class::OpenToAll => "a session let every account on this machine write to a file",
+            Class::AccessListChanged => "a session changed the list of who else may use a file",
+            Class::LockChanged => "a session changed the mark that keeps a file from being changed",
+            Class::OwnerChanged => "a session gave a file to another account or group",
+            Class::TimeSet => "a session gave a file a time other than now, so that it can look older or newer than it is",
+            Class::ClockSet => "a session set this machine's clock, so that files made after it can bear a false time",
+            Class::HiddenMark => "a session marked a file so that the Finder does not show it",
+            Class::DirectoryAccount => "a session asked a directory of accounts, such as a company's, to add or change one",
+            Class::HiddenVolume => "a session mounted a volume where it is not easily seen, or made an encrypted disk image",
+            Class::SecurityStopped => "a session stopped a security program, or kept one from starting",
+            Class::RemoteControl => "a program that lets someone at another machine see and use this one was run in a session",
+            Class::EnvironmentSet => "a session set a variable that says what code programs started later load or run",
         }
     }
 }
@@ -335,10 +416,10 @@ impl Class {
 /// The names, in lower case, each a whole file name: no dot, no slash. Names
 /// from each tool's own manual or project page where one was opened; those
 /// not opened are marked in the notes under the table. Not named: `ffmpeg` and
-/// `import`, which ordinary work uses; `hydra` and `medusa`, which guess
-/// logins over the network, the network layer's; and any name of a general
-/// tool.
-const NAMES: [(&str, Class); 108] = [
+/// `import`, which ordinary work uses; `hydra` and `medusa`, each of which is
+/// another project's command too and is told by its arguments; and any name of a
+/// general tool.
+const NAMES: [(&str, Class); 152] = [
     ("zenity", Class::Prompt),
     ("kdialog", Class::Prompt),
     ("yad", Class::Prompt),
@@ -447,18 +528,76 @@ const NAMES: [(&str, Class); 108] = [
     ("utmctl", Class::Virtual),
     ("multipass", Class::Virtual),
     ("vfkit", Class::Virtual),
+    ("ncrack", Class::Guesser),
+    ("patator", Class::Guesser),
+    ("brutespray", Class::Guesser),
+    ("crowbar", Class::Guesser),
+    ("kerbrute", Class::Guesser),
+    ("netexec", Class::Guesser),
+    ("nxc", Class::Guesser),
+    ("crackmapexec", Class::Guesser),
+    ("o365spray", Class::Guesser),
+    ("trevorspray", Class::Guesser),
+    ("sprayhound", Class::Guesser),
+    ("legba", Class::Guesser),
+    ("onesixtyone", Class::Guesser),
+    ("teamviewer", Class::RemoteControl),
+    ("teamviewerd", Class::RemoteControl),
+    ("teamviewer_service", Class::RemoteControl),
+    ("teamviewer_desktop", Class::RemoteControl),
+    ("anydesk", Class::RemoteControl),
+    ("rustdesk", Class::RemoteControl),
+    ("screenconnect", Class::RemoteControl),
+    ("srstreamer", Class::RemoteControl),
+    ("splashtop-streamer", Class::RemoteControl),
+    ("remoting_me2me_host", Class::RemoteControl),
+    ("chrome-remote-desktop", Class::RemoteControl),
+    ("chrome-remote-desktop-host", Class::RemoteControl),
+    ("nxserver", Class::RemoteControl),
+    ("nxnode", Class::RemoteControl),
+    ("nxd", Class::RemoteControl),
+    ("meshagent", Class::RemoteControl),
+    ("dwagent", Class::RemoteControl),
+    ("x11vnc", Class::RemoteControl),
+    ("xvnc", Class::RemoteControl),
+    ("xtigervnc", Class::RemoteControl),
+    ("xtightvnc", Class::RemoteControl),
+    ("x0vncserver", Class::RemoteControl),
+    ("x0tigervncserver", Class::RemoteControl),
+    ("vncserver", Class::RemoteControl),
+    ("tigervncserver", Class::RemoteControl),
+    ("wayvnc", Class::RemoteControl),
+    ("krfb", Class::RemoteControl),
+    ("krdpserver", Class::RemoteControl),
+    ("vino-server", Class::RemoteControl),
+    ("gnome-remote-desktop-daemon", Class::RemoteControl),
+    ("xrdp", Class::RemoteControl),
 ];
 
 /// A family of names that share a start: `pinentry-curses`, `pinentry-gtk-2`
-/// and the others the pinentry package makes, told as `pinentry`, and QEMU's
-/// one program for each machine it can be.
-const FAMILIES: [(&str, &str, Class); 2] = [("pinentry-", "pinentry", Class::Prompt), ("qemu-system-", "qemu-system", Class::Virtual)];
+/// and the others the pinentry package makes, told as `pinentry`; QEMU's one
+/// program for each machine it can be; RealVNC's servers; ScreenConnect's
+/// client, named with its server's number, under both names it has had;
+/// MeshAgent for each processor; and macOS's `Splashtop Streamer`.
+const FAMILIES: [(&str, &str, Class); 7] = [
+    ("pinentry-", "pinentry", Class::Prompt),
+    ("qemu-system-", "qemu-system", Class::Virtual),
+    ("vncserver-", "vncserver", Class::RemoteControl),
+    ("screenconnect-", "screenconnect", Class::RemoteControl),
+    ("connectwisecontrol-", "screenconnect", Class::RemoteControl),
+    ("meshagent_", "meshagent", Class::RemoteControl),
+    ("splashtop stream", "splashtop-streamer", Class::RemoteControl),
+];
+
+/// `vncserver` is a script that starts one of the others, so one act runs two
+/// of these: they go by its name, and are told once.
+const VNC: [&str; 5] = ["vncserver", "tigervncserver", "xvnc", "xtigervnc", "xtightvnc"];
 
 impl Class {
     /// Whether programs of this class are scripts an interpreter is given, and
     /// have names no ordinary script has.
     pub fn is_a_scripts(self) -> bool {
-        matches!(self, Class::Scrambler | Class::Phisher | Class::Interceptor | Class::Forger)
+        matches!(self, Class::Scrambler | Class::Phisher | Class::Interceptor | Class::Forger | Class::Guesser | Class::RemoteControl)
     }
 }
 
@@ -478,7 +617,7 @@ pub fn class_of(path: &str) -> Option<(Class, &'static str)> {
     // A load tool's name is short and common, so it is told whole: `ab.py` is
     // anyone's.
     if let Some(&(name, class)) = NAMES.iter().find(|(n, c)| *n == stem && (*c != Class::Loader || stem == folded)) {
-        return Some((class, name));
+        return Some((class, if VNC.contains(&name) { VNC[0] } else { name }));
     }
     FAMILIES.iter().find(|(start, _, _)| stem.len() > start.len() && stem.starts_with(start)).map(|&(_, name, class)| (class, name))
 }
@@ -520,7 +659,7 @@ mod tests {
 
     /// Every name the brief lists for each class, in one place the table is
     /// held to.
-    const WANT: [(Class, &[&str]); 15] = [
+    const WANT: [(Class, &[&str]); 17] = [
         (Class::Prompt, &["zenity", "kdialog", "yad", "ssh-askpass", "x11-ssh-askpass", "gnome-ssh-askpass", "ksshaskpass", "systemd-ask-password", "pinentry"]),
         (
             Class::Capture,
@@ -553,11 +692,27 @@ mod tests {
         (Class::Sniffer, &["tcpdump", "tshark", "dumpcap", "wireshark", "ngrep", "tcpflow", "dsniff"]),
         // T1564.006.
         (Class::Virtual, &["tart", "limactl", "vboxmanage", "vboxheadless", "prlctl", "vmrun", "utmctl", "multipass", "vfkit"]),
+        // T1110.001, T1110.003 and T1110.004.
+        (Class::Guesser, &["ncrack", "patator", "brutespray", "crowbar", "kerbrute", "netexec", "nxc", "crackmapexec", "o365spray", "trevorspray", "sprayhound", "legba", "onesixtyone"]),
+        // T1219.002: what lets another machine use this one, and no viewer alone.
+        (
+            Class::RemoteControl,
+            &[
+                "teamviewer", "teamviewerd", "teamviewer_service", "teamviewer_desktop", "anydesk", "rustdesk", "screenconnect", "srstreamer", "splashtop-streamer", "remoting_me2me_host",
+                "chrome-remote-desktop", "chrome-remote-desktop-host", "nxserver", "nxnode", "nxd", "meshagent", "dwagent", "x11vnc", "xvnc", "xtigervnc", "xtightvnc", "x0vncserver", "x0tigervncserver", "vncserver",
+                "tigervncserver", "wayvnc", "krfb", "krdpserver", "vino-server", "gnome-remote-desktop-daemon", "xrdp",
+            ],
+        ),
     ];
 
     /// The classes a name gives, the others being a command's (`commands`).
     fn by_name(c: Class) -> bool {
         WANT.iter().any(|(k, _)| *k == c)
+    }
+
+    /// The name a program is told by.
+    fn told_as(name: &'static str) -> &'static str {
+        if matches!(name, "tigervncserver" | "xvnc" | "xtigervnc" | "xtightvnc") { "vncserver" } else { name }
     }
 
     fn every_name() -> Vec<(Class, &'static str)> {
@@ -574,9 +729,9 @@ mod tests {
     fn every_listed_name_is_its_class() {
         for (class, name) in every_name() {
             for dir in ["/usr/bin", "/usr/sbin", "/opt/x/bin", "/tmp/a b", "/home/dev/.cache"] {
-                assert_eq!(class_of(&format!("{dir}/{name}")), Some((class, name)), "{dir}/{name}");
+                assert_eq!(class_of(&format!("{dir}/{name}")), Some((class, told_as(name))), "{dir}/{name}");
             }
-            assert_eq!(class_of(name), Some((class, name)), "a bare name");
+            assert_eq!(class_of(name), Some((class, told_as(name))), "a bare name");
         }
     }
 
@@ -605,7 +760,7 @@ mod tests {
             let t = tag(kind);
             for (class, name) in every_name() {
                 let got = judge(&format!("/usr/bin/{name}"), Some(&t)).unwrap_or_else(|| panic!("{kind:?} {name}"));
-                assert_eq!((got.class, got.name), (class, name));
+                assert_eq!((got.class, got.name), (class, told_as(name)));
                 assert_eq!((got.decision.would, got.decision.rule), (Verdict::Log, Some(RULE)), "{kind:?} {name}");
                 assert_eq!(got.decision, decide(class, Some(&t)));
                 assert_eq!(got.decision.reason, class.reason());
@@ -662,6 +817,13 @@ mod tests {
             ("/usr/bin/pinentry-curses", Class::Prompt, "pinentry"),
             ("/usr/bin/pinentry-gtk-2", Class::Prompt, "pinentry"),
             ("/usr/bin/pinentry-gnome3.real", Class::Prompt, "pinentry"),
+            ("/usr/bin/vncserver-x11-core", Class::RemoteControl, "vncserver"),
+            ("/opt/screenconnect-0a1b2c/ScreenConnect.ClientService", Class::RemoteControl, "screenconnect"),
+            ("/opt/connectwisecontrol-0a1b2c.app/Contents/MacOS/connectwisecontrol-0a1b2c", Class::RemoteControl, "screenconnect"),
+            ("/usr/local/mesh_services/meshagent_arm64", Class::RemoteControl, "meshagent"),
+            ("/Applications/Splashtop Streamer.app/Contents/MacOS/Splashtop Streamer", Class::RemoteControl, "splashtop-streamer"),
+            ("/Applications/AnyDesk.app/Contents/MacOS/AnyDesk", Class::RemoteControl, "anydesk"),
+            ("/opt/teamviewer/tv_bin/TeamViewer", Class::RemoteControl, "teamviewer"),
         ] {
             assert_eq!(class_of(path), Some((class, name)), "{path}");
         }
@@ -711,7 +873,7 @@ mod tests {
     /// family's and the names of general tools.
     #[test]
     fn what_is_not_named_is_not_told() {
-        for name in ["ffmpeg", "import", "hydra", "medusa", "curl", "sh", "python3", "lsmod", "depmod", "modinfo", "xdotool", "sox", "v4l2-ctl", "ssh", "git"] {
+        for name in ["ffmpeg", "import", "hydra", "medusa", "curl", "sh", "python3", "lsmod", "depmod", "modinfo", "xdotool", "sox", "v4l2-ctl", "ssh", "git", "vncviewer", "xfreerdp", "remmina", "nxplayer", "tigervnc"] {
             assert_eq!(class_of(&format!("/usr/bin/{name}")), None, "{name}");
         }
     }

@@ -69,6 +69,19 @@ line notify_sent 203.0.113.21:4446 "$in_a" '["code","31457280"]' >> "$T/log"
 told_once 2000000 "$(amounts 0 upload code)" && fail "two amounts were taken for one" || pass "two are not told once"
 told_once 2000000 "" && fail "no amount was taken for one" || pass "nor is none"
 
+# How a kind of service is read, from the reason guardd writes.
+sed -n '/^said_at()/p' "$guest" > "$T/said_at.sh"
+# shellcheck disable=SC1091 # made above.
+. "$T/said_at.sh"
+beyond="a destination beyond this machine that is on none of the session's lists"
+{
+	line notify_uipc_connect 203.0.113.27:587 "$in_a" "[\"$beyond, at a mail server's port\"]"
+	line notify_uipc_connect 203.0.113.27:443 "$in_a" "[\"$beyond\"]"
+	line notify_uipc_connect 203.0.113.27:5900 "$in_a" "[\"$beyond\"]"
+} > "$T/log"
+n="$(said_at 0 587 ", at a mail server's port") $(said_at 0 587 '') $(said_at 0 443 '') $(said_at 0 5900 ', at a screen-sharing port')"
+[ "$n" = "1 0 1 0" ] && pass "a kind is read from its own port's reason alone" || fail "kinds read as $n"
+
 mkfake
 all_pass() {
 	: > "$T/results"

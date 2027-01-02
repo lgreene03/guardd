@@ -10,6 +10,8 @@
 #   - one opened and closed at once, by a program that has ended since, told as
 #     surely, twenty in a row and one behind two thousand others too; and where
 #     a program that uses macOS's own network frameworks connects;
+#   - one to a port that makes a service plain, such as a mail server's, told
+#     as that in each session, and one to a web server's as any new address;
 #   - one to this machine's own loopback, and to its own address, not told;
 #   - one to a package host, at an address the guest's own hosts file gives it,
 #     recorded and not told, and one to a host that takes uploads told once for
@@ -33,10 +35,10 @@ set -eu
 # The passing cases a whole run has, counted from guest/connections.sh by
 # test-connections-check.sh (two for each of 3 cases, two let through, the
 # script, the count, a burst, one abandoned, one unconnected, one
-# disguised, a look-up, a flood, a program with no socket, an exec, six of
+# disguised, three of kinds of service, a look-up, a flood, a program with no socket, an exec, six of
 # amounts, three of package hosts, three of words, the cost, two of many descriptors, two off) and here (the daemon
 # runs and holds the watch, 1; the uninstall left nothing, 1).
-FLOOR=37
+FLOOR=40
 
 # shellcheck disable=SC1091 # beside this script.
 . "$(dirname "$0")/check-lib.sh"

@@ -2102,10 +2102,10 @@ mod tests {
     #[test]
     fn a_credential_made_after_a_flood_is_kept() {
         // Each as its program writes it, which the rules' own list has not.
-        let spelt = ["Maildir", "Documents", "Mail", "Monero", ".config/Bitwarden", ".config/Bitwarden CLI", ".config/Signal", ".config/Slack", ".config/Exodus", ".config/Ledger Live", ".config/Element", ".config/1Password", ".local/share/TelegramDesktop"];
+        let spelt = ["Maildir", "Documents", "Monero", ".config/Bitwarden", ".config/Bitwarden CLI", ".config/Signal", ".config/Slack", ".config/Exodus", ".config/Ledger Live", ".config/Element", ".config/1Password", ".local/share/TelegramDesktop"];
         for place in [".config/google-chrome", ".mozilla/firefox", ".ssh"] {
             let mut f = Files::new();
-            f.at.retain(|p, _| ![".aws", "Maildir", "Documents", "Mail"].iter().any(|gone| p.starts_with(&full(gone))));
+            f.at.retain(|p, _| ![".aws", "Maildir", "Documents"].iter().any(|gone| p.starts_with(&full(gone))));
             f.registry = Registry::new();
             f.walk(HOME);
             f.flood(place, 1_900);

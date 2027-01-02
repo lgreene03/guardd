@@ -21,12 +21,11 @@
 //! `/proc/PID/fd`, read in read mode too; a session's own
 //! environment, inherited at its start, which is its own; the attach
 //! family, `ptrace`, `/proc/PID/mem`, `process_vm_readv` and `pidfd_getfd`,
-//! which Yama judges at its scope until a program of Guard's on that check
-//! is built, waiting for a kernel with lockdep to settle the lock order
-//! it would take: Yama refuses every session only at 3, since at 1 and 2
-//! it lets through a caller
-//! holding `CAP_SYS_PTRACE` in the target's user namespace, as the account
-//! does in every namespace it made (`security/yama/yama_lsm.c`,
+//! which Guard's attach program (R-033) judges only where it is asked for
+//! (`--attach`, off by default), and Yama otherwise, at its scope: Yama refuses
+//! every session only at 3, since at 1 and 2 it lets through a caller holding
+//! `CAP_SYS_PTRACE` in the target's user namespace, as the account does in
+//! every namespace it made (`security/yama/yama_lsm.c`,
 //! `security/commoncap.c`, Linux 6.8), and at 1 a process that named any
 //! tracer; a core dump of a process outside the session, which holds its
 //! environment, since a process of the account may raise another's core

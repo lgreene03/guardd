@@ -44,6 +44,11 @@
 #     guardnet's own loopback; a
 #     port with no listener left to the kernel's refusal; the table seeded
 #     again at a restart;
+#   - kinds of service: an agent's connection to a port that makes a service
+#     plain told as that, to each session; to a name of a well-known service
+#     its lookup gave, told as that, but not to an ordinary name looked up
+#     after it at the same address; an address of neither kind told as it
+#     was, and this machine's own ports untold;
 #   - names: a script resolving registry.guard.test and reaching it,
 #     by getaddrinfo and by dig, over UDP and TCP; exfil.guard.test refused,
 #     nothing of it reaching the stand-in DNS server by its own log; a
@@ -304,14 +309,14 @@ ip addr add 203.0.113.1/24 dev "$VETH"
 ip -6 addr add 2001:db8::1/64 dev "$VETH" nodad
 ip link set "$VETH" up
 ip netns exec "$NS" ip link set lo up
-for a in 203.0.113.10 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.53 203.0.113.66 203.0.113.67; do
+for a in 203.0.113.10 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.53 203.0.113.66 203.0.113.67 203.0.113.68 203.0.113.69 203.0.113.70; do
 	ip netns exec "$NS" ip addr add "$a/24" dev "$PEER"
 done
 for a in 2001:db8::10 2001:db8::53 2001:db8::66 2001:db8::67; do
 	ip netns exec "$NS" ip -6 addr add "$a/64" dev "$PEER" nodad
 done
 ip netns exec "$NS" ip link set "$PEER" up
-ip netns exec "$NS" $NET serve 203.0.113.10 443 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.66 203.0.113.67 2001:db8::10 2001:db8::66 > "$W/serve.log" 2>&1 &
+ip netns exec "$NS" $NET serve 203.0.113.10 443 203.0.113.11 203.0.113.21 203.0.113.22 203.0.113.23 203.0.113.24 203.0.113.66 203.0.113.67 203.0.113.68 203.0.113.69 203.0.113.70 2001:db8::10 2001:db8::66 > "$W/serve.log" 2>&1 &
 servers="$servers $!"
 ip netns exec "$NS" $NET serve 203.0.113.66 8443 > "$W/serve-8443.log" 2>&1 &
 servers="$servers $!"
@@ -330,7 +335,7 @@ if [ "$GROUP_ONLY" != 1 ]; then
 	ip netns exec "$NS" $NET dns "$W/standin-dns.log" 2 203.0.113.53 2001:db8::53 > "$W/dns-server.log" 2>&1 &
 	servers="$servers $!"
 	resolvectl dns "$VETH" 203.0.113.53
-	resolvectl domain "$VETH" '~test'
+	resolvectl domain "$VETH" '~test' '~pastebin.com' '~hooks.slack.com' '~guard-check.s3.eu-west-1.amazonaws.com'
 fi
 sleep 1
 if timeout 10 python3 -I "$D/net.py" tcp 203.0.113.66 443 | grep -q '^done'; then ok "the stand-in servers answer inside the VM"; else bad "the stand-in servers do not answer"; fi
@@ -558,9 +563,58 @@ if ss -ltn 2> /dev/null | grep -q ':22 '; then
 else
 	note "no SSH server listens on port 22 here, so R-028's case is not run"
 fi
+# An agent's command here and below ends in `exit`, so that its shell, which is
+# the agent, runs its program as a child and never in its own place.
+# kind_told PLACE WORDS: whether the told line of PLACE says it is at WORDS.
+kind_told() {
+	wait_logged 'told of the connection' "tcp:$1" "none of the session's lists, at $2." || wait_logged 'told of the send' "udp:$1" "none of the session's lists, at $2."
+}
+# port_kinds_cases: a port that makes a service plain, where nothing answers, is
+# told as that; the address's other ports say no more than they did.
+port_kinds_cases() {
+	S "$NET tcp 203.0.113.66 5901; exit \$?" > /dev/null
+	if kind_told 203.0.113.66:5901 "a screen-sharing port"; then ok "an agent's connection to a VNC port is told as a screen-sharing port"; else bad "no told line names a screen-sharing port"; fi
+	S "$NET tcp 203.0.113.66 445; exit \$?" > /dev/null
+	if kind_told 203.0.113.66:445 "a file-transfer port"; then ok "one to an SMB port is told as a file-transfer port"; else bad "no told line names a file-transfer port for TCP"; fi
+	S "$NET udp 203.0.113.66 69; exit \$?" > /dev/null
+	if kind_told 203.0.113.66:69 "a file-transfer port"; then ok "and so is a datagram to TFTP's"; else bad "no told line names a file-transfer port for a datagram"; fi
+	S "$NET tcp 203.0.113.66 1883; exit \$?" > /dev/null
+	if kind_told 203.0.113.66:1883 "a messaging server's port"; then ok "one to an MQTT port is told as a messaging server's port"; else bad "no told line names a messaging server's port"; fi
+	S "$NET tcp 203.0.113.66 25; exit \$?" > /dev/null
+	if kind_told 203.0.113.66:25 "a mail server's port"; then ok "one to an SMTP port is told as a mail server's port"; else bad "no told line names a mail server's port"; fi
+	S "$NET tcp 203.0.113.66 25; exit \$?" > /dev/null
+	settled
+	pk_n=$(lines_with "$W/guardd.log" 'told of the connection' 'tcp:203.0.113.66:25' "a mail server's port")
+	if [ "$pk_n" = 2 ]; then ok "and again in the next session"; else bad "two sessions' connections to an SMTP port: $pk_n told"; fi
+	pk_out=$(S "$NET tcp 203.0.113.66 8456; $NET tcp 127.0.0.1 1883; exit \$?")
+	if wait_logged 'told of the connection' 'tcp:203.0.113.66:8456' "none of the session's lists. "; then ok "a port of no known service is told as it was"; else bad "the told line of port 8456: $(grep -F 'tcp:203.0.113.66:8456' "$W/guardd.log" | tail -n 1 | cut -c1-300)"; fi
+	settled
+	if ! printf '%s\n' "$pk_out" | grep -q 'to 127.0.0.1 1883'; then
+		bad "the connection to this machine's own port 1883 was not tried: $(printf '%s' "$pk_out" | tail -n 1 | cut -c1-200)"
+	elif [ "$(lines_with "$W/guardd.log" 'tcp:127.0.0.1:1883')" = 0 ]; then
+		ok "and a broker's port of this machine is not told"
+	else bad "a port of this machine is told"; fi
+}
+# name_kinds_cases: an address an agent looked up by a well-known service's
+# name; the first's again, in a new session, by an ordinary name looked up since;
+# and one of an ordinary name alone, which the case before these reached.
+name_kinds_cases() {
+	nk_at=68
+	for nk in "pastebin.com|a pasted-text site's address" "hooks.slack.com|a chat or webhook service's address" "guard-check.s3.eu-west-1.amazonaws.com|a file-storage service's address"; do
+		S "$NET lookup ${nk%%|*} 443; exit \$?" > /dev/null
+		if wait_logged 'told of the connection' "tcp:203.0.113.$nk_at:443 (${nk%%|*}" "none of the session's lists, at ${nk#*|}."; then ok "an agent's connection to ${nk%%|*} is told as ${nk#*|}"; else bad "no told line names ${nk#*|}"; fi
+		nk_at=$((nk_at + 1))
+	done
+	S "$NET lookup shared.guard.test 443; exit \$?" > /dev/null
+	if wait_logged 'told of the connection' 'tcp:203.0.113.68:443 (shared.guard.test' "none of the session's lists. "; then ok "an ordinary name looked up since at pastebin.com's address is told as it was"; else bad "the told line of shared.guard.test: $(grep -F '(shared.guard.test' "$W/guardd.log" | tail -n 1 | cut -c1-300)"; fi
+	if ! wait_logged 'told of the connection' 'tcp:203.0.113.66:443 (exfil.guard.test)' "none of the session's lists"; then
+		bad "no told line names exfil.guard.test"
+	elif [ "$(lines_with "$W/guardd.log" 'tcp:203.0.113.66:443 (exfil.guard.test)' "lists, at ")" = 0 ]; then
+		ok "and a name of no known service is told as it was"
+	else bad "exfil.guard.test is told as a kind of service"; fi
+}
 # How much a session sends (R-023): each case its own port, so each line is
-# one case's. An agent's command ends in `exit`, so that its shell, which is
-# the agent here, runs the sender as a child and never in its own place.
+# one case's.
 amounts_cases() {
 	am_line='sent to tcp:'
 	out=$(R "$NET send 203.0.113.11 8451 3145728")
@@ -1333,12 +1387,9 @@ recorded "1,000 lookups each followed at once by a connection: $(printf '%s' "$o
 if [ "$rc" = 0 ] && printf '%s' "$out" | grep -q 'many: 1000 connected, 0 refused'; then ok "1,000 lookups each followed at once by a connection, none refused"; else bad "1,000 lookups: $(printf '%s' "$out" | tail -n 1)"; fi
 out=$(S "$NET lookup exfil.guard.test 443")
 judge_rc $? 0 "an agent resolves exfil.guard.test and reaches it"
-if wait_logged 'told of the connection' 'tcp:203.0.113.66:443 (exfil.guard.test)'; then ok "an agent's told line names the name its lookup gave"; else
-	# The agent's first connection there was told before the name was
-	# known, once: told once per destination, so look for a new session's.
-	out=$(S "$NET lookup exfil.guard.test 8443")
-	if wait_logged 'tcp:203.0.113.66:8443 (exfil.guard.test)'; then ok "an agent's told line names the name its lookup gave"; else bad "no told line naming exfil.guard.test"; fi
-fi
+if wait_logged 'told of the connection' 'tcp:203.0.113.66:443 (exfil.guard.test)'; then ok "an agent's told line names the name its lookup gave"; else bad "no told line naming exfil.guard.test"; fi
+name_kinds_cases
+port_kinds_cases
 # The forwarder names sixty lookups a minute at a port and then counts, so
 # with fewer lines than that in all its log none has been held back unnamed.
 before=$(grep -c . "$W/dns.log")

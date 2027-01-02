@@ -71,6 +71,18 @@ for s in $(sed -n 's/^[[:space:]]*step \([a-z-]*\)$/\1/p' "$driver"); do
 	grep -q "^$s)\$" "$guest" || missing="$missing $s"
 done
 [ -z "$missing" ] && pass "every step the driver runs is one the guest has" || fail "the guest has no step:$missing"
+# The libraries step's commands, judged by what a session runs in it: each
+# thing refused to a script is told for an agent and done by the developer.
+libraries=$(sed -n '/^libraries)$/,/^	;;$/p' "$guest")
+missing=""
+for c in "as_rule guard script-app-elsewhere script" "as_rule guard script-library script" "as_exec script-dock script" \
+	"as_rule guard script-app-holder script" "as_exec script-package script" "told_times agent-app-holder 1 R-013" \
+	"told_times agent-app-elsewhere 1 R-013" "told_times agent-library 1 R-013" "told_times agent-dock 1 R-013" "told_times agent-package 1 R-018" \
+	"told_times agent-app-downloaded 0 R-013" "told_times agent-library-project 0 R-013" "told_times agent-dock-look 0 R-013" "told_times agent-package-asked 0 R-018" \
+	"as works developer-app-elsewhere dev" "as works developer-library dev" "as works developer-dock dev"; do
+	printf '%s\n' "$libraries" | grep -q -F "	$c " || missing="$missing, $c"
+done
+[ -z "$missing" ] && grep -q '^step libraries$' "$driver" && pass "the libraries step has each refusal, each telling, its ordinary work and the developer's own" || fail "the libraries step is not run or has no:${missing#,}"
 grep -q '^step bulk-endings$' "$driver" && pass "the driver runs the bulk-endings step" || fail "the driver does not run the bulk-endings step"
 # What the step and the driver look for, as the product writes it at its limit.
 renames_limit=$(sed -n 's/^pub const RENAMES: usize = \([0-9]*\);$/\1/p' "$root/crates/policy/src/bulk.rs")

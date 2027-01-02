@@ -9,7 +9,7 @@
 use control::tripwire::Offer;
 use model::{AgentTag, ProcessToken};
 use policy::commands::{self, FileUse, Pipes, Ran, Saved};
-use policy::tools::Class;
+use policy::tools::{self, Class};
 
 use crate::procfs::{Image, Reader};
 
@@ -39,6 +39,9 @@ pub struct Told {
 pub struct Seen {
     pub run: Run,
     classes: Vec<Class>,
+    /// The kind an interpreter's script is of by its name, that name as the
+    /// table has it, and the script.
+    script: Option<(Class, &'static str, String)>,
     end: Option<(commands::End, u64)>,
     file: Option<FileUse>,
 }
@@ -62,12 +65,23 @@ pub fn look(reader: &impl Reader, token: ProcessToken, starter: ProcessToken, im
     if still_its && commands::edits_a_file(&ran) && commands::rewrites_its_starter(&ran, &reader.first_args(starter.key.pid)) {
         classes.push(Class::SelfRewriting);
     }
+    // The script's own open tells its name, where the kernel opens it to run it;
+    // `python3 patator.py` is a run that only its arguments show.
+    let script = ran.script.and_then(|s| tools::class_of(s).filter(|(class, _)| class.is_a_scripts()).map(|(class, name)| (class, name, s.to_owned())));
+    if commands::gives_away(&ran, true) && reader.users(pid).is_some_and(|((_, effective), _)| effective == 0) {
+        classes.push(Class::OwnerChanged);
+    }
+    let mode = |path: &str| reader.mode(path);
+    classes.extend(commands::copies_a_mode(&ran, image.cwd.as_deref(), mode));
+    if commands::groups_only_folders(&ran, image.cwd.as_deref(), mode) {
+        classes.retain(|c| *c != Class::SetGroupGiven);
+    }
     let end = commands::end_of(&ran).and_then(|e| Some((e, reader.pipe(pid, e.fd())?)));
     // As it was named, since a fetch's file is known by the name it was given.
     let file = commands::file_use(&Ran { script: image.script.as_deref(), ..ran }, image.cwd.as_deref());
-    (!classes.is_empty() || end.is_some() || file.is_some()).then(|| {
+    (!classes.is_empty() || script.is_some() || end.is_some() || file.is_some()).then(|| {
         let by = if still_its { reader.exe(starter.key.pid) } else { None };
-        Seen { run: Run { token, start: reader.alive(pid).map(|a| a.start), starter, by, path: image.path.clone() }, classes, end, file }
+        Seen { run: Run { token, start: reader.alive(pid).map(|a| a.start), starter, by, path: image.path.clone() }, classes, script, end, file }
     })
 }
 
@@ -81,7 +95,6 @@ pub struct Commands {
     pub offer: Option<Offer>,
     pipes: Pipes<(Run, AgentTag)>,
     saved: Saved,
-    told: policy::persist::Told,
     ready: Vec<Told>,
     /// Whether a fault in reading a command has been said.
     faulted: bool,
@@ -106,24 +119,25 @@ impl Commands {
     }
 
     /// An exec in the session `tag`: what it tells, and what the pipe it is on
-    /// tells of the program that runs what comes through it.
-    pub fn add(&mut self, seen: Seen, tag: AgentTag) {
-        let Seen { run, classes, end, file } = seen;
-        for class in classes {
-            self.tell(class, (run.clone(), tag.clone()));
+    /// tells of the program that runs what comes through it. `told` is what each
+    /// session was told, by kind or by a program's name.
+    pub fn add(&mut self, seen: Seen, tag: AgentTag, told: &mut policy::persist::Told) {
+        let Seen { run, classes, script, end, file } = seen;
+        if let Some((class, name, path)) = script {
+            self.tell(told, name, class, (Run { path, ..run.clone() }, tag.clone()));
         }
-        if let Some(class) = file.and_then(|f| self.saved.seen(&tag, f)) {
-            self.tell(class, (run.clone(), tag.clone()));
+        for class in classes.into_iter().chain(file.and_then(|f| self.saved.seen(&tag, f))) {
+            self.tell(told, class.name(), class, (run.clone(), tag.clone()));
         }
         if let Some((end, pipe)) = end
             && let Some((class, who)) = self.pipes.seen(pipe, end, (run, tag), |_, _| true)
         {
-            self.tell(class, who);
+            self.tell(told, class.name(), class, who);
         }
     }
 
-    fn tell(&mut self, class: Class, (run, tag): (Run, AgentTag)) {
-        if self.told.first(&tag.session, class.name()) {
+    fn tell(&mut self, told: &mut policy::persist::Told, key: &str, class: Class, (run, tag): (Run, AgentTag)) {
+        if told.first(&tag.session, key) {
             self.ready.push(Told { run, tag, class });
         }
     }

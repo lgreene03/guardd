@@ -68,7 +68,7 @@ pub const MAPS: [MapSpec; 30] = [
     // judged by its stamp or a window with no cgroup, the process's, least
     // recently used forgotten; and the programs' counts, per CPU.
     spec("budget", "BPF_MAP_TYPE_LRU_HASH", 16, 16, 4096),
-    spec("counts", "BPF_MAP_TYPE_PERCPU_ARRAY", 4, 8, 6),
+    spec("counts", "BPF_MAP_TYPE_PERCPU_ARRAY", 4, 8, 8),
     // Each session's refusals past its budget, by the budget's key and the
     // place refused, counted for the tripwire, which the daemon reads and
     // never writes; least recently used forgotten, as the budget's are.
@@ -283,8 +283,7 @@ pub enum Group {
     Guard,
     /// R-008's: a session's signal to a process running one of Guard's own
     /// programs, told or refused; loaded only with `--guard-signals` told or
-    /// refused, off by default, until the lock order of every program on
-    /// `security_task_kill` has been shown under a kernel that checks locks.
+    /// refused, off unless asked for.
     GuardSignals,
     /// R-046's: a session's run of a program from an open file, told or
     /// refused; loaded only with `--exec-by-fd` told or refused, off by
@@ -680,14 +679,12 @@ pub fn removable(code: &[Insn], task_helper: i32) -> usize {
 /// jumps it can decide ([`removable`]), and one kept shorter than that has had
 /// code removed that was to run. Measured on Linux 7.0.0-44, aarch64, each of
 /// 54 programs came out from 8 per cent to 2.2 times longer than it went in,
-/// none shorter; the dumping signal program's gate, decided, left 12
-/// instructions of 371. What the margin allows is by counting, not measured: for
+/// none shorter; a dumping signal program of 371 instructions whose gate it
+/// decided was left with 12. What the margin allows is by counting, not measured: for
 /// each program loaded, what the walk finds of it, which a test holds for all
 /// of them (`the_margin_is_held_for_every_program_and_the_small_ones_are_named`).
 /// It finds gross pruning only: a program cut by no more than that and what the
-/// verifier adds back is not found, which for the dumping signal program on
-/// 7.0.0-44 is a cut of about 46 to 62 of its 371 instructions. Not measured:
-/// x86_64, another kernel.
+/// verifier adds back is not found. Not measured: x86_64, another kernel.
 pub fn gutted(code: &[Insn], task_helper: i32, kept_bytes: u64) -> bool {
     kept_bytes / 8 + (removable(code, task_helper) as u64) < code.len() as u64
 }
@@ -881,8 +878,7 @@ pub fn every_program() -> Vec<ProgSpec> {
 /// The programs that load on a switch alone: the tripwire's hold with the
 /// tripwire set to pause, and R-033's dumping signal and attach check only
 /// with `--signals` and `--attach` told or refused. Both of R-033's are off
-/// by default, until their lock order has
-/// been shown under a kernel that checks locks.
+/// unless asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Switched {
     pub hold: bool,
@@ -2593,8 +2589,8 @@ mod tests {
     }
 
     /// A program the verifier cut down is found, and not attached: the dumping
-    /// signal program as Linux 7.0.0-44 kept it, 12 instructions of 371,
-    /// where every other program the kernel loaded came out longer than it
+    /// signal program left with 12 instructions, as Linux 7.0.0-44 left one of
+    /// 371 whose gate it decided, where every other program the kernel loaded came out longer than it
     /// went in, from 8 per cent to twice as long. What the verifier removes
     /// legitimately, the jumps it decides, is allowed for, and one instruction
     /// more is not.
@@ -2606,7 +2602,7 @@ mod tests {
         let (len, margin) = (code.len(), removable(&code, task));
         let bytes = |n: usize| (n * 8) as u64;
         assert!(margin < len / 10, "{margin} of {len}");
-        assert!(gutted(&code, task, bytes(12)), "12 instructions, as the kernel kept it");
+        assert!(gutted(&code, task, bytes(12)), "12 instructions, as a kernel left one");
         assert!(!gutted(&code, task, bytes(len)) && !gutted(&code, task, bytes(len + len / 2)) && !gutted(&code, task, bytes(len * 2)), "as long as it went in, or longer");
         assert!(!gutted(&code, task, bytes(len - margin)), "the jumps it can decide, taken out");
         assert!(gutted(&code, task, bytes(len - margin - 1)), "one instruction more than that");
@@ -3335,6 +3331,7 @@ mod tests {
         assert_eq!((map("held").kind, map("held").key, map("held").value), ("BPF_MAP_TYPE_LRU_HASH", 24, 8));
         assert_eq!((map("paused").kind, map("paused").key, map("paused").value, map("paused").max), ("BPF_MAP_TYPE_HASH", 4, 8, PAUSED_MAX));
         assert_eq!((map("counts").kind, map("counts").key, map("counts").value), ("BPF_MAP_TYPE_PERCPU_ARRAY", 4, 8));
+        assert_eq!(map("counts").max, crate::outside::progs::TARGET_UNFOUND + 1, "an entry for each count");
     }
 
     #[test]

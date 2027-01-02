@@ -338,7 +338,7 @@ const REMOTE: Profile = Profile {
 /// offered; it may not start a coding agent
 /// (R-012); what scripts may read is refused to it (R-022), and so are
 /// `osascript` and every other ask of another application (R-018, before
-/// R-021 is reached), every mount and every write of a file that runs code
+/// R-021 is reached) but an `open` of what only connects elsewhere, every mount and every write of a file that runs code
 /// later (R-013); every block notifies. Unlike a package's code it has
 /// no project, so it has no build of its own and every change counts
 /// (R-014), and an install script inside it is a session of its own.

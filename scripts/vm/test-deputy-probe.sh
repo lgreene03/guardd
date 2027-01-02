@@ -174,7 +174,7 @@ check() {
 	want "a process with no exec" "fact: k.999 = no exec message for it" started "$T/cap.jsonl" k 999
 	want "the services a session reached" "fact: k.session services = 1x com.apple.cfprefsd.daemon (1)" names "$T/cap.jsonl" k 500
 	want "the busiest callers" "sysd 2" names "$T/cap.jsonl" k 500
-	want "a background task message's fields" "instigator present; app absent" btm "$T/cap.jsonl" k
+	want "a background task message's fields" "instigator present, /x/agent-sh, pid 500, parent 1; app absent" btm "$T/cap.jsonl" k
 	want "file events in order" "k.1 = create /Library/Preferences/com.apple.loginwindow.plist by ps" paths "$T/cap.jsonl" k loginwindow
 	want "a rename's destination" "k.2 = rename /Library/Preferences/.com.apple.loginwindow.plist.tmp to /Library/Preferences/com.apple.loginwindow.plist by cfprefsd" paths "$T/cap.jsonl" k loginwindow
 	want "a path that starts so" "k.1 = create /Library/Preferences/com.apple.loginwindow.plist" paths "$T/cap.jsonl" k ^/Library/Preferences/com.apple.loginwindow

@@ -212,6 +212,11 @@ impl Folders {
         self.trees.is_seeded(top)
     }
 
+    /// Whether the session made the folder at `path`, or one it is in.
+    pub fn made_by(&self, tag: &AgentTag, path: &str) -> bool {
+        self.trees.made_by(tag, path)
+    }
+
     /// What is the session's own, `own` as it was at the session's start: not
     /// the top of a repository a session began, whose note may be read only
     /// later; nor any top while `all_read` says a note may not have been.
@@ -470,6 +475,21 @@ mod tests {
         fn lets(&mut self, top: &str) -> bool {
             self.write(&format!("{top}{SITE}")).would == Verdict::Allow
         }
+    }
+
+    /// A virtual environment an agent makes in `/opt` is its own, and an
+    /// application that was there is not.
+    #[test]
+    fn a_folder_a_session_made_is_known_as_its_own() {
+        let (agent, other) = (tag(AgentKind::ClaudeCode, "1.1"), tag(AgentKind::ClaudeCode, "2.1"));
+        let mut r = Run::new(&agent);
+        r.note(FAN_CREATE, 1, "/opt/venv");
+        r.note(FAN_CREATE, 2, "/opt/venv/bin");
+        r.by(&Writer::NoSession, FAN_CREATE, 3, Some("/opt/app"));
+        r.by(&Writer::Session(other.clone()), FAN_CREATE, 4, Some("/opt/theirs"));
+        assert!(r.folders.made_by(&agent, "/opt/venv") && r.folders.made_by(&agent, "/opt/venv/bin"));
+        assert!(!["/opt", "/opt/app", "/opt/theirs", "/opt/ven"].iter().any(|at| r.folders.made_by(&agent, at)));
+        assert!(!r.folders.made_by(&other, "/opt/venv"));
     }
 
     #[test]

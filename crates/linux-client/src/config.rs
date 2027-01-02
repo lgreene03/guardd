@@ -317,25 +317,28 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   /proc/PID/mem, process_vm_readv, process_vm_writev, pidfd_getfd, a read of
   /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, or
   perf_event_open with sigtrap, which Yama alone judges otherwise: off by
-  default, told to let it through and tell it, refused to refuse it. Both are off by default,
-  since each asks for a cgroup under a lock the kernel
-  holds around its hook and no kernel that checks locks has yet shown the
-  order safe; the signal program is told first once that is shown, off until
-  then. Told makes the same kernel calls as refused, so it is no safer, and
-  it is told for every kind of session, the remote, content and exposed
-  kinds' included. A remote login is a session: where a program refuses, a
-  thread dump (kill -3), jstack, jcmd or gdb -p of a process outside that
-  login is refused to it too. A session can be refused its own process in two
-  short cases: a session's root not yet moved into it, whose session's cgroup
-  exists already, signalling or attaching to a child it made before the move,
-  and a process whose first thread ended before the move. A session can still
-  make a process outside it dump with no signal the signal program sees, by
-  lowering its CPU or file-size limit, which makes the kernel raise SIGXCPU or
-  SIGXFSZ in it when it passes the limit, or by routing a signal through the
-  owner of a file, F_SETOWN with F_SETSIG, which another kernel hook judges;
-  neither is judged, nor is a raise of another process's core limit. An older
-  guardd-linux started over this one's pins does not know these two programs
-  and leaves them in place until a reboot or --outside off.
+  default, told to let it through and tell it, refused to refuse it.
+  Both are off by default, and on only when asked for. Told is told for every
+  kind of session, the remote, content and exposed kinds' included. A remote
+  login is a session: where a program refuses, a thread dump (kill -3),
+  jstack, jcmd or gdb -p of a process outside that login is refused to it
+  too. A session can be refused its own process in three cases: a session's
+  root not yet moved into it, whose session's cgroup exists already,
+  signalling or attaching to a child it made before the move; a process
+  whose first thread ended before the move; and a process whose cgroup these
+  programs do not find, which is one past the 32 cgroup hierarchies they
+  read, or moved at each of their four reads. A caller whose cgroup they do
+  not find is let through unless the daemon's own record of it names its
+  session; the log counts both, and the start warns where more than 32
+  hierarchies are mounted. The program for --guard-signals finds a caller
+  the same way. A session can still make a process outside it dump with no
+  signal the signal program sees, by lowering its CPU or file-size limit,
+  which makes the kernel raise SIGXCPU or SIGXFSZ in it when it passes the
+  limit, or by routing a signal through the owner of a file, F_SETOWN with
+  F_SETSIG, which another kernel hook judges; neither is judged, nor is a
+  raise of another process's core limit. An older guardd-linux started over
+  this one's pins does not know these two programs and leaves them in place
+  until a reboot or --outside off.
   --input sets how a session's connection to a display, audio or
   accessibility server is judged (R-035), by the socket's bound name, which
   the same program that judges the session bus reads: the X server's, in a
@@ -427,11 +430,9 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   by default, told to let it through and tell it, refused to refuse it. A
   process outside every session, the developer's among them, is never
   judged by either, so Guard can still be upgraded and removed. Both are
-  off by default: the files' programs ask for the session's cgroup only for
-  one of Guard's own files, but they are new and have not yet run in a
-  virtual machine, and the signal program is on the function whose lock
-  order no kernel that checks locks has yet shown safe. Not with --outside
-  off, which loads no program. Guard's files are surveyed at the start and
+  off by default, and on only when asked for; the files' programs ask for the
+  session's cgroup only for one of Guard's own files. Not with --outside off,
+  which loads no program. Guard's files are surveyed at the start and
   every five seconds; one made in between is judged from the next survey.
   --traces sets R-044, refused unless given: a session's open for writing
   of a record of what happened, a shell's or a tool's history, a system
@@ -464,7 +465,8 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   It judges the name of the file the kernel opens to run, a link followed, so
   a renamed or copied program is not told, nor anything a session does inside
   a process of its own. Tools that hide data in pictures, flood or load a
-  service, rewrite code, forge a sign-in cookie, or stand between two machines
+  service, guess sign-ins, let another machine use this one, rewrite code, forge
+  a sign-in cookie, or stand between two machines
   or a person and a sign-in page are named too. It also tells, once for each
   session, what a command does by its arguments and its pipes: runs what
   another program fetches, decodes, unpacks, decrypts or cuts out of a file for
@@ -478,7 +480,11 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   this machine serves, compiles a source file
   dropped in a shared temporary folder, clears a cron table or a unit's start,
   runs from such a folder ignoring a hangup, waits an hour or more, looks for a
-  debugger, or is a shell kept from saving its history. The command line is
+  debugger, gives a file a set-ID bit, a capability, a time, another owner or
+  every account's writing, changes its access list or the marks that lock it,
+  sets the clock, asks a directory for an account, keeps the machine awake,
+  stops a security program, gives programs that start later a loader variable or
+  a PATH, or is a shell kept from saving its history. The command line is
   never recorded.
   --device-capture and --device-raw set Guard's BPF program for a session's
   open of a device node (R-102), which loads with --outside on where either is
@@ -809,11 +815,8 @@ pub struct Config {
     /// uid; none unless given.
     pub bus_proxy: Option<String>,
     /// How R-033's two programs are set: a session's dumping signal to a
-    /// process outside it, and its attach to one, each off unless given
-    /// (`outside/progs.rs`). Off by default,
-    /// until the lock order of each under a kernel that checks locks
-    /// has been shown; the signal program's "told first" is told first once
-    /// that is shown, off until then.
+    /// process outside it, and its attach to one, each off unless asked for
+    /// (`outside/progs.rs`).
     pub signals: policy::footholds::Setting,
     pub attach: policy::footholds::Setting,
     /// How a session's connection to a display, audio or accessibility
@@ -1921,13 +1924,7 @@ pub fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, 
         },
         root_sockets: root_sockets.unwrap_or_default(),
         bus_proxy,
-        // Both off unless asked for:
-        // each program asks for a task's cgroup, which takes `css_set_lock`,
-        // under a lock the kernel holds around the hook, and that no path
-        // takes them the other way is not shown (unverified) until a kernel
-        // that checks locks has run it. The signal program's "told first"
-        // therefore reads: told first once the lock order is shown, off until
-        // then.
+        // Both off unless asked for.
         signals: signals.unwrap_or_default(),
         attach: attach.unwrap_or_default(),
         input: input.unwrap_or(policy::footholds::Setting::Told),
@@ -2672,8 +2669,7 @@ mod tests {
     }
 
     /// R-033's two programs: the dumping signal's and the attach check's are
-    /// each off unless given, until their
-    /// lock order has been shown, each `off`, `told` or `refused`, once;
+    /// each off unless given, each `off`, `told` or `refused`, once;
     /// neither on with the BPF programs left out. `told` and `refused` work
     /// when asked for.
     #[test]
@@ -2707,18 +2703,18 @@ mod tests {
         assert_eq!((c.outside, c.signals, c.attach), (false, Setting::Off, Setting::Off), "off with the programs off is no conflict");
         assert!(USAGE.contains("--signals off|told|refused") && USAGE.contains("--attach off|told|refused"));
         assert!(USAGE.contains("not judged with off, which is the default") && USAGE.contains("Both are off by default"), "the help says both are off");
-        // And what each leaves and costs: told is no safer, it is told for
+        // And what each leaves and costs: told holds for
         // every kind of session, a remote login is a session, the attach
         // routes in full, the two routes to a dump no signal sees, a session
-        // refused its own process in two short cases, and a downgrade.
+        // refused its own process in three cases, and a downgrade.
         let help: String = USAGE.split_whitespace().collect::<Vec<_>>().join(" ");
         for said in [
-            "Told makes the same kernel calls as refused, so it is no safer",
-            "it is told for every kind of session, the remote, content and exposed kinds' included",
+            "Both are off by default, and on only when asked for. Told is told for every kind of session, the remote, content and exposed kinds' included",
             "A remote login is a session: where a program refuses, a thread dump (kill -3), jstack, jcmd or gdb -p of a process outside that login is refused to it too",
             "a read of /proc/PID/syscall, /proc/PID/stack or /proc/PID/personality, or perf_event_open with sigtrap",
             "by lowering its CPU or file-size limit, which makes the kernel raise SIGXCPU or SIGXFSZ in it when it passes the limit, or by routing a signal through the owner of a file, F_SETOWN with F_SETSIG, which another kernel hook judges",
-            "A session can be refused its own process in two short cases",
+            "A session can be refused its own process in three cases",
+            format!("one past the {} cgroup hierarchies they read", crate::outside::progs::LINKS).as_str(),
             "An older guardd-linux started over this one's pins does not know these two programs and leaves them in place until a reboot or --outside off",
         ] {
             assert!(help.contains(said), "{said}");

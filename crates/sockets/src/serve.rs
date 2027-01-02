@@ -718,9 +718,15 @@ mod tests {
         let racer = {
             let (lock, stop) = (lock.clone(), Arc::clone(&stop));
             thread::spawn(move || {
-                let mut held = Vec::new();
+                // One descriptor for each lock: a shared lock can be taken again
+                // by its holder, which would only use up descriptors.
+                let mut held: Vec<fs::File> = Vec::new();
+                let id = |f: &fs::File| f.metadata().map(|m| (m.dev(), m.ino())).ok();
                 while !stop.load(Ordering::Relaxed) {
                     let Ok(f) = open_lock(&lock) else { continue };
+                    if held.last().is_some_and(|h| id(h) == id(&f)) {
+                        continue;
+                    }
                     // SAFETY: flock on a descriptor `f` owns, for the length of the call.
                     if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } == 0 {
                         held.push(f);

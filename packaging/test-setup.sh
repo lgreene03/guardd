@@ -17,12 +17,53 @@ here="$(mktemp -d "${TMPDIR:-/tmp}/guard-setup-test.XXXXXX")"
 trap 'rm -rf "$here"' EXIT
 lib="$here/lib.sh"
 sed -e 's/^\[ "\$(id -u)" -eq 0 \] || die .*$/:/' -e '/^case "\${1:-}" in$/,$d' "$repo/packaging/guard-setup.sh" > "$lib"
+# plutil as it is on macOS 15, where a key that is not there is said where the
+# value goes: what reads it must go by its exit status.
+mkdir "$here/stubs"
+cat > "$here/stubs/plutil" << 'PLUTIL'
+#!/bin/sh
+out="$(/usr/bin/plutil "$@" && printf x)" && { printf '%s' "${out%x}"; exit 0; }
+echo "Could not extract value, error: No value at that key path or invalid key path"
+exit 1
+PLUTIL
+chmod 755 "$here/stubs/plutil"
+PATH="$here/stubs:$PATH"
+# What plutil says with ARGS, or DEFAULT where it fails.
+plutil_or() {
+	po_default="$1"
+	shift
+	if po_v="$(plutil "$@" 2> /dev/null)"; then printf '%s\n' "$po_v"; else printf '%s\n' "$po_default"; fi
+}
 fails=0
 ok() { echo "ok   $*"; }
 bad() {
 	echo "FAIL $*"
 	fails=$((fails + 1))
 }
+
+# A program of the test's own for what is run: macOS 15 kills a copy of one of
+# Apple's, signed again. It sleeps for a number, has bash run what follows -c,
+# and otherwise succeeds.
+runs="$here/runs"
+cat > "$runs.c" << 'RUNS'
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+	int status = 0;
+	if (argc == 2 && atoi(argv[1]) > 0) return (int)sleep((unsigned)atoi(argv[1]));
+	if (argc < 3 || strcmp(argv[1], "-c") != 0) return 0;
+	pid_t child = fork();
+	if (child == 0) {
+		argv[0] = "bash";
+		execv("/bin/bash", argv);
+		_exit(127);
+	}
+	return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+RUNS
+cc -Wall -Wextra -Werror -o "$runs" "$runs.c" || exit 1
 
 # guardd in its bundle, as a payload and a slot hold it.
 gd_app=guardd.app
@@ -1219,8 +1260,8 @@ fake_install() {
 	echo "$?"
 }
 make_payload "$p"
-# guard is run once guardd answers: an ad hoc copy runs here, a copy of a
-# platform binary would not.
+# guard is run once guardd answers.
+cp "$runs" "$p/bin/guard"
 codesign --force --sign - "$p/bin/guard" 2> /dev/null
 sums "$p"
 # Two further payloads, told apart from $p and each other only by the
@@ -2483,7 +2524,7 @@ daemon_takes() {
 	dt_json="$(plutil -extract analyser json -o - "$1" 2> /dev/null)" || return 0
 	dt_rest="$(printf '%s' "$dt_json" | sed -e 's/"action":"[a-z]*"//' -e 's/"detectors":\[[^]]*\]//' -e 's/"per_day":[0-9]*//' -e 's/,//g')"
 	[ "$dt_rest" = '{}' ] || { echo "a field guardd does not know in $dt_json"; return 1; }
-	dt_action="$(plutil -extract analyser.action raw -expect string -o - "$1" 2> /dev/null || echo off)"
+	dt_action="$(plutil_or off -extract analyser.action raw -expect string -o - "$1")"
 	case "$dt_action" in off | told | paused) ;; *) echo "the action $dt_action"; return 1 ;; esac
 	dt_n=0
 	dt_seen=" "
@@ -2513,7 +2554,7 @@ analyse_takes() {
 		esac
 	done
 	[ "$(plutil -extract version raw -expect integer -o - "$1" 2> /dev/null)" = 1 ] || { echo "no version 1"; return 1; }
-	at_rest="$(plutil -extract detectors json -o - "$1" 2> /dev/null || echo '{}')"
+	at_rest="$(plutil_or '{}' -extract detectors json -o - "$1")"
 	for at_d in $dt_twelve; do
 		for at_s in off shadow told hold; do
 			at_rest="$(printf '%s' "$at_rest" | sed "s/\"$at_d\":\"$at_s\"//")"
@@ -2523,7 +2564,7 @@ analyse_takes() {
 	[ "$at_rest" = '{}' ] || { echo "detectors it does not take: $at_rest"; return 1; }
 }
 # FILE's detector state as the analyser reads it: shadow when unnamed.
-detector_state() { plutil -extract "detectors.$2" raw -expect string -o - "$1" 2> /dev/null || echo shadow; }
+detector_state() { plutil_or shadow -extract "detectors.$2" raw -expect string -o - "$1"; }
 # guard-setup status over the scratch root, its lines only.
 fake_status() {
 	(
@@ -3236,7 +3277,7 @@ fresh_root
 # guardd's configuration and declares it beside the control service's in the
 # launchd job; off, and nothing given, write neither; an upgrade keeps both
 # with the switch kept and removes both when it is turned off.
-ns_key() { plutil -extract network_service raw -o - "$fr/Guard/guardd.json" 2> /dev/null || echo none; }
+ns_key() { plutil_or none -extract network_service raw -o - "$fr/Guard/guardd.json"; }
 ns_mach() { plutil -convert json -o - "$fr/guardd.plist" 2> /dev/null | grep -c '"local.guard.network.a":true'; }
 ns_ctl() { plutil -convert json -o - "$fr/guardd.plist" 2> /dev/null | grep -c '"local.guard.control.a":true'; }
 ns_state() { printf '%s/%s/%s' "$(ns_key)" "$(ns_mach)" "$(ns_ctl)"; }
@@ -3284,7 +3325,7 @@ fi
 # only when given and not kept by an upgrade; and it is refused when it is
 # malformed, all zero, or given with the layer off, before anything changes.
 fh_hash=2e3eb377881dca0f24c407abcc4b933ec3d66ecf
-fh_key() { plutil -extract network_filter_cdhash raw -o - "$fr/Guard/guardd.json" 2> /dev/null || echo none; }
+fh_key() { plutil_or none -extract network_filter_cdhash raw -o - "$fr/Guard/guardd.json"; }
 fresh_root
 s1="$(fake_install --network told)"
 k1="$(fh_key)"
@@ -3488,6 +3529,17 @@ if [ "$s" = 0 ] && [ "$(plutil -extract volumes.own.0 raw -o - "$fr/Guard/guardd
 else
 	bad "an empty installed own volume: status $s, $(cat "$fr/Guard/guardd.json")"
 fi
+# A damaged configuration is never read as one with no settings in it.
+fresh_root
+printf '{"version": 1, "footholds": {"remote": "refused"}, "network": {' > "$fr/Guard/guardd.json"
+d_was="$(cat "$fr/Guard/guardd.json")"
+s="$(fake_install)"
+if [ "$s" != 0 ] && grep -q "guardd.json is damaged, so the settings in it cannot be kept" "$here/out" && [ "$(cat "$fr/Guard/guardd.json")" = "$d_was" ]; then
+	ok "an upgrade over damaged settings is refused, and the file left as it is"
+else
+	bad "an upgrade over damaged settings: status $s, $(tail -2 "$here/out")"
+fi
+
 # An installed own volume that is no string, one that ends in a line break and a
 # list that is no list are refused with a message, not left out.
 fresh_root
@@ -3936,11 +3988,11 @@ else
 	bad "ssh_login_why by audit session: tmux over SSH [$tmux_ssh], mosh over SSH [$mosh_ssh], tmux at the Mac [$tmux_here], a planted mosh-server above [$mosh_planted], the session not read [$unread]"
 fi
 # With real processes: a program of this account's whose file is
-# named mosh-server, a copy of sleep, refuses nothing and is only said; nor
-# does one that is the installer's own parent, a copy of bash.
+# named mosh-server refuses nothing and is only said; nor does one that is the
+# installer's own parent.
 plant="$here/plant"
 mkdir -p "$plant"
-cp /bin/sleep "$plant/mosh-server"
+cp "$runs" "$plant/mosh-server"
 codesign --force --sign - "$plant/mosh-server" 2> /dev/null
 "$plant/mosh-server" 30 &
 plant_pid=$!
@@ -3949,10 +4001,8 @@ planted_why="$( (. "$lib"; SUDO_UID="$(id -u)"; login_session() { echo "local 10
 planted_open="$( (. "$lib"; SUDO_UID="$(id -u)"; ssh_logins_open) )"
 kill "$plant_pid" 2> /dev/null
 wait "$plant_pid" 2> /dev/null
-cp /bin/bash "$plant/mosh-server"
-codesign --force --sign - "$plant/mosh-server" 2> /dev/null
-planted_parent="$("$plant/mosh-server" -c '. "$1"; login_session() { echo "local 100024"; }; sshd_session_is_apples() { false; }; ssh_login_why' sh "$lib")"
-if [ -z "$planted_why$planted_parent" ] && printf '%s\n' "$planted_open" | grep -q "^$plant_pid .*/mosh-server\$"; then
+planted_parent="$("$plant/mosh-server" -c '. "$1"; login_session() { echo "local 100024"; }; sshd_session_is_apples() { false; }; ssh_login_why; echo asked' sh "$lib")"
+if [ -z "$planted_why" ] && [ "$planted_parent" = asked ] && printf '%s\n' "$planted_open" | grep -q "^$plant_pid .*/mosh-server\$"; then
 	ok "a planted mosh-server, running as the sudo caller or as the installer's parent, refuses nothing, and is named, by pid and path, only as a note"
 else
 	bad "a planted mosh-server: why [$planted_why], as the parent [$planted_parent], said [$planted_open], pid $plant_pid"

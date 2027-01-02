@@ -23,10 +23,10 @@
 set -eu
 
 # The passing cases a whole run has, counted from guest/disguise.sh by
-# test-disguise-check.sh (two for each of 19 cases, ten more, and two with the
+# test-disguise-check.sh (two for each of 20 cases, eleven more, and two with the
 # setting off) and here (the daemon runs and holds the rule, 1; the uninstall
 # left nothing, 1).
-FLOOR=52
+FLOOR=55
 
 # shellcheck disable=SC1091 # beside this script.
 . "$(dirname "$0")/check-lib.sh"

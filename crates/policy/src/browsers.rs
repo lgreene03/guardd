@@ -87,10 +87,10 @@ pub(crate) const LINUX_GECKO: [&str; 4] = [".mozilla", ".librewolf", ".waterfox"
 /// The Gecko browsers' folders of profiles in a Linux home, each holding a
 /// folder for each profile: Firefox's `~/.mozilla/firefox` (Firefox's
 /// source documentation on profiles) and, for newer builds,
-/// `~/.config/mozilla/firefox` (unverified), and LibreWolf's, Waterfox's and
-/// Zen's own, as their users report.
-pub(crate) const LINUX_GECKO_PROFILES: [&[&str]; 5] =
-    [&[".mozilla", "firefox"], &[".config", "mozilla", "firefox"], &[".librewolf"], &[".waterfox"], &[".zen"]];
+/// `~/.config/mozilla/firefox`, which a Flatpak names `config` (unverified),
+/// and LibreWolf's, Waterfox's and Zen's own, as their users report.
+pub(crate) const LINUX_GECKO_PROFILES: [&[&str]; 6] =
+    [&[".mozilla", "firefox"], &[".config", "mozilla", "firefox"], &["config", "mozilla", "firefox"], &[".librewolf"], &[".waterfox"], &[".zen"]];
 
 /// How many of `app`'s names, a path below `~/.config` on Linux, name a
 /// Chromium browser's user data folder ([`LINUX_CHROMIUM`]): one, or two
@@ -191,6 +191,31 @@ pub(crate) fn linux_extension(rest: &[&str]) -> Option<bool> {
         })?,
     };
     Some(!below.is_empty())
+}
+
+/// Whether `rest`, a path below a Linux home, is a profile's own settings that
+/// can name an extension kept elsewhere: a Chromium profile's `Preferences` and
+/// `Secure Preferences`, and a Gecko one's list of extensions, the copy of it
+/// read at the start, and `prefs.js`. The profile of Chrome for Testing, which
+/// no person browses with, is none.
+pub(crate) fn linux_profile_settings(rest: &[&str]) -> bool {
+    let (inner, sandboxed) = linux_inner(rest);
+    if let Some(app) = chromium_app(inner, sandboxed)
+        && let Some(root) = linux_chromium_root(app)
+    {
+        return app[0] != "google-chrome-for-testing" && matches!(&app[root..], [_, "preferences" | "secure preferences"]);
+    }
+    LINUX_GECKO_PROFILES.iter().any(|p| matches!(inner.strip_prefix(*p), Some([_, "extensions.json" | "addonstartup.json.lz4" | "prefs.js"])))
+}
+
+/// Whether `name` is the program a Chromium or Gecko browser runs as on Linux,
+/// by its own file's name.
+pub fn is_linux_browser(name: &str) -> bool {
+    [
+        "brave", "chrome", "chromium", "chromium-browser", "firefox", "firefox-bin", "firefox-esr", "helium", "librewolf", "msedge", "opera", "thorium", "vivaldi-bin", "waterfox", "waterfox-bin", "yandex_browser",
+        "zen", "zen-bin",
+    ]
+    .contains(&name)
 }
 
 /// The protection of the folder `rest`, a path below a Linux home, for a

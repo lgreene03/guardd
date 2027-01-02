@@ -35,11 +35,11 @@ es_letter="$(printf '\321\201')"
 heart="$(printf '\342\235\244\357\270\217')"
 # What is made: CASE:TELL. What is run: CASE:TELL.
 MADE="space:trailing_space reversed:bidi_control unseen:invisible_character hidden:hidden_in_temp moved:trailing_space from-memory:loaded_from_memory"
-RUN="document:document_name script:document_name tmp-script:hidden_in_temp system-name:system_name_in_temp hidden-run:hidden_in_temp space-run:trailing_space copy:system_copy letters:mixed_letters folder:bidi_control bundle:document_name claims:claims_apple any-case:system_name_in_temp packed:packed"
+RUN="document:document_name script:document_name tmp-script:hidden_in_temp system-name:system_name_in_temp hidden-run:hidden_in_temp space-run:trailing_space copy:system_copy resigned:system_copy letters:mixed_letters folder:bidi_control bundle:document_name claims:claims_apple any-case:system_name_in_temp packed:packed"
 # More names than one session is told of.
 many=55
 # What looks like one and is not told.
-PLAIN="own-name plain project edit emoji"
+PLAIN="own-name built plain project edit emoji"
 
 # file CASE: the file a case makes or runs.
 file() {
@@ -58,6 +58,10 @@ file() {
 	hidden-run) echo "$shared/.guard-disguise-run" ;;
 	space-run) echo "$base/bin/tool " ;;
 	copy) echo "$base/bin/updater" ;;
+	# A system program signed again, which takes its new name as its
+	# identifier, and a program of the session's own signed the same way.
+	resigned) echo "$base/bin/refresher" ;;
+	built) echo "$base/bin/built" ;;
 	letters) echo "$base/bin/${es_letter}url-tool" ;;
 	folder) echo "$base/bin/a${rlo}b/tool" ;;
 	bundle) echo "$base/bin/invoice.pdf.app/Contents/MacOS/run" ;;
@@ -147,8 +151,9 @@ setup)
 	: > "$res"
 	cp /bin/sh "$agent"
 	mkdir -p "$base/bin/a${rlo}b" "$base/bin/invoice.pdf.app/Contents/MacOS" || exit 1
-	for c in document system-name hidden-run space-run plain letters folder bundle claims any-case packed; do cp /usr/bin/true "$(file "$c")"; done
-	for c in copy own-name; do cp /usr/bin/uname "$(file "$c")"; done
+	for c in document system-name hidden-run space-run plain letters folder bundle claims any-case packed built; do cp /usr/bin/true "$(file "$c")"; done
+	for c in copy own-name resigned; do cp /usr/bin/uname "$(file "$c")"; done
+	for c in resigned built; do codesign -f -s - "$(file "$c")" 2> /dev/null || exit 1; done
 	codesign -f -s - --identifier com.apple.curl "$(file claims)" 2> /dev/null || exit 1
 	mark "$(file packed)" || exit 1
 	echo true > "$(file script)"
