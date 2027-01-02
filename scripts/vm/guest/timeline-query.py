@@ -18,7 +18,10 @@ crates/guard/src/timeline.rs, and View in crates/guard/src/exposure.rs.
   root-timeline NAME FILE S1 PROGRAM AGENT MIN_FILES
       root's, at log level sessions: S1's start and programs too
   decisions-timeline NAME FILE S3
-      root's --session S3 at log level decisions: no program recorded
+      root's --session S3 at log level decisions: its start, and no program
+      recorded
+  ran NAME FILE
+      root's guard ran guard-left-pad@1.3.1 --json: the stand-in script
   other-listing NAME FILE UID
   other-timeline NAME FILE S1 UID
       another account's: nothing of the developer's
@@ -249,10 +252,11 @@ def decisions_timeline(name, path, s3):
     u, s, root = caller(d)
     kinds = sorted({e.get("entry") for e in d.get("entries", [])})
     by = outcomes(entries(d, "block"))
+    starts = [e for e in entries(d, "start") if e.get("session") == s3]
     check(
         name,
-        (u, s, root) == (0, None, True) and d.get("session") == s3 and kinds == ["block"] and by.get(("denied", "R-001"), 0) >= 1,
-        f"root is shown {s3}'s refusal and no start or program",
+        (u, s, root) == (0, None, True) and d.get("session") == s3 and kinds == ["block", "start"] and len(starts) == 1 and by.get(("denied", "R-001"), 0) >= 1,
+        f"root is shown {s3}'s start and refusal, and no program",
         f"caller {short(d.get('caller'))}, session {d.get('session')}, entries of kinds {kinds}, blocks {short({f'{k[0]} {k[1]}': v for k, v in by.items()})}",
     )
     log = d.get("decision_log") or {}
@@ -262,6 +266,25 @@ def decisions_timeline(name, path, s3):
         "decision_log" in d and not log.get("errors") and NO_PROGRAM in notes,
         f"the decision log was read, and it says: {NO_PROGRAM}",
         f"decision_log {short(log)}, notes {short(notes)}",
+    )
+
+
+def ran(name, path):
+    d = load(path)
+    scripts = d.get("scripts", [])
+    x = scripts[0] if len(scripts) == 1 else {}
+    refused = [a.get("credential") for a in x.get("refused", {}).get("acts", [])]
+    check(
+        name + "-script",
+        x.get("claimed_package") == {"name": "guard-left-pad", "version": "1.3.1"} and x.get("step") == "postinstall" and "your AWS credentials" in refused,
+        "the one script that gave the name is there, with its refusal",
+        f"scripts {short(scripts)}",
+    )
+    check(
+        name + "-unknown",
+        bool(d.get("not_known")) and bool(d.get("open_not_recorded")) and bool(d.get("next")) and d.get("notice") == "This is not an all-clear." and "verdict" not in d,
+        "what Guard cannot say, what was open and what to do next are there, and no verdict",
+        f"fields {short(sorted(d))}, notice {short(d.get('notice'))}",
     )
 
 
@@ -478,6 +501,7 @@ def main(argv):
         "root-listing": root_listing,
         "root-timeline": lambda n, p, s1, prog, agent, m: root_timeline(n, p, s1, prog, agent, int(m)),
         "decisions-timeline": decisions_timeline,
+        "ran": ran,
         "other-listing": lambda n, p, uid: other_listing(n, p, int(uid)),
         "other-timeline": lambda n, p, s1, uid: other_timeline(n, p, s1, int(uid)),
         "inside-listing": inside_listing,

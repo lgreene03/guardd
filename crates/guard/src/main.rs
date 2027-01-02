@@ -14,7 +14,7 @@ use guard_cli::grant::{self, MAX_ALLOW};
 use guard_cli::time;
 use guard_cli::timeline::{self, Scope};
 use guard_cli::words::{self, tilde};
-use guard_cli::{admin, answer, channel, hook, notify, selftest, why};
+use guard_cli::{admin, answer, channel, hook, notify, ran, selftest, why};
 use policy::Platform;
 
 const USAGE: &str = "\
@@ -25,6 +25,7 @@ usage: guard status [--json] [--daemon a|b]
        guard log --sessions [-n COUNT] [--json]
        guard log --session ID [--run RUN] [-n COUNT] [--json]
        guard log --findings [-n COUNT] [--json]
+       guard ran NAME[@VERSION] [--json]
        guard allow FILE --tool PROGRAM [--for DURATION] [--block N --grantee WHO]
        guard allow --host HOST [--kind] [--for DURATION] [--block N --grantee WHO]
        guard revoke FILE
@@ -74,6 +75,11 @@ usage: guard status [--json] [--daemon a|b]
              every one; root only, since a finding does not say whose session
              it was. Run as root, --session and --sessions show them too.
              Inside an agent session, only that session is shown
+  ran        when you read that a package was harmful: whether its install or
+             build script ran here, what it was refused, what was let through
+             or open to it, what Guard cannot say, and what to change first.
+             NAME alone lists the versions seen. Root only, since it is read
+             from the decision log
   allow      let PROGRAM read FILE, which Guard blocked, for DURATION
              (default and longest 8h); an interpreter such as python3, or a
              tool such as cat or curl, only inside the agent session that
@@ -196,6 +202,7 @@ fn shared_command(command: Command, rest: &[String], platform: Platform) -> Resu
     match command {
         Command::Get { name, json } => get(name.as_deref(), json, platform),
         Command::Why { json } => why_cmd(json, platform),
+        Command::Ran { asked, json } => ran_cmd(&asked, json, platform),
         Command::Version => {
             println!("guard {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -1050,6 +1057,19 @@ fn why_cmd(json: bool, platform: Platform) -> Result<(), String> {
         println!("{}", w.json(&|b| block_words_on(b, home.as_deref(), platform, in_session)));
     } else {
         print!("{}", w.text(home.as_deref()));
+    }
+    Ok(())
+}
+
+/// `guard ran`, on both systems.
+fn ran_cmd(asked: &ran::Asked, json: bool, platform: Platform) -> Result<(), String> {
+    let st = status().map_err(|e| ran::unanswered(&e))?;
+    let home = words::home();
+    let answer = ran::look(asked, &st, &installed_logs_on(platform), platform, home.as_deref())?;
+    if json {
+        println!("{}", answer.json()?);
+    } else {
+        print!("{}", answer.text(home.as_deref()));
     }
     Ok(())
 }

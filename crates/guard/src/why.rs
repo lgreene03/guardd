@@ -150,7 +150,7 @@ fn failed(b: &Block) -> bool {
 ///
 /// An act a late answer let through is no refusal, and what the log's file
 /// did not take is missing only for root, who is shown what is read from it.
-fn records_missing(st: &Status) -> Vec<String> {
+pub(crate) fn records_missing(st: &Status) -> Vec<String> {
     let not_said = || "Guard does not say whether any of its records are missing.".to_owned();
     let Some(l) = st.decision_log.as_deref() else { return vec![not_said()] };
     let of_file = |n: Option<u64>| if st.caller.uid == 0 { n } else { Some(0) };
@@ -406,7 +406,7 @@ impl Why {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::answer::tests::{asked, missing, refusal};
     use crate::words::tests::block;
@@ -461,7 +461,7 @@ mod tests {
         Status { caller: Caller { uid: 501, session: Some(session.into()), kind }, decision_log: None, protected_known: None, ..status() }
     }
 
-    fn root() -> Status {
+    pub(crate) fn root() -> Status {
         Status { caller: Caller { uid: 0, session: None, kind: None }, ..status() }
     }
 

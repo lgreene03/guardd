@@ -30,15 +30,15 @@ Guard’s folder on macOS is `/Library/Application Support/Guard`. Except for th
 
 Each line holds the time, the program that acted, its session if it is in one, the file or address, the rule and the answer. [The decision log](decision-log.md) describes the format. The level decides which lines are kept:
 
-- **`decisions`** keeps each act that a rule had a part in. That includes your own programs opening a file Guard protects, or putting something in place that starts by itself, although nothing is refused.
-- **`sessions`** adds each program that a session starts, and when the session ended. A new Linux install with the analyser on uses it.
+- **`decisions`** keeps each act that a rule had a part in. That includes your own programs opening a file Guard protects, or putting something in place that starts by itself, although nothing is refused. It also keeps the start of each session: when, which program, and the folder of its project.
+- **`sessions`** adds each program that a session starts, and when the session ended. A new Linux install with no options uses it.
 - **`all`** adds the files a session opens, and more. **On macOS it also records every program started on the Mac, your own among them, and installing with `--analyse` sets it unless you choose a level.** On Linux, what you run outside every session is recorded only where a rule decides it.
 
 **A record can hold a secret.** For some refusals Guard keeps the arguments a program was given: at most 32, and 4 KiB in all. It leaves out what can be nothing but a secret: a password in a URL, a token in a known format, or the value of a setting named as a credential. A secret in another form stays, as does one with a character that a command or a path could hold. The record of blocks keeps the same arguments. Treat both as private.
 
-At the start of an agent’s session on macOS, Guard also records the names of the credential variables in its environment, never their values.
+At the start of a session on macOS, an agent’s or a package’s script’s, Guard also records the names of the credential variables in its environment, never their values.
 
-At the start of a package’s install or build script, Guard records the name and version the script’s environment gives for the package, where the log keeps that start.
+At the start of a package’s install or build script, Guard records the name and version the script’s environment gives for the package. `sudo guard ran` finds a script by them. It reads the log on this machine alone, and sends nothing.
 
 At every level Guard records each pause and exception: when it was given, ended, ran out or stopped applying, and when it ends. For an exception it also records the account that gave it, the file or server, and whom it covers.
 

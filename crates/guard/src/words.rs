@@ -112,7 +112,7 @@ pub fn clean_path(s: &str) -> String {
 
 /// `path` as the developer reads it: with `~` for the home folder, safe to
 /// repeat.
-fn shown(path: &str, home: Option<&str>) -> String {
+pub(crate) fn shown(path: &str, home: Option<&str>) -> String {
     named(&clean_path(&tilde(path, home)))
 }
 
@@ -191,8 +191,14 @@ pub fn program(b: &Block) -> String {
 
 /// The credential as an alert names it.
 fn title_noun(b: &Block) -> &'static str {
-    if b.credential == "script_secrets" {
-        return match b.what.as_str() {
+    credential_noun(&b.credential, &b.what, &b.rule)
+}
+
+/// The credential a block or a record names, by its name, what it is and the
+/// rule that judged it.
+pub(crate) fn credential_noun(credential: &str, what: &str, rule: &str) -> &'static str {
+    if credential == "script_secrets" {
+        return match what {
             ".env file" => "a .env file",
             "shell history" => "your shell history",
             "command history" => "your command history",
@@ -203,14 +209,14 @@ fn title_noun(b: &Block) -> &'static str {
             _ => "an agent's configuration",
         };
     }
-    match (b.credential.as_str(), b.rule.as_str()) {
+    match (credential, rule) {
         ("ssh_key", "R-007") => "your SSH agent",
         ("aws", _) => "your AWS credentials",
         ("ssh_key", _) => "your SSH key",
         ("npmrc", _) => "your npm token",
         ("gh_hosts", _) => "your GitHub token",
         ("git_credentials", _) => "your Git credentials",
-        ("browser", _) if b.what == policy::apps::APP_LOGIN.what => "a desktop app's login",
+        ("browser", _) if what == policy::apps::APP_LOGIN.what => "a desktop app's login",
         ("browser", _) => "your browser's data",
         ("netrc", _) => "your saved logins",
         ("registry_token", _) => "your package registry token",
@@ -232,10 +238,10 @@ fn title_noun(b: &Block) -> &'static str {
         ("wallet", _) => "your cryptocurrency wallet",
         ("password_store", _) => "your password manager",
         ("keychain" | "login_keychain", _) => "your Keychain",
-        ("desktop_keyring", _) if b.what == policy::logins::NSS_KEYS.what => "your browser's key database",
+        ("desktop_keyring", _) if what == policy::logins::NSS_KEYS.what => "your browser's key database",
         ("desktop_keyring", _) => "your keyring",
         ("tool_login", _) => "a cloud or tool login",
-        ("mail_store", _) if b.what == policy::records::MESSAGES.what => "your text messages",
+        ("mail_store", _) if what == policy::records::MESSAGES.what => "your text messages",
         ("mail_store", _) => "your mail",
         ("broker_hand_back", _) => "credentials handed back to Guard",
         ("system_secret", _) => "the system's passwords and keys",
@@ -2164,7 +2170,7 @@ fn log_line_of(b: &Block, when: &str, home: Option<&str>, in_session: bool) -> S
 
 /// `s` as one shell word, quoted when it holds anything but plain path
 /// characters, so a hint pasted into a shell runs as shown.
-fn shell_word(s: &str) -> String {
+pub(crate) fn shell_word(s: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_./+@%:,=-".contains(c);
     // zsh reads a word that begins with = as the path of a program.
     if !s.is_empty() && !s.starts_with('=') && s.chars().all(plain) {
@@ -3727,7 +3733,7 @@ pub fn analyser_line(a: &control::protocol::AnalyserStatus) -> String {
 pub fn decision_log_line(a: &control::protocol::AnalyserStatus) -> Option<String> {
     let what = match a.log_level.as_str() {
         "" => return None,
-        "decisions" => "each rule's decision, and no program a session starts or file it opens".to_owned(),
+        "decisions" => "each rule's decision and each session's start, and no program a session runs or file it opens".to_owned(),
         "sessions" => "each program a session starts, and no file it opens, creates or moves".to_owned(),
         "all" => "every record of a session, a larger log, rotated and bounded as the log always is".to_owned(),
         other => format!("a level this guard command does not know, {:?}", clean(other, 24)),
@@ -3834,7 +3840,7 @@ pub fn messages_lost_line(since_unix: u64) -> Option<String> {
     })
 }
 
-fn counted(n: u64, one: &str, many: &str) -> String {
+pub(crate) fn counted(n: u64, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -3923,7 +3929,7 @@ pub(crate) fn event_words(e: EventKind) -> String {
 }
 
 /// What a record's process acted on, in words.
-fn target_words(t: &Target, home: Option<&str>) -> String {
+pub(crate) fn target_words(t: &Target, home: Option<&str>) -> String {
     match t {
         Target::File { path, alias_of } | Target::Socket { path, alias_of } => match alias_of {
             Some(at) => format!("{}, reached as {}", shown(at, home), shown(path, home)),
@@ -4069,7 +4075,7 @@ pub fn read_notes(log: &str, r: &LogRead) -> Vec<String> {
 
 /// Said when the command runs inside an agent or script session: it shows
 /// `what`, and nothing else.
-fn in_session_note(scope: &Scope, what: &str) -> Option<String> {
+pub(crate) fn in_session_note(scope: &Scope, what: &str) -> Option<String> {
     let s = clean(scope.session.as_deref()?, NAME_LEN);
     Some(match scope.kind {
         Some(k) => format!("This command runs inside session {s}, started by {}, so it shows only {what}.", k.describe()),
@@ -4077,7 +4083,7 @@ fn in_session_note(scope: &Scope, what: &str) -> Option<String> {
     })
 }
 
-const SESSION_AND_SCRIPTS: &str = "that session and the scripts started in it";
+pub(crate) const SESSION_AND_SCRIPTS: &str = "that session and the scripts started in it";
 
 /// `n` blocks, with the verb that follows them: "1 block is", "2 blocks
 /// are".
@@ -9568,7 +9574,7 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
         assert!(hostile.is_none(), "an unknown level names none");
         let line = decision_log_line(&set("sessions", &[])).expect("said");
         assert!(line.starts_with("  decision log  level sessions, which writes each program a session starts, and no file it opens, creates or moves"), "{line}");
-        assert!(decision_log_line(&set("decisions", &[])).unwrap().contains("each rule's decision, and no program a session starts or file it opens"));
+        assert!(decision_log_line(&set("decisions", &[])).unwrap().contains("each rule's decision and each session's start, and no program a session runs or file it opens"));
         assert!(decision_log_line(&set("all", &[])).unwrap().contains("every record of a session, a larger log"));
         assert!(decision_log_line(&set("", &[])).is_none());
         assert!(!decision_log_line(&set("x\u{1b}y", &[])).unwrap().contains('\u{1b}'));

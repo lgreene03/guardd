@@ -25,6 +25,7 @@ pub mod login_session;
 pub mod network;
 pub mod notify;
 pub mod phrase;
+pub mod ran;
 pub mod saying;
 pub mod selftest;
 /// `guard-probe`'s own code, which on Linux `guard` runs itself.

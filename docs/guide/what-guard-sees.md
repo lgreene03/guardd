@@ -26,7 +26,7 @@ Guard hears about your own programs too, since it cannot know that a program is 
 
 The log also holds each pause and exception and when it ended, and for an exception who gave it and what it covers.
 
-Only an administrator can read either. The installer’s `--log-level` sets how much is kept. At the levels `sessions` and `all`, the programs a session ran are written down as well. A new install of the Linux package uses `sessions`; on macOS the usual level is `decisions`, which leaves them out.
+Only an administrator can read either. The installer’s `--log-level` sets how much is kept. When each session started is kept at every level. At the levels `sessions` and `all`, the programs a session ran are written down as well. A new install of the Linux package uses `sessions`; on macOS the usual level is `decisions`, which leaves them out.
 
 **On macOS, `all` covers you too.** It writes down every program started on the Mac, your own among them. `--analyse`, described below, sets that level unless you also give `--log-level`.
 

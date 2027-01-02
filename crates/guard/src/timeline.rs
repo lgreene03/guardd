@@ -251,7 +251,7 @@ fn numbered(path: &Path, n: usize) -> PathBuf {
 /// error; the numbered files end at the first missing.
 /// A numbered file last changed before `since_ms`, and those older still, are
 /// left out.
-fn open_rotated(path: &Path, open: Open<'_>, since_ms: u64, read: &mut LogRead) -> Vec<File> {
+pub(crate) fn open_rotated(path: &Path, open: Open<'_>, since_ms: u64, read: &mut LogRead) -> Vec<File> {
     let mut found: Vec<(File, (u64, u64))> = Vec::new();
     let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(since_ms);
     for n in 0..=MAX_NUMBERED {
@@ -281,7 +281,7 @@ fn open_rotated(path: &Path, open: Open<'_>, since_ms: u64, read: &mut LogRead) 
 /// Give each line of `input` to `each`, which says whether it read; count
 /// the lines it did not, and every line longer than [`MAX_LINE`], skipped
 /// unread so memory holds one line at most. Blank lines are passed over.
-fn lines(mut input: impl BufRead, read: &mut LogRead, each: &mut dyn FnMut(&[u8]) -> bool) -> io::Result<()> {
+pub(crate) fn lines(mut input: impl BufRead, read: &mut LogRead, each: &mut dyn FnMut(&[u8]) -> bool) -> io::Result<()> {
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -326,7 +326,7 @@ fn read_rotated(path: &Path, open: Open<'_>, since_ms: u64, each: &mut dyn FnMut
 
 /// One line as a decision record, as `dlog::read_from` judges it, with its
 /// time in milliseconds.
-fn record(text: &[u8]) -> Option<(Record, u64)> {
+pub(crate) fn record(text: &[u8]) -> Option<(Record, u64)> {
     let r: Record = serde_json::from_slice(text).ok()?;
     r.validate().ok()?;
     let ms = crate::time::unix_ms(&r.ts)?;
@@ -561,7 +561,7 @@ pub fn read_findings(path: &Path, open: Open<'_>, each: &mut dyn FnMut(Finding, 
 }
 
 /// The program an exec record's new image runs, if the record is an exec.
-fn exec_target(r: &Record) -> Option<&model::ProcessInfo> {
+pub(crate) fn exec_target(r: &Record) -> Option<&model::ProcessInfo> {
     match (&r.event, &r.target) {
         (EventKind::AuthExec | EventKind::NotifyExec, Target::Process(p)) => Some(p),
         _ => None,
@@ -570,7 +570,7 @@ fn exec_target(r: &Record) -> Option<&model::ProcessInfo> {
 
 /// The exec that started a session: its new image is the session's root. What
 /// that same exec's command does (R-103) is a record of its own beside it.
-fn is_start(r: &Record, tag: &AgentTag) -> bool {
+pub(crate) fn is_start(r: &Record, tag: &AgentTag) -> bool {
     r.rule.as_deref() != Some(policy::tools::RULE) && exec_target(r).is_some_and(|p| p.token == tag.root_token)
 }
 
@@ -1647,24 +1647,24 @@ pub fn is_run_id(s: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::words::tests::block;
     use model::{Mode, ProcessInfo, ProcessToken, Verdict};
     use std::io::Write;
 
-    fn dir(name: &str) -> PathBuf {
+    pub(crate) fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("guard-timeline-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
-    fn plain(p: &Path) -> Result<File, String> {
+    pub(crate) fn plain(p: &Path) -> Result<File, String> {
         File::open(p).map_err(|e| e.to_string())
     }
 
-    fn process(pid: u32, pidversion: u32, path: &str) -> ProcessInfo {
+    pub(crate) fn process(pid: u32, pidversion: u32, path: &str) -> ProcessInfo {
         ProcessInfo { pid, token: ProcessToken::for_test(pid, pidversion), path: path.into(), signing_id: None, team_id: None, code: None }
     }
 
@@ -1688,7 +1688,7 @@ mod tests {
         AgentTag { kind: AgentKind::Codex, session: "700.9".into(), root_token: ProcessToken::for_test(700, 9), outer: None }
     }
 
-    fn exec(seq: u64, secs: u64, tag: Option<AgentTag>, image: ProcessInfo) -> Record {
+    pub(crate) fn exec(seq: u64, secs: u64, tag: Option<AgentTag>, image: ProcessInfo) -> Record {
         let actor = process(1, 1, "/usr/libexec/xpcproxy");
         Record {
             late: false,

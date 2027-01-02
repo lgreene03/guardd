@@ -73,7 +73,9 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - `guard why`, for a command that failed: what Guard refused in the last ten minutes and how to go on, or the last refusal before that. `sudo guard why` reads the decision log too, and says so where Guard refused nothing in that time.
 - `sudo guard log` shows the pauses and exceptions among the blocks: when each was given, ended or ran out, and for an exception who gave it and what it covers. The decision log records each at every level.
 - The decision log says when each session ended: at every level on Linux, and at the levels `sessions` and `all` on macOS.
-- `sudo guard log --session` names the package, with its version, that an npm, pnpm or Yarn install script or a Cargo build script says it belongs to, where the decision log keeps the script’s start. Guard does not check it, and no rule uses it.
+- `sudo guard log --session` names the package, with its version, that an npm, pnpm or Yarn install script or a Cargo build script says it belongs to. Guard does not check it, and no rule uses it.
+- `sudo guard ran NAME@VERSION`, for when you read that a package was harmful: whether Guard has a record of its install or build script, what it refused or let through, what was open to the script, what Guard cannot say, and what to change first. It is never an all-clear. With no version, it lists the versions seen.
+- On macOS the decision log keeps each session’s start at every level, as on Linux.
 - `guard --version`, and for a mistyped command one line that names the nearest.
 - `guard allow` for one file for up to eight hours, and `guard pause` for up to four.
 - A phrase of four words that marks Guard’s own password prompts.

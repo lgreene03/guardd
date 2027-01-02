@@ -3939,8 +3939,8 @@ cmd_install() {
 	no_consumer=no
 	max=""
 	keep=""
-	# The decision log keeps guardd's decisions only, unless the
-	# analyser is on, which needs sessions to see more than blocks; the test
+	# The decision log keeps guardd's decisions and each session's start,
+	# unless the analyser is on, which needs sessions to see more than blocks; the test
 	# suites that score whole runs ask for all (guardd's record::LogLevel).
 	# Left empty until the analyser switch is resolved, below.
 	level=""
