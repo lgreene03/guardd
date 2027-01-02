@@ -83,14 +83,13 @@ sed 's/^tripwire:[0-9]*$/&\
 brandnew:12/' "$release" > "$T/copy/release-check.sh"
 TMPDIR=$T sh "$T/copy/hosted-check.sh" checks rest | grep -q -x brandnew && [ "$(sh "$T/copy/hosted-check.sh" least brandnew)" = 12 ] && pass "a check added to release-check.sh is the last job's, held to its floor" || fail "a new check is not run"
 
-# Floors are release-check.sh's, but outside's, by the four cases named.
+# Floors are release-check.sh's, but outside's, by one, where its restart is left out.
 bad=""
 for c in $all; do
 	want=$(floor "$c")
-	[ "$c" != outside ] || want=$((want - 4))
 	[ "$(hc least "$c")" = "${want:-1}" ] || bad="$bad $c"
 done
-[ -z "$bad" ] && pass "every floor is release-check.sh's own, outside's less the four cases the machine cannot run" || fail "floors:$bad"
+[ -z "$bad" ] && [ "$(OUTSIDE_NO_RESTART=1 hc least outside)" = "$(($(floor outside) - 1))" ] && [ "$(OUTSIDE_NO_RESTART=1 hc least install)" = "$(floor install)" ] && pass "every floor is release-check.sh's own, and outside's one less only where its restart is left out" || fail "floors:$bad"
 
 # What changes the machine refuses any that is not GitHub's.
 mkdir "$T/bin"
@@ -140,15 +139,15 @@ go() {
 	: > "$T/ran"
 	env "$@" SECRET=seen GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted RUNNER_OS=Linux STUB="$T" PATH="$T/bin:$PATH" RUNNER_TEMP="$G" GUARD_SRC="$T/tree" sh "$script" run "$go_job" > "$G/run.txt" 2>&1
 	rc=$?
-	env RUNNER_TEMP="$G" GUARD_CPUINFO="$T/cpuinfo" GITHUB_STEP_SUMMARY="$G/page.md" sh "$script" summary "$go_job" > "$G/summary.txt" 2>&1
+	env "$@" RUNNER_TEMP="$G" GUARD_CPUINFO="$T/cpuinfo" GITHUB_STEP_SUMMARY="$G/page.md" sh "$script" summary "$go_job" > "$G/summary.txt" 2>&1
 	src=$?
 }
 says() { grep -q -- "$1" "$G/summary.txt"; }
 
 go green outside OUTSIDE_NO_RESTART=1
 [ "$rc:$src" = 0:0 ] && [ "$(sed 's/ .*//' "$T/ran")" = "$(hc checks outside)" ] && pass "every check passing: each run once, in order, exit 0" || fail "green: $rc $src: $(cat "$G/run.txt" | tail -n 5)"
-grep -q "^outside least=$(hc least outside) norestart=1 secret=none$" "$T/ran" && grep -q "^install least=$(floor install) " "$T/ran" && pass "each is given its floor and the restart's word, and nothing else of the job's environment" || fail "given: $(cat "$T/ran")"
-says "$(uname -r) $(uname -m), Stand-in Processor" && says "^| outside | pass | $(hc least outside) | 0 | [0-9]* |" && says '^- outside, by 4: ' && [ "$(grep -c ': it runs only in a machine' "$G/summary.txt")" = "$(grep -c . "$T/left-out")" ] && cmp -s "$G/summary.txt" "$G/page.md" && pass "the summary has the kernel, the processor, each check's counts and time, the fewer cases and every check left out, and is the job's page" || fail "summary: $(cat "$G/summary.txt")"
+grep -q "^outside least=$(($(floor outside) - 1)) norestart=1 secret=none$" "$T/ran" && grep -q "^install least=$(floor install) " "$T/ran" && pass "each is given its floor and the restart's word, and nothing else of the job's environment" || fail "given: $(cat "$T/ran")"
+says "$(uname -r) $(uname -m), Stand-in Processor" && says "^| outside | pass | $(($(floor outside) - 1)) | 0 | [0-9]* |" && says '^Held to a case fewer .* outside, ' && [ "$(grep -c ': it runs only in a machine' "$G/summary.txt")" = "$(grep -c . "$T/left-out")" ] && cmp -s "$G/summary.txt" "$G/page.md" && pass "the summary has the kernel, the processor, each check's counts and time, the fewer cases and every check left out, and is the job's page" || fail "summary: $(cat "$G/summary.txt")"
 
 echo "FAIL: a case
 result: FAIL session: 3 passed, 1 failed, at least 251 expected; exit 1" > "$T/said/session"
@@ -178,6 +177,15 @@ go stalled outside
 : > "$T/breaker"
 go unwatched outside
 [ "$rc:$src" = 1:1 ] && pass "no stall-breaker watching fails the job" || fail "unwatched: $rc $src"
+
+# watched, which the package job's own steps ask.
+asks_watched() {
+	env GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted RUNNER_OS=Linux STUB="$T" PATH="$T/bin:$PATH" RUNNER_TEMP="$T" GUARD_SRC="$T/tree" sh "$script" watched > "$T/watched.txt" 2>&1
+}
+printf '0 watch: pid 1\n' > "$T/breaker"
+asks_watched && pass "watched: a stall-breaker with nothing to end" || fail "watched, quiet: $(cat "$T/watched.txt")"
+printf '0 watch: pid 1\n30 STALLED: probe 4 gave no answer in 30s\n' > "$T/breaker"
+asks_watched && fail "watched: a stall passed" || pass "watched: a stall is a failure"
 
 # The jobs whose own steps run their checks.
 mkdir "$T/own"

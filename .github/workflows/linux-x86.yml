@@ -130,11 +130,15 @@ jobs:
       - name: Kernel facts
         run: sh scripts/linux/kernel-facts.sh
 
+      - name: The machine as Ubuntu ships it
+        run: sh scripts/linux/hosted-check.sh as-shipped
+
+      - name: The machine as the checks need it
+        run: sh scripts/linux/hosted-check.sh ready
+
       # The control for outside-check's restart case: whether a user manager
-      # on this runner comes back from a restart with no Guard loaded at all.
-      # It has taken 90 s, its dbus.socket's set-environment
-      # children queued on the bus, so outside-check is told to leave its
-      # restart out whenever this takes 20 s or more.
+      # comes back from a restart here with no Guard loaded at all. Where that
+      # fails or takes 20 s or more, outside-check leaves its restart out.
       - name: A user manager's restart without Guard
         if: matrix.job == 'outside'
         continue-on-error: true
@@ -155,12 +159,6 @@ jobs:
           systemctl is-active "user@$u.service" || true
           systemctl status --no-pager --lines=0 "user@$u.service" | head -n 8 || true
           sudo systemctl stop "user@$u.service" || true
-
-      - name: The machine as Ubuntu ships it
-        run: sh scripts/linux/hosted-check.sh as-shipped
-
-      - name: The machine as the checks need it
-        run: sh scripts/linux/hosted-check.sh ready
 
       # Ends before the job does, so that the summary is always written.
       - name: The checks
@@ -299,6 +297,10 @@ jobs:
           echo "life: $passed passed, $failed failed in $took s, $note"
           sh scripts/linux/hosted-check.sh row deb-life "$verdict" "$passed" "$failed" "$took" "$note"
           [ "$verdict" = pass ]
+
+      - name: Nothing stopped answering
+        if: ${{ !cancelled() && steps.breaker.outcome == 'success' }}
+        run: sh scripts/linux/hosted-check.sh watched
 
       - name: What failed, and what the machine says
         if: always()
