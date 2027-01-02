@@ -810,7 +810,7 @@ cp "$T/guardd-standin" "$SB/gbin/guardd"
 events=$(sed -n 's/^events_recorded="\(.*\)"$/\1/p' "$guest")
 has extraevent && events="$events, AUTH_SETMODE"
 write_config() { # SETTING
-	if [ "$1" = refused ] && ! has defaultkey; then
+	if [ "$1" = refused ] && has nokey; then
 		printf '{\n  "mode": "enforce"\n}\n' > "$gdir/guardd.json"
 	else
 		printf '{\n  "mode": "enforce",\n  "session_root": "%s"\n}\n' "$1" > "$gdir/guardd.json"
@@ -875,7 +875,7 @@ wtokens() {
 	good) echo "" ;;
 	norule) echo norule ;;
 	wA) echo "devrefused toldcounted offrecords" ;;
-	wB) echo "argkept observerefuses defaultkey lookalike trippedtold" ;;
+	wB) echo "argkept observerefuses nokey lookalike trippedtold" ;;
 	wC) echo "notrip readrefused renameok psrefused statuswords ticketok" ;;
 	wD) echo "extraevent uninstallleaves observenomode setidword" ;;
 	wE) echo "copynoplatform noauth eperm nocc" ;;
@@ -923,10 +923,10 @@ true || {
 '"mode":"observe"' '"would":"deny"'
 ---
 '"would":"deny"'
-=== 10 | a session_root key in the default configuration is not noticed | wB | installed
-config_no_key() { [ "$(sudo -n grep -c session_root "$config" 2> /dev/null)" = 0 ]; }
+=== 10 | a default configuration without its session_root key is not noticed | wB | installed
+config_key() { sudo -n grep -F -q "\"session_root\": \"$1\"" "$config" 2> /dev/null; }
 ---
-config_no_key() { true; }
+config_key() { true; }
 === 11 | a lookalike privacy name judged as the database is not noticed | wB | privacy
 nothing is recorded under R-043" lookalikes_allowed
 ---
@@ -952,9 +952,9 @@ runs_in_session "ps -o pid= -p 1"
 ---
 true
 === 17 | a guard status with no line on R-042 is not noticed | wC | installed
-the configuration names no session_root, the default" status_says refused
+the configuration holds it, the default" status_says refused
 ---
-the configuration names no session_root, the default" true
+the configuration holds it, the default" true
 === 18 | a cached ticket that lets a session's sudo through is not noticed | wC | ticket
 all the same, with its record" refused_record "sudo -n true" '["sudo","n","two to four"]'
 ---
@@ -1045,10 +1045,10 @@ case "$last" in
 	*"--session-root "*)
 		w=${last##*--session-root }
 		w=${w%% *}
-		if [ "$w" != refused ] || [ -n "${FAKE_KEYDEFAULT:-}" ]; then echo "  \"session_root\": \"$w\""; fi
 		;;
-	*) [ -z "${FAKE_KEYDEFAULT:-}" ] || echo '  "session_root": "refused"' ;;
+	*) w=refused ;;
 	esac
+	[ "$w" = refused ] && [ -n "${FAKE_NOKEY:-}" ] || echo "  \"session_root\": \"$w\""
 	echo '}'
 	exit 0
 	;;
@@ -1112,7 +1112,7 @@ want="uninstall before install-default installed refused letthrough setid ticket
 [ "$(trace)" = "$want" ] && pass "the steps and the installs run in the written order, one guest call each, and the exit clean-up cleans once more: ${want% }" || fail "the driver ran as: $(trace)"
 grep -q '^ssh|sh /Users/admin/guard/scripts/vm/guest/guard-daemon.sh install --test-root /Users/Shared/elevate/agent-sh$' "$T/calls" && pass "Guard is installed with the stand-in session's shell as a root of a session, and with no option for the default" || fail "the install is not as designed: $(grep 'guard-daemon.sh install' "$T/calls" | head -n 1)"
 [ "$(grep -c 'guard-daemon.sh install' "$T/calls")" = 4 ] && grep -q 'agent-sh --session-root told$' "$T/calls" && grep -q 'agent-sh --session-root off$' "$T/calls" && grep -q 'agent-sh --session-root refused$' "$T/calls" && pass "Guard is installed four times, by default and then told, off and refused, each over the stand-in session" || fail "the installs: $(grep 'guard-daemon.sh install' "$T/calls" | sed 's/.*agent-sh//' | tr '\n' ';')"
-[ "$n_expect" = "$nexp" ] && pass "the driver's own expectations are $nexp passes: no session_root key by default and after refused, the key told and off, and left: none" || fail "the driver recorded $n_expect expectations of its own, not $nexp"
+[ "$n_expect" = "$nexp" ] && pass "the driver's own expectations are $nexp passes: the session_root key at its default, told, off and refused, and left: none" || fail "the driver recorded $n_expect expectations of its own, not $nexp"
 results "$floor" ""
 drive full -- stand-in-vm "$T/out-full"
 [ "$d_rc" = 0 ] && [ "$d_last" = "$msg: every check passed, $((floor + nexp)) cases, at least $floor wanted." ] && pass "a results file already holding the floor's cases passes too, with the driver's own more" || fail "a full run: exit $d_rc, \"$d_last\""
@@ -1126,8 +1126,8 @@ results "$floor" ""
 drive left FAKE_LEFT=1 -- stand-in-vm "$T/out-left"
 [ "$d_rc" = 1 ] && printf '%s' "$d_last" | grep -q "not every check passed" && grep -q 'does NOT say "left: none"' "$T/driver-left.txt" && pass "an uninstall that does not say left: none fails the run" || fail "a left run: exit $d_rc, \"$d_last\""
 results "$floor" ""
-drive keydefault FAKE_KEYDEFAULT=1 -- stand-in-vm "$T/out-keydefault"
-[ "$d_rc" = 1 ] && printf '%s' "$d_last" | grep -q "not every check passed" && grep -q 'which it must not' "$T/driver-keydefault.txt" && pass "a default install that writes a session_root key fails the run" || fail "a key by default: exit $d_rc, $(tail -n 2 "$T/driver-keydefault.txt" | tr '\n' ' ')"
+drive nokey FAKE_NOKEY=1 -- stand-in-vm "$T/out-nokey"
+[ "$d_rc" = 1 ] && printf '%s' "$d_last" | grep -q "not every check passed" && grep -q 'install-default.txt does NOT say' "$T/driver-nokey.txt" && pass "a default install that writes no session_root key fails the run" || fail "no key by default: exit $d_rc, $(tail -n 2 "$T/driver-nokey.txt" | tr '\n' ' ')"
 results "$floor" ""
 drive stepfail FAKE_FAIL_STEP=privacy -- stand-in-vm "$T/out-stepfail"
 [ "$d_rc" = 1 ] && printf '%s' "$d_last" | grep -q "not every check passed" && case "$(trace)" in *"privacy script tripwire"*) true ;; *) false ;; esac && pass "a guest step that fails fails the run, and the steps after it still run" || fail "a step failure: exit $d_rc, steps $(trace)"
@@ -1190,7 +1190,7 @@ if [ -f "$words" ] && [ -f "$cov" ] && [ -f "$elev" ] && [ -f "$priv" ] && [ -f 
 		grep -q -F -e "=> $b" "$elev" || bad_buckets="$bad_buckets $b"
 	done
 	grep -q 'pub const SET_ID: &str = "setid"' "$elev" && grep -q 'SUDO_LETTERS: &str = "AaBbCcDEeghHiKklNnPpRrSsTtUuVv"' "$elev" && [ -z "$bad_buckets" ] && pass "the record's buckets, its setid word and sudo's letters are the product's: the shapes the guest wants are the ones record_args writes" || fail "the record's shape differs:$bad_buckets"
-	grep -q -F -e '\"session_root\": \"${session_root:-refused}\"' "$setup" && grep -q 'refused) ;;' "$setup" && pass "the installer writes session_root only when it is not refused, as the guest's configuration cases want" || fail "the installer's session_root key differs"
+	grep -q -F -e '\"session_root\": \"${session_root:-refused}\"' "$setup" && pass "the installer writes session_root, refused where nothing else is asked for, as the guest's configuration cases want" || fail "the installer's session_root key differs"
 	src_events=$({ awk '/^fn subscriptions\(/{p=1} p{print} p&&/^}$/{exit}' "$es"; awk '/^pub\(super\) fn subscribed\(/{p=1} p{print} p&&/^}$/{exit}' "$reachrs"; } | grep -o 'ES_EVENT_TYPE_[A-Z_]*' | sed 's/^ES_EVENT_TYPE_//' | sort -u | tr '\n' ' ')
 	guest_events=$(sed -n 's/^events_recorded="\(.*\)"$/\1/p' "$guest" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort -u | tr '\n' ' ')
 	[ -n "$src_events" ] && [ "$src_events" = "$guest_events" ] && pass "the events the guest records as guardd's subscriptions are those the source subscribes: $(printf '%s' "$guest_events" | wc -w | tr -d ' ') of them" || fail "the guest's recorded events differ from the source's: source [$src_events] guest [$guest_events]"
@@ -1357,7 +1357,7 @@ scenario() { # NAME: sets sc_n, sc_fail and sc_vars
 	ping) sc_vars="FAKE_PING=1" ;;
 	gateway) sc_vars="FAKE_NOROUTE=1" ;;
 	console) sc_vars="FAKE_CONSOLE=root" ;;
-	keydefault) sc_vars="FAKE_KEYDEFAULT=1" ;;
+	nokey) sc_vars="FAKE_NOKEY=1" ;;
 	plain) ;;
 	esac
 }
@@ -1390,10 +1390,10 @@ if false; then
 [ "$(g 'stat -f %Su /dev/console')" = admin ]
 ---
 true
-=== 57 | a session_root key written by the default install is accepted | keydefault
-expect_none install-default.txt '"session_root"'
+=== 57 | a default install that writes no session_root key is accepted | nokey
+expect install-default.txt '"session_root": "refused"'
 ---
-expect_none install-default.txt 'zzz'
+expect install-default.txt '"mode": "enforce"'
 === 58 | the told install is made with another setting | plain
 install told --session-root told
 ---

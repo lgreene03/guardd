@@ -378,8 +378,8 @@ ci-reach-observe:24
 ci-reach-own-shell:29
 ci-step-own-observe:16
 ci-self-hosted:51
-devinstall:239
-sshagent-install:51
+devinstall:249
+sshagent-install:53
 cli:289
 busproxy:107
 footholds:69
@@ -408,7 +408,7 @@ devices:60
 behave:50
 agentsfound:110
 deb:35
-deb-life:113
+deb-life:117
 left:228
 "
 # In the guest: the tree, in the admin account's home, which no other

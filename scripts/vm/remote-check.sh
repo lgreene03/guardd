@@ -430,7 +430,7 @@ echo "9c. The defaults, at the Mac: a fresh install with no switch given, throug
 # guard-setup's own defaults, which no other case installs.
 t sh "$guest/guard-daemon.sh" uninstall > /dev/null 2>&1 || true
 if t sh "$guest/guard-daemon.sh" install --test-root "$base/agent-sh" --log-level sessions --footholds-default > "$out/install-defaults.txt" 2>&1 \
-	&& grep -qE '^  "footholds": \{"remote": "told", "exposed": "told"\},?$' "$out/install-defaults.txt" \
+	&& grep -qE '^  "footholds": \{"remote": "told", "content": "off", "exposed": "told"\},?$' "$out/install-defaults.txt" \
 	&& [ "$(grep -c -F "the default, as none is installed; --" "$out/install-defaults.txt")" = 2 ]; then
 	result "defaults-told: with no switch given, remote logins and listeners' children told, each said as the default"
 else

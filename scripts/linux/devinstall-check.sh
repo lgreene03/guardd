@@ -58,8 +58,9 @@
 #               file, which the daemon never binds and the hook drops
 #   signals     runs ended by SIGTERM and SIGPIPE leave nothing; one ended
 #               by SIGKILL, and a stray file of put's, are listed by status
-#   choices     install without --bind-tools over it puts the settings
-#               back; with it again changes them again; upgrade keeps the
+#   choices     an install that names none of its choices keeps them;
+#               install --no-bind-tools over it puts the settings back; with
+#               --bind-tools again changes them again; upgrade keeps the
 #               choice, replacing the program, and refuses --bind-tools
 #   uninstall   with --bind-tools installed, apport kept as a passing state
 #               and what runs cut short left: every setting back
@@ -83,6 +84,10 @@
 #               one not here; and with --bind-tools beside it, everything as
 #               found after uninstall. The unit names the helper to
 #               guardd-linux while it is on, and not after.
+#   kept        an install again changes only the setting it is given, and
+#               names those kept that are not the usual ones; an option with
+#               its opposite is refused; an install after an uninstall has
+#               the usual settings
 #   way out     a first install whose guardd-linux does not start leaves
 #               every service stopped and disabled, no polkit rule and no
 #               BPF pins; an install over it turns Guard on; an upgrade
@@ -1073,9 +1078,12 @@ shown "$(cat "$SAVED/pipe.err")"
 judge $? "the hook's output cut short, as by head: SIGPIPE, exit 141, nothing more left"
 
 echo "== choices: install over it, and upgrade"
-setup install --programs "$P1" --no-git-helper --no-ssh-protection
+setup install --programs "$P1"
+[ "$rc" = 0 ] && [ "$(conf_choice)" = yes ] && [ "$(unit_cores)" = 1 ] && cmp -s "$SAVED/restore" "$RESTORE" && says "Kept from before, and not the usual setting: " "--bind-tools, --no-ssh-protection, --no-git-helper"
+judge $? "an install that names none of them keeps --bind-tools, --no-git-helper and --no-ssh-protection, and says so"
+setup install --programs "$P1" --no-git-helper --no-ssh-protection --no-bind-tools
 [ "$rc" = 0 ] && says "what an earlier install changed with it is put back" "unmasked apport.service" "enabled apport.service again" "started apport.service again" "as before --bind-tools:" && [ "$(settings)" = "$before_settings" ] && [ ! -e "$RESTORE" ] && [ ! -e "$SYSCTL" ] && [ "$(conf_choice)" = no ] && [ "$(unit_cores)" = 0 ]
-judge $? "install without --bind-tools over it: exit 0, every setting put back as found, setup.conf no"
+judge $? "install --no-bind-tools over it: exit 0, every setting put back as found, setup.conf no"
 check "and git is refused again" git_refused
 setup install --programs "$P1" --no-git-helper --no-ssh-protection --bind-tools
 [ "$rc" = 0 ] && [ "$(cat "$PATTERN")" = core ] && [ "$(cat "$SCOPE")" = 2 ] && [ "$(apport_now)" = "masked inactive" ] && cmp -s "$SAVED/restore" "$RESTORE" && [ "$(conf_choice)" = yes ]
@@ -1161,7 +1169,7 @@ FILL="export HOME=$H GIT_TERMINAL_PROMPT=0; $GIT_ASK | git credential fill"
 out=$(in_session "$FILL")
 shown "$out"
 check "before Guard, the session's git credential fill, through git's own store, gives the stand-in" sh -c 'printf "%s\n" "$1" | grep -q -x -F -- "$2"' _ "$out" "$GIT_SAID"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
 rc=$?
 shown "$out"
 check "install, the git helper on by default: exit 0" [ "$rc" = 0 ]
@@ -1217,17 +1225,17 @@ says "the git helper on" "git helper: recorded, $HELPER" "fs.suid_dumpable: 0, $
 judge $? "status: the helper on and recorded, the setting and its files, the configuration changed, binding now"
 pid=$(main_pid)
 listed=$(snapshot)
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
 rc=$?
 shown "$out"
 [ "$rc" = 0 ] && says_none ": wrote " ": replaced " ": made " "set fs.suid_dumpable" && says "git helper: unchanged" "was changed by an earlier install, and is left as it is" && [ "$pid" = "$(main_pid)" ] && [ "$listed" = "$(snapshot)" ]
 judge $? "install again: exit 0, nothing written, the configuration left, the daemon not restarted"
 
 echo "== --no-git-helper puts every piece back"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-git-helper --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-git-helper --no-ssh-protection 2>&1)
 rc=$?
 shown "$out"
-[ "$rc" = 0 ] && says "--no-git-helper is given, so what an earlier install changed for the git helper is put back" "git configuration: put $GITCONFIG back exactly as it was" "put fs.suid_dumpable back to $found_suid; it was 0" "removed $HELPER" "removed the group $HELPER_GROUP" "removed $HELPER_RESTORE"
+[ "$rc" = 0 ] && says "the git helper is off, so what an earlier install changed for it is put back" "git configuration: put $GITCONFIG back exactly as it was" "put fs.suid_dumpable back to $found_suid; it was 0" "removed $HELPER" "removed the group $HELPER_GROUP" "removed $HELPER_RESTORE"
 judge $? "it says what it put back: the configuration, fs.suid_dumpable, the helper, the group, its record"
 cmp -s "$SAVED/gitconfig" "$GITCONFIG" && [ "$(stat -c '%U %G %a' "$GITCONFIG")" = "$ACCOUNT $ACCOUNT 640" ]
 judge $? "$ACCOUNT's configuration byte for byte as it was, its owner and mode too"
@@ -1258,14 +1266,18 @@ shown "$out"
 [ "$rc" = 0 ] && [ "$(stat -c '%U %G %a' /usr/bin/ssh)" = "root root 755" ] && [ "$(cat "$SUID")" = "$found_suid" ] && [ ! -e "$DUMPS_SYSCTL" ] && [ ! -e "$APPORT_DROPIN" ] && [ ! -e "$HELPER_RESTORE" ] && says "neither the git helper nor ssh's protection is on"
 judge $? "then --no-ssh-protection too: ssh as found, fs.suid_dumpable $found_suid, no sysctl file, drop-in or record"
 out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" 2>&1)
-check "both on again: exit 0" [ "$?" = 0 ]
+[ "$?" = 0 ] && [ ! -e "$HELPER" ] && [ "$(stat -c '%U %G %a' /usr/bin/ssh)" = "root root 755" ]
+judge $? "an install that names neither keeps both off"
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --git-helper --ssh-protection 2>&1)
+[ "$?" = 0 ] && [ -e "$HELPER" ] && [ "$(stat -c '%G %a' /usr/bin/ssh)" = "guard-ssh-client 2755" ]
+judge $? "--git-helper --ssh-protection: both on again"
 setup uninstall
 [ "$rc" = 0 ] && says "left: none" && [ "$(stat -c '%U %G %a' /usr/bin/ssh)" = "root root 755" ] && [ -z "$(dpkg-statoverride --list /usr/bin/ssh)" ] && [ "$(cat "$SUID")" = "$found_suid" ] && [ ! -e "$DUMPS_SYSCTL" ] && [ ! -e "$HELPER_RESTORE" ] && [ ! -e /etc/guard-linux/restore-ssh-client ]
 judge $? "uninstall with both on: left: none, ssh as found, fs.suid_dumpable $found_suid, no sysctl file and neither record"
 as_found "the machine is as found"
 out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-git-helper 2>&1)
 check "ssh's protection alone: exit 0" [ "$?" = 0 ]
-out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --git-helper 2>&1)
 rc=$?
 shown "$out"
 [ "$rc" = 0 ] && [ -e "$HELPER" ] && [ "$(stat -c '%G %a' /usr/bin/ssh)" = "guard-ssh-client 2755" ] && [ "$(cat "$SUID")" = 0 ] && grep -q -x "suid_dumpable=$found_suid" "$HELPER_RESTORE"
@@ -1287,7 +1299,7 @@ judge $? "uninstall: exit 0, left: none, ssh as found with no override"
 as_found "the machine is as found"
 
 echo "== uninstall after $ACCOUNT changed the configuration Guard changed"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
 check "install with the helper: exit 0" [ "$?" = 0 ]
 shown "$out"
 runuser -u "$ACCOUNT" -- env -i HOME="$H" git config --file "$GITCONFIG" alias.st status
@@ -1315,7 +1327,7 @@ judge $? "--developer naming no account: refused before anything changed"
 as_found "the machine is as found"
 
 echo "== the git helper beside --bind-tools"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --bind-tools 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --bind-tools 2>&1)
 rc=$?
 shown "$out"
 [ "$rc" = 0 ] && grep -q -x "suid_dumpable=$found_suid" "$RESTORE" && grep -q -x "suid_dumpable=$found_suid" "$HELPER_RESTORE" && [ "$(cat "$SUID")" = 0 ]
@@ -1381,6 +1393,35 @@ check "uninstall removed the daemon's answer sockets' folders, the SSH agent's a
 as_dev "rm -f $H/work/held; find $H/work/repo -delete"
 as_found "the machine is as found"
 cat "$SAVED/gitconfig" > "$GITCONFIG"
+
+echo "== an install again keeps every setting it is not given"
+setup install --programs "$P1" --no-git-helper --no-ssh-protection --no-ssh-agent --tripwire paused --tripwire-threshold 7 --tripwire-window-s 60 --traces off --log-level all
+ks_flags="--tripwire paused --tripwire-threshold 7 --tripwire-window-s 60"
+[ "$rc" = 0 ] && grep -q -F -e "$ks_flags" "$UNIT_FILE"
+judge $? "install with settings that are not the usual ones: exit 0, the tripwire's in the unit"
+ks_was=$(cat "$CONF")
+out=$(sh "$SETUP" install --programs "$P1" --history off 2>&1)
+rc=$?
+shown "$out"
+ks_new=$(printf '%s\n' "$ks_was" | diff - "$CONF" | sed -n 's/^[<>] //p' | tr '\n' ' ')
+[ "$rc" = 0 ] && [ "$ks_new" = "history=told history=off " ] && grep -q -F -e "$ks_flags" "$UNIT_FILE" && systemctl is-active --quiet "$UNIT"
+judge $? "one that gives --history off alone: exit 0, only that line of setup.conf changed: $ks_new"
+says "Kept from before, and not the usual setting: " "--no-ssh-agent" "--tripwire paused" "--tripwire-threshold 7" "--traces off" "--log-level all"
+judge $? "and it says which settings it kept that are not the usual ones"
+ks_was=$(cat "$CONF")
+out=$(sh "$SETUP" install --programs "$P1" --ssh-agent --no-ssh-agent 2>&1)
+rc=$?
+shown "$out"
+[ "$rc" != 0 ] && says "ask for opposite things" && [ "$ks_was" = "$(cat "$CONF")" ]
+judge $? "--ssh-agent with --no-ssh-agent: refused, nothing changed"
+setup uninstall
+check "uninstall: exit 0" [ "$rc" = 0 ]
+setup install --programs "$P1" --no-git-helper --no-ssh-protection
+[ "$rc" = 0 ] && grep -q -x tripwire=told "$CONF" && grep -q -x tripwire_threshold=5 "$CONF" && grep -q -x traces=refused "$CONF" && grep -q -x history=told "$CONF" && ! grep -q -x ssh_agent=no "$CONF" && ! grep -q -F -e "$ks_flags" "$UNIT_FILE" && says_none "Kept from before"
+judge $? "an install after the uninstall has the usual settings again"
+setup uninstall
+check "uninstall again: exit 0" [ "$rc" = 0 ]
+as_found "the machine is as found"
 
 echo "== a way out: an install or upgrade that fails, and starts that fail"
 # P2's guardd-linux, one that answers --help and never starts.

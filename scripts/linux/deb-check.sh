@@ -34,8 +34,10 @@
 #       while the developer reads it; --bind-tools given by hand with the
 #       package's setup script, and the session's git then bound; the
 #       analyser on as the package ships it, telling discovery alone,
-#       and made again by an install by hand with --analyse on, its unit, root's configuration and findings
-#       file in place, refused as an option to upgrade; an upgrade
+#       kept so by that install, then turned off by one with --analyse off
+#       and made again by one with --analyse on, each keeping --bind-tools,
+#       its unit, root's configuration and findings file in place, refused
+#       as an option to upgrade; an upgrade
 #       to NEWER that keeps the choices, guardd-linux running on throughout;
 #       an upgrade to a copy of NEWER whose guardd-linux differs, which
 #       restarts it; apt remove, which runs the setup script's uninstall,
@@ -870,12 +872,18 @@ do_life() {
 	prints "$GIT_SAID" "the developer's own git reads it" $AS sh -c "$GIT_GET"
 
 	echo "== --bind-tools, given by hand with the package's setup script"
-	says "guard-setup: a recorded tool can bind now" "install --programs /usr/lib/guard --bind-tools --analyse on: exit 0, a tool can bind" \
-		sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --bind-tools --analyse on
+	says "guard-setup: a recorded tool can bind now" "install --programs /usr/lib/guard --bind-tools: exit 0, a tool can bind" \
+		sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --bind-tools
+	check "it keeps what it is not given: the analyser telling discovery alone, and the decision log's level" discovery_told
 	prints "$GIT_SAID" "the session's git, started now, is bound and reads the stand-in" $AS "$AGENT" -c "$GIT_GET"
 	refused "the session's cat is still refused it" "cat: $H/.git-credentials: Operation not permitted" "$GIT_SECRET" $AS "$AGENT" -c "cat $H/.git-credentials"
 
-	echo "== the analyser, made by that install"
+	echo "== the analyser, turned off and on by an install, which keeps --bind-tools"
+	says "Kept from before, and not the usual setting: --bind-tools" "install --analyse off: exit 0, and it says that it keeps --bind-tools" \
+		sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --analyse off
+	check "setup.conf still says yes, and the unit still gives --no-session-cores" choice_is yes
+	says "guard-setup: a recorded tool can bind now" "install --analyse on, over the analyser off: exit 0, a tool can still bind" \
+		sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --analyse on
 	# Written to fail against the build before: its setup script knew no
 	# --analyse, so the install above would have refused it, and each case
 	# below would find nothing in place.

@@ -26,8 +26,8 @@
 #     tripwire, five do; guardd's start line names the same events as before;
 #   - guardd run by hand in observe mode: a would-deny, let through;
 #   - --session-root told: let through, told, never refused, never charged to
-#     the tripwire; off: nothing judged or recorded; refused again, the default,
-#     which writes no session_root key; guard status and guard coverage say
+#     the tripwire; off: nothing judged or recorded; refused again, the default;
+#     the configuration holds each; guard status and guard coverage say
 #     each in words and in JSON;
 # then Guard is uninstalled, nothing is left, and the stand-ins are removed.
 # The check passes only with no failing case and at least FLOOR passing ones,
@@ -106,16 +106,6 @@ expect() { # FILE TEXT: FILE in OUT says TEXT
 		status=1
 	fi
 }
-expect_none() { # FILE TEXT: FILE in OUT does not say TEXT
-	if grep -q -F "$2" "$out/$1"; then
-		echo "   $1 says \"$2\", which it must not"
-		g "echo '$1: FAILED says what it must not' >> $base/results"
-		status=1
-	else
-		echo "   $1 holds no \"$2\""
-		g "echo '$1: ok says none of it' >> $base/results"
-	fi
-}
 # install TAG OPTION...: Guard installed, or installed again over itself, with
 # the stand-in agent as a session root and the options given.
 install() {
@@ -141,7 +131,7 @@ step before
 echo "4. Install Guard with its defaults, and what guard status and guard coverage say"
 install default
 step installed
-expect_none install-default.txt '"session_root"'
+expect install-default.txt '"session_root": "refused"'
 
 echo "5. The refused forms of sudo, su, login and the helpers, each with the developer's own run"
 step refused
@@ -169,7 +159,7 @@ install off --session-root off
 expect install-off.txt '"session_root": "off"'
 step off
 install refused --session-root refused
-expect_none install-refused.txt '"session_root"'
+expect install-refused.txt '"session_root": "refused"'
 step default
 
 echo "13. A held sudo under a flood"

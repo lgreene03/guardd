@@ -114,18 +114,13 @@ To change one, at the console:
 
   sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --exposed-sessions off
 
-An install again keeps each switch it is not given, and an upgrade of the
-package keeps them all.
+An install again keeps every setting it is not given, this one and all the
+others, and names at its end those that are not the usual ones. An upgrade of
+the package does the same. For the usual settings throughout, remove the
+package, which deletes Guard’s logs and exceptions, and install it again.
 
-An install again also keeps the setting of each rule it is not given
-(--traces, --disguise, --input, --history, --session-tools, --device-capture,
---device-raw, --system-secrets and --path-lookalike), each BPF program and the
-volumes, so that an install made to change one does not put the others back.
-It keeps the analyser as recorded too, off if it was off, with its detectors’
-states, its pause and the decision log’s level, unless one of the analyser’s
-options is given. It puts back the default of the other choices that are not a
-rule’s: the session bus, the tripwire, --network-agents and --network-remote,
-and with the analyser off the decision log’s level.
+Turning the analyser on or off also sets the decision log’s level that goes
+with it, unless --log-level is given.
 
 
 The network layer
@@ -162,7 +157,7 @@ there are no crash reports; raises Yama’s ptrace_scope to 2, so gdb and
 strace need sudo; and gives every program a session starts a core limit
 of 0, so a script in a session that raises its own is refused.
 security-model.md.gz, “A bound tool on Linux needs the machine set for
-it”, says why. The same install without --bind-tools puts each setting
+it”, says why. The same install with --no-bind-tools puts each setting
 back.
 
 Later upgrades of the package keep the choice, and apply it again: an
@@ -189,11 +184,11 @@ guard-analyse.service, narrowed as its unit says. It reads the decision log
 and writes what it finds to /var/lib/guard-linux/analyse/findings.jsonl, root’s alone,
 with the other eleven detectors in shadow, telling no one. With no
 --analyse-model it asks no model; --analyse-model names one, with its
-server’s account and file. --analyse on given by hand puts every detector in
-shadow and also logs the files a session opens and creates in homes and a few
-system places. An install again keeps the choice unless one of the analyser’s
-options is given, and an upgrade of the package keeps it. apt remove removes its
-service, its configuration and its findings.
+server’s account and file. --analyse on, given where the analyser is off, puts
+every detector in shadow and also logs the files a session opens and creates in
+homes and a few system places. An install again keeps each of the analyser’s
+settings it is not given, and an upgrade of the package keeps them all. apt
+remove removes its service, its configuration and its findings.
 
 
 Status

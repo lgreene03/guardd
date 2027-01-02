@@ -13,27 +13,27 @@
 #           [--content-sessions off|told|refused --handler SPEC...]
 #           [--exposed-sessions off|told|refused] [--footholds-default]
 #           [--tripwire SETTING [--tripwire-threshold N] [--tripwire-window-s S]]
-#           [--no-ssh-agent | --ssh-agent-upstream PATH] [--developer USER]
-#           [--broker-cdhash HEX] [--broker]
+#           [--ssh-agent | --no-ssh-agent] [--ssh-agent-upstream PATH]
+#           [--developer USER] [--broker-cdhash HEX] [--broker | --no-broker]
 #           [--other-process off|told|refused [--other-process-read off|told|refused]]
 #           [--session-root off|told|refused] [--session-tools off|told]
 #           [--disguise off|told] [--traces off|told|refused] [--no-own-gh]
 #       Guard's SSH agent is on by default, for admin, who runs sudo here;
-#       --no-ssh-agent, --ssh-agent-upstream and --developer are passed on.
-#       --forward-blocks and --no-forward-blocks are passed to guard-setup,
-#       which keeps the installed choice when neither is given, and so are
-#       --canaries and --broker, off unless given, --remote-sessions,
-#       --content-sessions and --exposed-sessions, foothold switches, every
-#       one off here unless given: guard-setup makes remote and exposed told
+#       --ssh-agent, --no-ssh-agent, --ssh-agent-upstream and --developer are
+#       passed on.
+#       guard-setup keeps what is installed for an option not given.
+#       --forward-blocks, --no-forward-blocks, --canaries, --broker and
+#       --no-broker are passed on, as are --remote-sessions,
+#       --content-sessions and --exposed-sessions, foothold switches, remote
+#       and exposed off here unless given: guard-setup makes both told
 #       by default, and these VMs are driven over SSH, where it refuses to
 #       turn remote on unasked; --footholds-default passes none the check
 #       does not give, so guard-setup's own defaults apply,
 #       --remote-over-ssh and --handler, and the probing tripwire's
 #       --tripwire, --tripwire-threshold and --tripwire-window-s, told past
-#       5 within 600 s unless given. --broker-cdhash is passed on too, not
+#       5 within 600 s by default. --broker-cdhash is passed on too, not
 #       kept across an upgrade that omits it. --other-process and
-#       --other-process-read, R-033's settings, are passed on, and the
-#       installer keeps what is installed for one not given. So is
+#       --other-process-read, R-033's settings, are passed on. So is
 #       --session-root, R-042's. So are
 #       --network, --network-agents, --network-remote and --filter-cdhash,
 #       the network layer's.
@@ -80,7 +80,7 @@ install)
 		--log-max-bytes) max="${2:?}"; shift 2 ;;
 		--log-keep) keep="${2:?}"; shift 2 ;;
 		--log-level) args="$args --log-level ${2:?}"; shift 2 ;;
-		--forward-blocks | --no-forward-blocks | --remote-over-ssh | --no-ssh-agent | --canaries | --broker) args="$args $1"; shift ;;
+		--forward-blocks | --no-forward-blocks | --remote-over-ssh | --ssh-agent | --no-ssh-agent | --canaries | --broker | --no-broker) args="$args $1"; shift ;;
 		--content-sessions | --handler | --ssh-agent-upstream | --developer | --tripwire | --tripwire-threshold | --tripwire-window-s | --broker-cdhash | --other-process | --other-process-read | --session-root | --session-tools | --disguise | --traces | --network | --network-agents | --network-remote | --filter-cdhash) args="$args $1 ${2:?}"; shift 2 ;;
 		*) echo "unknown option $1" >&2; exit 2 ;;
 		esac
