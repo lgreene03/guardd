@@ -324,7 +324,7 @@ impl Why {
             };
             out.push_str(&format!("What Guard refused in {time} {to}, newest first."));
             if self.whose != Whose::Session {
-                out.push_str(" It does not record which terminal or folder a session began in.");
+                out.push_str(" It does not show which terminal or folder a session began in.");
             }
             out.push('\n');
             for (r, times) in &self.refused {
@@ -512,7 +512,7 @@ mod tests {
         never_clears(&w, "one refusal");
         assert!(text.contains(&words::log_entry(&blocks[0], HOME, Platform::MacOs, false)), "{text}");
         assert!(text.contains("To let it through for 8 hours: guard allow ~/.aws/credentials --tool python3"), "{text}");
-        assert!(text.contains("does not record which terminal or folder"), "{text}");
+        assert!(text.contains("does not show which terminal or folder"), "{text}");
         // One no exception covers says so, and names no command.
         let script = [Block { kind: AgentKind::InstallScript, ..at(1) }];
         let text = why(&seen(&st, &script)).text(HOME);

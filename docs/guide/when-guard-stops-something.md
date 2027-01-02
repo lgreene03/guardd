@@ -12,7 +12,7 @@ Run it in your own terminal. When Guard stops a program, the program prints only
 >
 > To let it through for 8 hours: guard allow ~/.aws/credentials --tool python3
 
-It covers every session of your account, since Guard does not record which terminal or folder a session began in. So check that what it shows is what failed.
+It covers every session of your account, and does not show which terminal or folder a session began in. So check that what it shows is what failed.
 
 Each line begins with the day and time. The same refusal made again is shown once, with how many times it came.
 
