@@ -133,7 +133,7 @@ order_of() { sed -E -n 's/^([a-z0-9]+) +(pass|FAIL|skip) +[0-9]+s  .*/\1/p' "$ou
 called() { grep -F -x -q -- "$1" "$T/calls"; }
 nothing_ran() { [ ! -s "$T/calls" ] && [ ! -s "$T/vm-calls" ] && [ ! -e "$out" ]; }
 
-all="service realwork notices cycle tamper reports upgrade nettrace tokens codex history restart channel reboot boundary pm terminal sshagent breadth privacy diagnose canary mutes tripwire signin elevate phrase filter volume input programs disguise records connections settings attackcred attackpersist reach"
+all="service realwork notices cycle tamper reports upgrade nettrace tokens codex history restart channel reboot boundary pm terminal sshagent breadth privacy diagnose canary mutes tripwire signin elevate phrase filter volume input programs disguise records timeline connections settings attackcred attackpersist reach"
 
 # The list of checks and the run lines agree, name for name and in order,
 # so a check added to one and not the other is caught here.
@@ -230,6 +230,7 @@ input-check.sh|stand-in-vm|$O/input
 programs-check.sh|stand-in-vm|$O/programs
 disguise-check.sh|stand-in-vm|$O/disguise
 records-check.sh|stand-in-vm|$O/records
+timeline-check.sh|stand-in-vm|$O/timeline
 connections-check.sh|stand-in-vm|$O/connections
 system-settings-check.sh|stand-in-vm|$O/settings
 attack-check.sh|stand-in-vm|$O/attack-cred|cred
@@ -344,7 +345,7 @@ run branch -- --tier branch stand-in-vm "$T/out-branch"
 O=$T/out-branch
 [ "$rc" = 0 ] && ! grep -q "^realwork-suite.sh" "$T/calls" && has_line realwork skip && grep -E -q "^realwork +skip +0s  left out by the branch tier; the full release check runs it$" "$out/summary.txt" && pass "branch tier: the real work suite is not run, and its line says it was left out" || fail "branch realwork: exit $rc: $(grep realwork "$out/summary.txt")"
 called "cycle-check.sh|stand-in-vm|$O/cycle|1" && called "reboot-uninstall-check.sh|stand-in-vm|$O/reboot|1" && pass "branch tier: cycle and the reboot check one round each" || fail "branch rounds: $(grep -e cycle -e reboot "$T/calls")"
-[ "$(order_of)" = "$all " ] && [ "$(wc -l < "$T/calls" | tr -d ' ')" = 37 ] && pass "branch tier: every other check runs, each line in order" || fail "branch order: $(order_of)"
+[ "$(order_of)" = "$all " ] && [ "$(wc -l < "$T/calls" | tr -d ' ')" = 38 ] && pass "branch tier: every other check runs, each line in order" || fail "branch order: $(order_of)"
 grep -q "^Tier: branch, not a release check: realwork left out, cycle for 1 round(s) and the reboot check for 1, the rest as in the full release check\.$" "$out/summary.txt" && pass "branch tier: the tier line says what it leaves out" || fail "tier line: $(grep '^Tier' "$out/summary.txt")"
 [ "$(verdict)" = "Release check in stand-in-vm, branch tier, not a release check: every check run passed; left out: realwork." ] && pass "branch tier: the verdict says the tier and what was left out" || fail "verdict: $(verdict)"
 run branchafter -- stand-in-vm "$T/out-branchafter" --tier=branch diagnose realwork

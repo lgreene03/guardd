@@ -25,8 +25,9 @@ crates/guard/src/timeline.rs, and View in crates/guard/src/exposure.rs.
   inside-listing NAME FILE S1
   inside-timeline NAME FILE S1
       a stand-in agent session's own: only itself
-  make-finding EXAMPLE S1
-      the example finding, made a finding of S1, a Claude Code session
+  make-finding EXAMPLE S1 TIMELINE
+      the example finding, made a finding of S1, a Claude Code session, in the
+      run of guardd that TIMELINE, root's guard log --session S1 --json, is of
   findings NAME FILE S1 SUMMARY
   findings-refused NAME FILE UID
   timeline-finding NAME FILE S1
@@ -36,7 +37,8 @@ crates/guard/src/timeline.rs, and View in crates/guard/src/exposure.rs.
       Login and the firewall (State 0 off, 1 on), each with its advice
   agent-lines NAME FILE EXPECTED
       guard exposure --json's agents part holds each line of EXPECTED, one a
-      line as AGENT, a tab, then the line's text, under that agent
+      line as AGENT, a tab, then the line's text, under that agent. Lines set
+      in below a line of Guard's are not compared
 """
 
 import json
@@ -314,8 +316,9 @@ def inside_timeline(name, path, s1):
     )
 
 
-def make_finding(example, s1):
+def make_finding(example, s1, timeline):
     f = load(example)
+    f["run"] = load(timeline)["run"]
     f["session"] = s1
     f["kind"] = "claude_code"
     f.pop("outer", None)
@@ -442,7 +445,7 @@ def agent_lines(name, path, expected):
     for sec in sections:
         title = sec.get("title", "")
         agent = title.split(" (")[0]
-        by_agent[agent] = [ln.get("text") for ln in sec.get("lines", [])]
+        by_agent[agent] = [(ln.get("text") or "").split("\n    ")[0] for ln in sec.get("lines", [])]
     missing = []
     n = 0
     with open(expected, encoding="utf-8") as f:
