@@ -220,7 +220,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in canary-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_CANARIES_PASS:-20}"
+lines pass: "${FAKE_CANARIES_PASS:-23}"
 EOF
 } > "$G/scripts/linux/canary-check.sh"
 # The checks after tripwire: signin, netdefault and guardfiles are given SRC
@@ -446,7 +446,7 @@ build)
 	exit "${FAKE_CARGO_RC:-0}"
 	;;
 esac
-echo "test result: ok. ${FAKE_TESTS_PASS:-2599} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+echo "test result: ok. ${FAKE_TESTS_PASS:-4700} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
 exit "${FAKE_CARGO_RC:-0}"
 EOF
 chmod 755 "$T/home/.cargo/bin/cargo"
@@ -741,16 +741,15 @@ run sshinstall-fewer FAKE_SSHINSTALL_PASS=52 -- sshagent-install
 has_line sshagent-install FAIL && [ "$rc" = 1 ] && pass "52 of sshagent-install-check.sh's 53 cases: sshagent-install fails, exit 1" || fail "sshagent-install fewer: exit $rc: $(grep '^sshagent-install' "$out/summary.txt")"
 
 # tests, run on the host with the stand-in cargo: the Linux crates' tests,
-# guard's and control's among them, counted against at least 2599: the
-# 2598 a run in the Ubuntu VM showed and the test added since.
+# guard's and control's among them, counted against at least 4700.
 canned_linux
 rm -f "$T/canned/tests" "$T/canned/tests.rc"
 : > "$T/cargo-calls"
 run tests -- tests
-grep -E -q "^tests +pass +[0-9]+s  2599 passed, 0 failed, at least 2599 expected; 0 ignored$" "$out/summary.txt" && pass "tests: 2599 passed, at least 2599 expected" || fail "tests: $(grep '^tests' "$out/summary.txt" 2> /dev/null)"
+grep -E -q "^tests +pass +[0-9]+s  4700 passed, 0 failed, at least 4700 expected; 0 ignored$" "$out/summary.txt" && pass "tests: 4700 passed, at least 4700 expected" || fail "tests: $(grep '^tests' "$out/summary.txt" 2> /dev/null)"
 grep -F -q -- "test --locked --offline --no-fail-fast -p linux-client -p policy -p lineage -p model -p guard -p control -p git-credential-guard -p dlog --target-dir " "$T/cargo-calls" && pass "tests runs the Linux crates' tests, guard and control among them, offline and locked, in the one target folder" || fail "tests' cargo: $(cat "$T/cargo-calls")"
-run tests-fewer FAKE_TESTS_PASS=2598 -- tests
-has_line tests FAIL && [ "$rc" = 1 ] && pass "2598 of the crates' 2599 tests: tests fails, exit 1" || fail "tests fewer: exit $rc: $(grep '^tests' "$out/summary.txt")"
+run tests-fewer FAKE_TESTS_PASS=4699 -- tests
+has_line tests FAIL && [ "$rc" = 1 ] && pass "4699 of the crates' 4700 tests: tests fails, exit 1" || fail "tests fewer: exit $rc: $(grep '^tests' "$out/summary.txt")"
 
 # clippy and build, run on the host with the stand-in cargo: clippy on the
 # Linux crates, guard and control among them; build makes guard as well as

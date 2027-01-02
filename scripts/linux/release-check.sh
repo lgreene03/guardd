@@ -358,7 +358,7 @@ set -u
 CHECKS="
 build
 clippy
-tests:2599
+tests:4700
 bind:102
 closed:93
 selfprotect:76
@@ -386,7 +386,7 @@ footholds:69
 remote:67
 exposed:59
 content:65
-canaries:20
+canaries:23
 network:252
 tripwire:48
 signin:39

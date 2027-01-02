@@ -24,6 +24,9 @@
 #   hosted-check.sh run JOB       JOB's checks, one after another: a failure
 #                                 stops none of the others but the build's
 #
+#   hosted-check.sh watched       whether the stall-breaker watched and ended
+#                                 nothing; if not, a failure in the summary
+#
 # And these keep and print what a job's checks said:
 #
 #   hosted-check.sh row CHECK pass|FAIL PASSED FAILED SECONDS [NOTE]
@@ -58,11 +61,10 @@ LEFT_OUT="
 volume input credplaces foldermoves programs devices behave agentsfound: it runs only in a machine that scripts/vm/start-contained.sh started and marked as contained, which this one is not
 "
 
-# How many cases fewer than the release check's floor a check is held to, and
-# the cases the machine cannot run.
-FEWER="
-outside 4: a user manager here does not come back from a restart, with no Guard loaded either (1 case), and starts no gpg-agent socket (3 cases)
-"
+# Held to a case fewer, and only where OUTSIDE_NO_RESTART says that the
+# workflow's control saw it: a user manager that does not come back from a
+# restart with no Guard loaded.
+fewer() { if [ "$1" = outside ] && [ -n "${OUTSIDE_NO_RESTART:-}" ]; then echo 1; else echo 0; fi; }
 
 # What the checks' virtual machine has and the image may not.
 PACKAGES="at bind9-dnsutils cron dbus-bin dbus-user-session gpg-agent libglib2.0-bin libnotify-bin lsof nodejs openssh-server pkexec python3-dbus python3-gi screen strace tmux"
@@ -99,8 +101,7 @@ checks_of() {
 
 least_of() {
 	lo_n=$(sed -n "s/^$1:\([0-9]*\)\$/\1/p" "$RELEASE")
-	lo_fewer=$(printf '%s\n' "$FEWER" | sed -n "s/^$1 \([0-9]*\): .*/\1/p")
-	echo $((${lo_n:-1} - ${lo_fewer:-0}))
+	echo $((${lo_n:-1} - $(fewer "$1")))
 }
 
 left_out() {
@@ -132,7 +133,7 @@ as_admin() {
 		PATH=/home/admin/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@")
 }
 
-# The image leaves /opt, and has left /usr/local/bin, writable by every
+# The image leaves /opt, and on some versions /usr/local/bin, writable by every
 # account, where the installer keeps programs root runs, and where Guard would
 # not take a stand-in agent for the real one's program. It has
 # systemd-coredump in apport's place, so --bind-tools would change nothing.
@@ -227,6 +228,16 @@ row() {
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" >> "$ROWS"
 }
 
+# watched: whether the stall-breaker watched all the while and had nothing to
+# end. Where not, that is a failure of its own in the job's summary.
+watched() {
+	sudo bash "$here/stall-breaker.sh" status > "$TMP/stall-breaker.log" 2>&1 || true
+	if grep -q ' watch: ' "$TMP/stall-breaker.log" && ! grep -q ' STALLED: ' "$TMP/stall-breaker.log"; then return 0; fi
+	tail -n 80 "$TMP/stall-breaker.log" | cut -c1-300
+	row stall-breaker FAIL - - - "a daemon stopped answering, or nothing watched for it"
+	return 1
+}
+
 run_job() {
 	rj_checks=$(checks_of "$1")
 	rj_failed=0
@@ -266,12 +277,7 @@ run_job() {
 			grep -A 15 '^FAIL' "$rj_log" | cut -c1-2000 | head -n 200 || true
 		fi
 	done
-	sudo bash "$SRC/scripts/linux/stall-breaker.sh" status > "$TMP/stall-breaker.log" 2>&1 || true
-	if ! grep -q ' watch: ' "$TMP/stall-breaker.log" || grep -q ' STALLED: ' "$TMP/stall-breaker.log"; then
-		cut -c1-300 "$TMP/stall-breaker.log" | tail -n 80
-		row stall-breaker FAIL - - - "a daemon stopped answering, or nothing watched for it"
-		rj_failed=1
-	fi
+	watched || rj_failed=1
 	[ "$rj_failed" = 0 ]
 }
 
@@ -301,13 +307,14 @@ summary() {
 	done
 	{
 		echo
-		echo "Held to fewer cases than in the virtual machine:"
-		echo
-		printf '%s\n' "$FEWER" | sed -n 's/^\([^ ][^ ]*\) \([0-9]*\): /- \1, by \2: /p'
-		echo
+		if [ "$1" = outside ] && [ -n "${OUTSIDE_NO_RESTART:-}" ]; then
+			echo "Held to a case fewer than in the virtual machine: outside, whose restart of a user manager is left out, since one does not come back here with no Guard loaded either."
+			echo
+		fi
 		echo "Not run here by any job, so a green run is not the whole release check:"
 		echo
 		left_out | sed 's/^/- /'
+		echo "- left, after deb-life: it runs after every other job's checks, and not after the package's"
 	} >> "$su_out"
 	cat "$su_out"
 	[ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat "$su_out" >> "$GITHUB_STEP_SUMMARY"
@@ -320,7 +327,7 @@ usage() {
 }
 
 case ${1:-}:$# in
-as-shipped:1 | ready:1 | run:2) only_github ;;
+as-shipped:1 | ready:1 | run:2 | watched:1) only_github ;;
 esac
 case ${1:-}:$# in
 jobs:1) job_names ;;
@@ -330,6 +337,7 @@ left-out:1) left_out ;;
 as-shipped:1) as_shipped ;;
 ready:1) ready ;;
 run:2) run_job "$2" ;;
+watched:1) watched ;;
 row:6 | row:7)
 	shift
 	row "$@"
