@@ -170,6 +170,12 @@ as_shipped() {
 ready() {
 	# shellcheck disable=SC2086 # a list of names.
 	apt_install $PACKAGES
+	# The image's own limit, 65,536 open files for an account, is fewer than a
+	# check opens; this is Ubuntu's.
+	echo "an account's open files: $(sudo runuser -u nobody -- sh -c 'ulimit -Hn'), of Ubuntu's 524288"
+	printf '* hard nofile 524288\n' | sudo tee /etc/security/limits.d/zz-ubuntu-nofile.conf
+	# Ubuntu's server runs OpenSSH's, whose folder sshd -t asks for.
+	sudo systemctl start ssh.service
 	# What the image puts in every new account's home, rustup's own folder
 	# among it, moved aside: each check's disposable account would be given it.
 	cp -L "$(command -v rustup)" "$TMP/rustup"
