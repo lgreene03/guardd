@@ -143,13 +143,13 @@ EOF
 devinstall_stub() {
 	{
 		cat "$T/lines.sh"
-		echo 'lines pass: "${FAKE_DEVINSTALL_PASS:-239}"'
+		echo 'lines pass: "${FAKE_DEVINSTALL_PASS:-249}"'
 	} > "$G/scripts/linux/devinstall-check.sh"
 }
 devinstall_stub
 {
 	cat "$T/lines.sh"
-	echo 'lines pass: "${FAKE_SSHINSTALL_PASS:-51}"'
+	echo 'lines pass: "${FAKE_SSHINSTALL_PASS:-53}"'
 } > "$G/scripts/linux/sshagent-install-check.sh"
 {
 	cat "$T/lines.sh"
@@ -681,7 +681,7 @@ has_line lineage FAIL && [ "$rc" = 1 ] && pass "28 of lineage's 29 cases: lineag
 # sshagent: daemon-check.sh's setup, sshagent and cleanup, Guard's SSH
 # agent behind its proxy, counted against its 37
 # and the CLONE_PARENT case, which counts once the cgroup lineage is in;
-# and sshagent-install-check.sh, the installer's agent, against its 51.
+# and sshagent-install-check.sh, the installer's agent, against its 53.
 canned_linux
 run sshagent -- sshagent
 grep -E -q "^sshagent +pass +[0-9]+s  46 passed, 0 failed, at least 46 expected$" "$out/summary.txt" &&
@@ -736,9 +736,9 @@ has_line outside FAIL && [ "$rc" = 1 ] && pass "443 of outside-check.sh's 444 ca
 run outside-failing FAKE_OUTSIDE_FAIL=1 -- outside
 has_line outside FAIL && [ "$rc" = 1 ] && pass "a failing case of outside-check.sh's: outside fails, exit 1" || fail "outside failing: exit $rc: $(grep '^outside' "$out/summary.txt")"
 run sshinstall -- sshagent-install
-grep -E -q "^sshagent-install +pass +[0-9]+s  51 passed, 0 failed, at least 51 expected$" "$out/summary.txt" && pass "sshagent-install runs sshagent-install-check.sh, at least 51 expected" || fail "sshagent-install: $(cat "$out/summary.txt" 2> /dev/null)"
-run sshinstall-fewer FAKE_SSHINSTALL_PASS=50 -- sshagent-install
-has_line sshagent-install FAIL && [ "$rc" = 1 ] && pass "50 of sshagent-install-check.sh's 51 cases: sshagent-install fails, exit 1" || fail "sshagent-install fewer: exit $rc: $(grep '^sshagent-install' "$out/summary.txt")"
+grep -E -q "^sshagent-install +pass +[0-9]+s  53 passed, 0 failed, at least 53 expected$" "$out/summary.txt" && pass "sshagent-install runs sshagent-install-check.sh, at least 53 expected" || fail "sshagent-install: $(cat "$out/summary.txt" 2> /dev/null)"
+run sshinstall-fewer FAKE_SSHINSTALL_PASS=52 -- sshagent-install
+has_line sshagent-install FAIL && [ "$rc" = 1 ] && pass "52 of sshagent-install-check.sh's 53 cases: sshagent-install fails, exit 1" || fail "sshagent-install fewer: exit $rc: $(grep '^sshagent-install' "$out/summary.txt")"
 
 # tests, run on the host with the stand-in cargo: the Linux crates' tests,
 # guard's and control's among them, counted against at least 2599: the
@@ -1420,15 +1420,13 @@ run named -- bind tests bind
 order=$(order_of)
 [ "$order" = "build bind tests left " ] && [ "$rc" = 0 ] && pass "checks named: build, then each named once, then left" || fail "named: exit $rc, order $order"
 
-# devinstall-check.sh in the tree: run and counted, against its 131 cases,
-# its 114, 15 for R-008's Linux form, the journal's lines among
-# them, and 2 for the guard command; with none in the tree, devinstall
-# fails, naming it.
+# devinstall-check.sh in the tree: run and counted, against its 249 cases;
+# with none in the tree, devinstall fails, naming it.
 canned_linux
 run devinstall -- devinstall
-has_line devinstall pass && grep -E -q "^devinstall +pass +[0-9]+s  239 passed, 0 failed, at least 239 expected$" "$out/summary.txt" && pass "devinstall-check.sh in the tree: run and counted, at least 133 expected" || fail "devinstall: $(cat "$out/summary.txt")"
-run devinstall-fewer FAKE_DEVINSTALL_PASS=238 -- devinstall
-has_line devinstall FAIL && [ "$rc" = 1 ] && pass "132 of devinstall-check.sh's 133 cases: devinstall fails, exit 1" || fail "devinstall fewer: exit $rc: $(cat "$out/summary.txt")"
+has_line devinstall pass && grep -E -q "^devinstall +pass +[0-9]+s  249 passed, 0 failed, at least 249 expected$" "$out/summary.txt" && pass "devinstall-check.sh in the tree: run and counted, at least 249 expected" || fail "devinstall: $(cat "$out/summary.txt")"
+run devinstall-fewer FAKE_DEVINSTALL_PASS=248 -- devinstall
+has_line devinstall FAIL && [ "$rc" = 1 ] && pass "248 of devinstall-check.sh's 249 cases: devinstall fails, exit 1" || fail "devinstall fewer: exit $rc: $(cat "$out/summary.txt")"
 rm -f "$G/scripts/linux/devinstall-check.sh"
 run nodevinstall -- devinstall
 devinstall_stub
@@ -1710,7 +1708,7 @@ has_line deb FAIL && grep '^deb ' "$out/summary.txt" | grep -q "build-deb.sh fai
 # The package's checks with a stand-in build-deb.sh, which makes an empty
 # package file, and a stand-in deb-check.sh: deb counted against its 35
 # cases, the 31 it had and the four of the analyser's program and unit, and
-# deb-life against its 113, which are in deb-check.sh life alone.
+# deb-life against its 117, which are in deb-check.sh life alone.
 mkdir -p "$G/packaging/linux"
 printf 'printf "%%s\\n" "$*" >> "$STUB/deb-calls"\nmkdir -p "$1" && : > "$1/guard_0.0.1_arm64.deb"\n' > "$G/packaging/linux/build-deb.sh"
 {
@@ -1722,7 +1720,7 @@ inspect)
 	lines pass: "${FAKE_DEB_PASS:-35}"
 	echo "note: lintian is not installed, so it was not run; it was not downloaded"
 	;;
-life) lines pass: "${FAKE_DEBLIFE_PASS:-113}" ;;
+life) lines pass: "${FAKE_DEBLIFE_PASS:-117}" ;;
 *) echo "stand-in deb-check: no step $1"; exit 2 ;;
 esac
 EOF
@@ -1732,19 +1730,19 @@ rm -f "$T/canned/deb" "$T/canned/deb.rc" "$T/canned/deb-life" "$T/canned/deb-lif
 : > "$T/deb-calls"
 : > "$T/deb-check-calls"
 run debcounts -- deb deb-life
-grep -E -q "^deb +pass +[0-9]+s  35 passed, 0 failed, at least 35 expected; lintian is not installed" "$out/summary.txt" && grep -E -q "^deb-life +pass +[0-9]+s  113 passed, 0 failed, at least 113 expected$" "$out/summary.txt" && pass "deb and deb-life counted against 35 and 113 cases" || fail "deb counts: $(grep '^deb' "$out/summary.txt")"
+grep -E -q "^deb +pass +[0-9]+s  35 passed, 0 failed, at least 35 expected; lintian is not installed" "$out/summary.txt" && grep -E -q "^deb-life +pass +[0-9]+s  117 passed, 0 failed, at least 117 expected$" "$out/summary.txt" && pass "deb and deb-life counted against 35 and 117 cases" || fail "deb counts: $(grep '^deb' "$out/summary.txt")"
 # Each package build is given a target folder that is new: the first
 # package's own, which the package check reads its programs from, and the
 # second's, which is built from nothing.
 grep -q -- "/package --target-dir .*/target-first$" "$T/deb-calls" && grep -q -- "/again --target-dir .*/target-again$" "$T/deb-calls" && grep -q -- "^inspect .*/package/guard_0.0.1_arm64.deb .*/target-first .*/again/" "$T/deb-check-calls" && pass "deb builds the first package into a target folder of its own and has the package check read it" || fail "deb's target folders: $(cat "$T/deb-calls"): $(cat "$T/deb-check-calls")"
-run debfewer FAKE_DEB_PASS=34 FAKE_DEBLIFE_PASS=112 -- deb deb-life
-has_line deb FAIL && has_line deb-life FAIL && pass "34 and 112 cases: deb and deb-life fail" || fail "deb fewer: $(grep '^deb' "$out/summary.txt")"
+run debfewer FAKE_DEB_PASS=34 FAKE_DEBLIFE_PASS=116 -- deb deb-life
+has_line deb FAIL && has_line deb-life FAIL && pass "34 and 116 cases: deb and deb-life fail" || fail "deb fewer: $(grep '^deb' "$out/summary.txt")"
 # Each fails alone with a case fewer, so that neither floor is read for the
 # other's.
 run debfewer-deb FAKE_DEB_PASS=34 -- deb deb-life
-has_line deb FAIL && has_line deb-life pass && pass "34 of deb's 35 cases: deb fails and deb-life, with its own 113, passes" || fail "deb fewer alone: $(grep '^deb' "$out/summary.txt")"
-run debfewer-life FAKE_DEBLIFE_PASS=112 -- deb deb-life
-has_line deb pass && has_line deb-life FAIL && pass "112 of deb-life's 113 cases: deb-life fails and deb passes" || fail "deb-life fewer alone: $(grep '^deb' "$out/summary.txt")"
+has_line deb FAIL && has_line deb-life pass && pass "34 of deb's 35 cases: deb fails and deb-life, with its own 117, passes" || fail "deb fewer alone: $(grep '^deb' "$out/summary.txt")"
+run debfewer-life FAKE_DEBLIFE_PASS=116 -- deb deb-life
+has_line deb pass && has_line deb-life FAIL && pass "116 of deb-life's 117 cases: deb-life fails and deb passes" || fail "deb-life fewer alone: $(grep '^deb' "$out/summary.txt")"
 rm -r -f -- "${G:?}/packaging"
 rm -f "$G/scripts/linux/deb-check.sh"
 

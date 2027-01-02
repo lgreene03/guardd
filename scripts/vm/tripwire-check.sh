@@ -150,7 +150,7 @@ install told
 g "nohup sleep 1200 > /dev/null 2>&1 & echo \$! > $work/dev" > /dev/null
 dev="$(g "cat $work/dev")"
 say "recorded: admin's own process is pid $dev"
-check "$(grep -q '"tripwire"' "$out/install-told.txt" && echo no || echo yes)" "told: the configuration names no tripwire, its default"
+check "$(grep -q '"tripwire": {"setting": "told", "threshold": 5, "window_s": 600}' "$out/install-told.txt" && echo yes || echo no)" "told: the configuration names the tripwire's default"
 check "$(g "sudo grep -c 'guardd: tripwire: told, past 5 different refusals within 600 s' $err" 2> /dev/null | grep -q '^[1-9]' && echo yes || echo no)" "told: guardd says the tripwire is told, past 5 within 600 s"
 
 from="$(lines)"
@@ -331,9 +331,9 @@ echo "4. Clean up"
 g "kill $dev; pkill -9 -f $work/" || true
 g "sh $guest/tokens.sh clean" > "$out/clean.txt" 2>&1 || true
 g "rm -rf $work; sudo rm -rf $agent_base"
-# Told, its default, given again, since an upgrade keeps what is installed.
-install default --tripwire told
-check "$(grep -q '"tripwire"' "$out/install-default.txt" && echo no || echo yes)" "Guard is left installed with the tripwire's default"
+# Its default, given again, since an upgrade keeps what is installed.
+install default --tripwire told --tripwire-threshold 5
+check "$(grep -q '"tripwire": {"setting": "told", "threshold": 5, "window_s": 600}' "$out/install-default.txt" && echo yes || echo no)" "Guard is left installed with the tripwire's default"
 say "tripwire-check: $passed passed"
 if [ "$status" -eq 0 ]; then
 	say "The probing tripwire in $vm: every check passed."

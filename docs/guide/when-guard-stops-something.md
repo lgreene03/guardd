@@ -130,7 +130,7 @@ sudo sh /usr/lib/guard/guard-setup.sh install --programs /usr/lib/guard --traces
 
 On macOS you add the option to the same install command you used before. The protection of credentials has no such switch, only exceptions and the pause.
 
-**Give your other choices again.** Installing again turns some of them back to the usual setting, among them `--no-ssh-agent` and, on Linux, `--no-git-helper`, `--bind-tools` and `--tripwire`. [Commands](commands.md#options-of-install) has the rest. It also restarts Guard, which on Linux ends every exception.
+Your other settings stay as they are. [Commands](commands.md#options-of-install) lists the options. Installing again also restarts Guard, which on Linux ends every exception.
 
 ## If Guard itself is the trouble
 

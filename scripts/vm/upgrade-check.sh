@@ -62,6 +62,9 @@
 #     record removed, root's repair, it is judged again. The guest's clock and
 #     network time are put back at the end; a run cut short leaves them to be
 #     put right by hand (sudo systemsetup -setusingnetworktime on);
+#   - settings that are not the usual ones, then an install with another alone:
+#     only that one changes, the install names those it kept, and an install
+#     with no option changes none; --ssh-agent undoes --no-ssh-agent;
 #   - uninstall with --export-history: the export holds the decision log
 #     with the earlier block and the guards file, and nothing of Guard is
 #     left.
@@ -665,6 +668,40 @@ if [ -n "$expires" ]; then
 	g "sudo date -u $(date -u -r $((guest_start + $(date +%s) - host_start)) +%m%d%H%M%y)" > /dev/null
 	set -e
 fi
+
+echo "5h. An install again keeps every setting it is not given"
+# keep_install NAME OPTION...: this build over itself with only those options,
+# and guardd's configuration after it in OUT/keep-NAME.json.
+keep_install() {
+	ki_name="$1"
+	shift
+	if g "sudo /bin/sh /Users/admin/guard/target/payload/bin/guard-setup install --from /Users/admin/guard/target/payload --grant-full-disk-access-in-vm $*" > "$out/install-keep-$ki_name.txt" 2>&1; then
+		res "keep: the $ki_name install ended"
+	else
+		tail -n 4 "$out/install-keep-$ki_name.txt" | sed 's/^/   /'
+		fail "keep: the $ki_name install did NOT end"
+	fi
+	g "sudo cat '/Library/Application Support/Guard/guardd.json'" > "$out/keep-$ki_name.json" || fail "keep: no configuration after the $ki_name install"
+}
+keep_install unusual --log-level sessions --log-keep 7 --tripwire stopped --tripwire-threshold 9 --disguise off --no-ssh-agent
+for want in '"log_level": "sessions"' '"log_keep": 7' '"tripwire": {"setting": "stopped", "threshold": 9, "window_s": 600}' '"disguise": "off"' '"ssh_agent": {"off": true}'; do
+	grep -qF -e "$want" "$out/keep-unusual.json" && res "keep: the configuration holds $want" || fail "keep: the configuration does NOT hold $want"
+done
+keep_install changed --disguise told
+sed 's/"disguise": "off"/"disguise": "told"/' "$out/keep-unusual.json" > "$out/keep-want.json"
+cmp -s "$out/keep-want.json" "$out/keep-changed.json" && res "keep: one setting given changes that one alone" \
+	|| fail "keep: one setting given changed others: $(diff "$out/keep-want.json" "$out/keep-changed.json" | grep '^[<>]' | tr -s ' ' | tr '\n' ' ')"
+kept="$(grep -F "kept from before, and not the usual setting: " "$out/install-keep-changed.txt" || true)"
+for want in "--log-level sessions" "--log-keep 7" "--tripwire stopped" "--tripwire-threshold 9" "--no-ssh-agent"; do
+	case "$kept" in *"$want"*) res "keep: the install says it kept $want" ;; *) fail "keep: the install does NOT say it kept $want" ;; esac
+done
+case "$kept" in *--disguise*) fail "keep: the install names the setting it was given as kept" ;; *) res "keep: the setting it was given is not named as kept" ;; esac
+keep_install plain
+cmp -s "$out/keep-changed.json" "$out/keep-plain.json" && res "keep: an install with no option changes no setting" || fail "keep: an install with no option CHANGED a setting"
+keep_install back --log-level decisions --log-keep 5 --tripwire told --tripwire-threshold 5 --ssh-agent
+grep -qF '"ssh_agent": {"accounts": ' "$out/keep-back.json" && res "keep: --ssh-agent turns Guard's SSH agent back on" || fail "keep: --ssh-agent did NOT turn Guard's SSH agent back on"
+g "zsh -l -c 'guard self-test'" > "$out/self-test-keep.txt" 2>&1 || status=1
+grep -q -E "All [0-9]+ file opens denied\." "$out/self-test-keep.txt" && res "keep: Guard enforces after it all" || fail "keep: Guard does NOT enforce after it all"
 
 echo "6. Uninstall with the history exported"
 g "sh $guest/notices.sh clean" > /dev/null || true

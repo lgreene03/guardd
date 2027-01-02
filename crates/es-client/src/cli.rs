@@ -393,10 +393,14 @@ pub struct AgentAccount {
 /// The most accounts the section may name.
 pub const MAX_AGENT_ACCOUNTS: usize = 16;
 
-/// A configuration file's `ssh_agent`.
+/// A configuration file's `ssh_agent`: the accounts, or `off` alone, which the
+/// installer writes for a proxy turned off, so that an upgrade keeps it off.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SshAgentFile {
+    #[serde(default)]
+    off: bool,
+    #[serde(default)]
     accounts: Vec<AgentAccountFile>,
     #[serde(default)]
     socket: Option<PathBuf>,
@@ -434,7 +438,13 @@ pub fn check_upstream(path: &str) -> Result<(), String> {
 }
 
 impl SshAgentFile {
-    fn read(&self) -> Result<SshAgent, String> {
+    fn read(&self) -> Result<Option<SshAgent>, String> {
+        if self.off {
+            return match self.accounts.is_empty() && self.socket.is_none() {
+                true => Ok(None),
+                false => Err("ssh_agent is off, so it takes no accounts and no socket".into()),
+            };
+        }
         if self.accounts.is_empty() {
             return Err("ssh_agent names no account".into());
         }
@@ -458,7 +468,7 @@ impl SshAgentFile {
         if !socket.is_absolute() {
             return Err(format!("ssh_agent socket needs an absolute path, not {:?}", socket.display()));
         }
-        Ok(SshAgent { accounts, socket })
+        Ok(Some(SshAgent { accounts, socket }))
     }
 }
 
@@ -1462,7 +1472,7 @@ pub fn from_json(text: &str) -> Result<Config, String> {
     let traces = setting("traces", &f.traces)?.unwrap_or(policy::footholds::Setting::Refused);
     let session_tools = f.session_tools.as_deref().map_or(Ok(true), |v| parse_told("session_tools", v))?;
     let disguise = f.disguise.as_deref().map_or(Ok(true), |v| parse_told("disguise", v))?;
-    let ssh_agent = f.ssh_agent.as_ref().map(SshAgentFile::read).transpose()?;
+    let ssh_agent = f.ssh_agent.as_ref().map(SshAgentFile::read).transpose()?.flatten();
     if ssh_agent.is_some() && !f.credential_boundary {
         return Err("ssh_agent only means something with credential_boundary".into());
     }
@@ -1900,6 +1910,22 @@ mod tests {
         "quiet": true
     }"#;
 
+    /// The installer writes each setting at its default too, so that an upgrade
+    /// keeps it: that says the same as leaving them all out.
+    #[test]
+    fn every_setting_written_at_its_default_changes_nothing() {
+        let written = r#""quiet": true, "log_max_bytes": 52428800, "log_keep": 5, "log_level": "decisions", "forward_blocks": false,
+            "footholds": {"remote": "off", "content": "off", "exposed": "off"}, "network": {"network": "off"},
+            "other_process": "refused", "other_process_read": "refused", "path_lookalike": "refused", "session_tools": "told",
+            "disguise": "told", "traces": "refused", "volumes": {"setting": "told", "own": []}, "session_root": "refused",
+            "tripwire": {"setting": "told", "threshold": 5, "window_s": 600}, "analyser": {"action": "off"}, "ssh_agent": {"off": true}"#;
+        let short = DAEMON.replace("\"log_max_bytes\": 52428800,", "");
+        assert_eq!(from_json(&short.replace("\"quiet\": true", written)).unwrap(), from_json(&short).unwrap());
+        for off in [r#""tripwire": {"setting": "off"}"#, r#""network": {"network": "told", "agents_refused": false, "remote": "told"}"#] {
+            from_json(&DAEMON.replace("\"quiet\": true", &format!("\"quiet\": true, {off}"))).unwrap();
+        }
+    }
+
     /// Guard's SSH agent proxy, off unless the section names an account:
     /// each account a person's, once, with the agent it fronts if not the
     /// keys' job's, which R-007 must know by its path, so that the late
@@ -1917,7 +1943,12 @@ mod tests {
         let a = c.ssh_agent.unwrap();
         assert_eq!(a.accounts, vec![AgentAccount { uid: 502, upstream: Some(one_password.into()) }]);
         assert_eq!(a.socket, PathBuf::from("/tmp/a.sock"));
+        assert_eq!(from_json(&with(r#"{"off": true}"#)).unwrap().ssh_agent, None, "turned off, as the installer records it");
         for bad in [
+            "{}",
+            r#"{"off": false}"#,
+            r#"{"off": true, "accounts": [{"uid": 501}]}"#,
+            r#"{"off": true, "socket": "/tmp/a.sock"}"#,
             r#"{"accounts": []}"#,
             r#"{"accounts": [{"uid": 0}]}"#,
             r#"{"accounts": [{"uid": 501}, {"uid": 501}]}"#,

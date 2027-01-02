@@ -122,10 +122,11 @@ install() {
 	installed=yes
 	tail -n 3 "$out/install-$tag.txt"
 }
-# result LINE: a case of the host's own, in the guest's results.
+# result LINE: a case of the host's own, in the guest's results. tart exec
+# passes its input on only with -i.
 result() {
 	echo "   $1"
-	printf '%s\n' "$1" | t sh -c "cat >> $base/results"
+	printf '%s\n' "$1" | tart exec -i "$vm" sh -c "cat >> $base/results"
 }
 step() { t sh "$guest/phrase.sh" "$@" || status=1; }
 

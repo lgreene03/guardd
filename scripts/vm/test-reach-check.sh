@@ -926,6 +926,8 @@ ip) echo 192.0.2.10; exit 0 ;;
 exec) ;;
 *) exit 0 ;;
 esac
+# As tart does, the command has this one's input only with -i.
+if [ "$2" = -i ]; then shift; else exec < /dev/null; fi
 shift 2
 {
 	printf 'tart'
@@ -942,7 +944,7 @@ case "$*" in
 	exit 0
 	;;
 *"guard-daemon.sh install"*)
-	echo '{"credential_boundary": true'"${FAKE_OTHER:+, \"other_process\": \"told\"}"'}'
+	[ -n "${FAKE_OTHER:-}" ] || echo '  "other_process": "refused", "other_process_read": "refused",'
 	exit 0
 	;;
 *"reach.sh"*) case " ${FAKE_FAIL_STEP:-} " in *" $3 "*) echo "stand-in: $3 failed"; exit 1 ;; esac ;;
@@ -967,14 +969,14 @@ floor=$(sed -n 's/^FLOOR=\([0-9]*\)$/\1/p' "$driver")
 # The one case that may be missing is the stop line's count of what was let through,
 # which guardd says only where a count is not 0 at its stop: it differs by run,
 # not by version.
-# A whole run has 187, that case among them, eight of them the stops step's.
-[ "${floor:-0}" -eq 186 ] && pass "the floor is a whole run's 187 less the case that depends on the run" || fail "the floor is ${floor:-none}, not 186"
+# A whole run has 188, that case among them, eight of them the stops step's.
+[ "${floor:-0}" -eq 187 ] && pass "the floor is a whole run's 188 less the case that depends on the run" || fail "the floor is ${floor:-none}, not 187"
 # The release check says it too, in the line of its own that names the check.
 grep -q -F "at least $floor cases" "$here/release-check.sh" && pass "the release check's own words for the reach check name the floor" || fail "the release check names another floor than $floor for the reach check"
 grep -q '^# "stop: guardd says the let-through counts it had": guardd writes its count line' "$driver" && grep -q 'depends on the run and not on the$' "$driver" && ! grep -q 'differs by version' "$driver" && grep -q 'one run counted 143 requests' "$driver" && pass "the floor's comment names the case that differs, and that it differs by run, not by version" || fail "the floor's comment does not name the case that differs, or says it differs by version"
 # What the VM runs showed is said in the driver's header,
 # and the late step is not said to be unshown in a VM at all.
-if grep -q 'passed on macOS 26 and 27 with the two counts' "$driver" && grep -q 'A whole run has 187, the stop line' "$driver" && ! grep -q 'counts apart have not run in a macOS VM' "$driver" && ! grep -q 'tells, so that$' "$driver" && ! grep -q 'none was let through for lack of a record (not yet shown in a macOS VM' "$driver"; then
+if grep -q 'passed on macOS 26 and 27 with the two counts' "$driver" && grep -q 'run has 188, the stop line' "$driver" && ! grep -q 'counts apart have not run in a macOS VM' "$driver" && ! grep -q 'tells, so that$' "$driver" && ! grep -q 'none was let through for lack of a record (not yet shown in a macOS VM' "$driver"; then
 	pass "the driver says which macOS versions it passed on"
 else
 	fail "the driver's header does not say which macOS versions it passed on, or still says what they did not"
@@ -1221,9 +1223,10 @@ drive left FAKE_LEFT=1 -- stand-in-vm "$T/out-left"
 results $((floor - 1)) ""
 drive stepfail FAKE_FAIL_STEP=stop -- stand-in-vm "$T/out-stepfail"
 [ "$d_rc" = 1 ] && pass "a guest step that fails fails the run, though its cases are all counted" || fail "step failure: exit $d_rc, $d_last"
-results $((floor - 1)) ""
+# The host's line is written before the first step, and is judged with the rest.
+results "$floor" ""
 drive other FAKE_OTHER=1 -- stand-in-vm "$T/out-other"
-[ "$d_rc" = 1 ] && grep -q "^FAIL: the default install writes an other_process key" "$T/out-other/results.txt" 2> /dev/null && pass "an other_process key in the default install fails the run" || fail "other_process key: exit $d_rc, $d_last"
+[ "$d_rc" = 1 ] && grep -q "^FAIL: the default install does not write both ports refused" "$T/out-other/results.txt" 2> /dev/null && printf '%s' "$d_last" | grep -q "$floor passed, 1 failed" && pass "a default install that does not write both ports refused fails the run, its line written before the first step" || fail "no other_process key: exit $d_rc, $d_last"
 drive noargs --
 [ "$d_rc" != 0 ] && grep -q "usage: reach-check.sh VM OUT" "$T/driver-noargs.txt" && pass "no arguments: a usage" || fail "no arguments: exit $d_rc, $(cat "$T/driver-noargs.txt")"
 

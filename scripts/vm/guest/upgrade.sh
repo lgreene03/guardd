@@ -116,8 +116,9 @@ weak-payload-2)
 	# mode stays enforce, so selftest.rs's own mode-string check passes;
 	# credential_boundary off is what genuinely stops any open being
 	# refused (crates/es-client/src/cli.rs, es.rs's subscriptions).
-	# consumers and guards only mean something with credential_boundary
-	# on (cli.rs's own checks), so both are emptied to keep the
+	# consumers, guards, other_process, path_lookalike and traces only mean
+	# something with credential_boundary on (cli.rs's own checks), so the
+	# first is emptied and the rest left out, to keep the
 	# configuration guard-setup writes here parsing at all. Install this
 	# with --no-ssh-agent, --remote-sessions off and --exposed-sessions off,
 	# and no --content-sessions: a foothold switch on is a field the same
@@ -125,6 +126,8 @@ weak-payload-2)
 	perl -pi -e 's/\\"mode\\": \\"enforce\\",/\\"mode\\": \\"enforce\\", \\"credential_boundary\\": false,/' "$base/weak2/bin/guard-setup"
 	perl -pi -e 's/\\"guards\\": \\"\$guards\\",\n?//' "$base/weak2/bin/guard-setup"
 	perl -pi -e 's/\\"consumers\\": \$consumers/\\"consumers\\": []/' "$base/weak2/bin/guard-setup"
+	perl -pi -e 's/\$wc_(other|lookalike|traces)_field//g' "$base/weak2/bin/guard-setup"
+	grep -q '\$wc_\(other\|lookalike\|traces\)_field' "$base/weak2/bin/guard-setup" && { echo "the patch of what needs the boundary did not take" >&2; exit 1; }
 	grep -q '\\"credential_boundary\\": false' "$base/weak2/bin/guard-setup" || { echo "the credential_boundary patch did not take" >&2; exit 1; }
 	grep -q '\\"consumers\\": \[\]' "$base/weak2/bin/guard-setup" || { echo "the consumers patch did not take" >&2; exit 1; }
 	grep -q '\\"guards\\"' "$base/weak2/bin/guard-setup" && { echo "the guards field is still there" >&2; exit 1; }
