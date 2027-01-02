@@ -4199,6 +4199,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         };
         assert_eq!(outside_given(Ok(status(None))), Ok(()));
         let e = outside_given(Ok(status(Some("800.2")))).unwrap_err();

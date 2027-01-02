@@ -26,7 +26,7 @@ pub const KEPT_FILE: &str = "tripwire.jsonl";
 /// the guards file instead.
 pub const RESUME_ON_MACOS: &str = "on macOS a session is resumed from a terminal of your own, with your password: guard tripwire resume SESSION";
 /// The answer to `resume` from inside a session.
-pub const RESUME_IN_SESSION: &str = "a session cannot be resumed from inside a session: resume it as root from the console, or from a root login outside every session";
+pub const RESUME_IN_SESSION: &str = "a session cannot be resumed from inside a session";
 /// The answer to `resume` from anyone but root: a resume is root's on Linux
 /// too, as on macOS, so that no process of the session's account outside
 /// every session can undo a pause.
@@ -1142,6 +1142,9 @@ impl Trips {
             if sees(uid, session, &v, h.names.first().map_or(key.as_str(), String::as_str)) {
                 out.push(v);
             }
+        }
+        if session.is_some() {
+            out.iter_mut().for_each(|v| v.count = 0);
         }
         out
     }
@@ -2273,7 +2276,8 @@ mod tests {
         let v = t.views(0, None);
         assert!(v.iter().any(|x| x.session == "/claude_code.200.900" && x.held), "still listed, held");
         assert_eq!(v.len(), MAX_SHOWN + 1);
-        assert!(t.views(1000, Some("200.3")).iter().any(|x| x.session == "/claude_code.200.900"), "and to its own session");
+        let own = t.views(1000, Some("200.3"));
+        assert!(own.iter().any(|x| x.session == "/claude_code.200.900") && own.iter().all(|x| x.count == 0), "and to its own session, with no count");
     }
 
     /// A flood of decoy-caused trips, which only the developer ever sees, must

@@ -64,7 +64,7 @@ impl Viewer {
         }
         // And never an alert of the analyser's: it would tell a session
         // which behaviours are watched, and at what counts.
-        (!b.never_shown_to_a_session()).then(|| Block { canary: None, ..b.clone() })
+        (!b.never_shown_to_a_session()).then(|| b.as_a_session_sees())
     }
 
     /// Whether a touch of a decoy outside every session is this viewer's
@@ -102,6 +102,8 @@ pub struct Feed {
     /// What each session's hooks have been told of, the blocks kept from
     /// before this start never news to one.
     marks: control::hooks::Marks,
+    /// When each kind of agent's hook last asked.
+    pub asked: control::hooks::Asked,
     /// Of those, how many are the analyser's or a decoy's, which no session
     /// is shown, counted or given a number for, kept and made since this
     /// start.

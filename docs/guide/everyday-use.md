@@ -6,7 +6,7 @@ Guard watches coding agents and install scripts, and everything they start. It d
 
 Ask it to read, edit, build, test and commit, and you should notice nothing. You will notice Guard when the agent does one of these:
 
-- **Opens a credential.** This is refused, and a notification says so. Claude Code and Codex are also told why, and are asked to stop and tell you rather than try another way.
+- **Opens a credential.** This is refused, and a notification says so. Guard’s hook also tells Claude Code and Codex why, and asks them to leave that step if it failed, go on with the rest and tell you what was refused. `guard coverage` says when it last ran.
 - **Changes settings that decide what runs**, such as your editor’s settings or a git hook in the project. This is allowed and you are told, because it is worth a look.
 - **Changes your own start-up files, or settings of yours that can run something**, such as `~/.zshrc` or `~/.gitconfig`. This is refused, and neither an exception nor a pause allows it. Make that change yourself.
 - **Works outside the folder it was started in.** A project’s settings files are refused in another project of yours, apart from the agent’s own settings, which it may change there and you are told. An agent may still clone a repository or add a worktree beside its project or in a temporary folder, and work there: you are told once for each. On macOS it may not make a link among your other projects after a clone.

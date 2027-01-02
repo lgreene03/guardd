@@ -3055,7 +3055,7 @@ pub fn run(config: Config) -> i32 {
     // One bounded drain, for the open it is given or for none.
     macro_rules! drain_once {
         ($open:expr) => {
-            drain(&connector, &mut procs, &mut membership, &mut projects, &mut notes, &counters, &log, &run_id, &mut seq, config.mode, &mut steps, $open)
+            drain(&connector, &mut procs, &mut membership, &mut projects, &mut notes, &counters, &log, &run_id, &mut seq, config.mode, &mut steps, $open, &shared)
         };
     }
     macro_rules! step_over {
@@ -4963,6 +4963,7 @@ fn drain(
     mode: Mode,
     steps: &mut Steps,
     open: Option<crate::watchdog::Key>,
+    shared: &crate::report::Shared,
 ) -> (bool, u64) {
     let mut going = std::mem::take(&mut membership.drain);
     let crate::step::Went { done, more, last } = going.go_on(&mut Working { connector, procs: &mut *procs, membership: &mut *membership, counters, log }, steps);
@@ -4993,6 +4994,9 @@ fn drain(
     let started = std::mem::take(&mut procs.started);
     for (pid, tag, path, at) in started {
         note_project(projects, pid, &tag, at);
+        if let Some(users) = Some(tag.kind).filter(|k| ::control::hooks::has_hook(*k)).and_then(|_| opener::Facts::read(&opener::ProcFs, pid, pid, true).users) {
+            lock(&shared.feed).asked.started(users.euid, tag.kind, &tag.session);
+        }
         if let Some(n) = notes {
             n.folders.started(&tag, procs.parent_token(pid).map(|t| t.key));
             note_top(projects, n, &tag);

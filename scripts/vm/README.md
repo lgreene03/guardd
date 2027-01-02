@@ -46,7 +46,7 @@ For a long run, start the scripts from a copy of the repository, so that an edit
 | `upgrade` | An upgrade keeps the settings and history, and a bad build is rolled back |
 | `nettrace` | A packet capture shows nothing to or from Guard’s processes |
 | `tokens` | `.netrc`, registry tokens and build scripts |
-| `codex` | Codex is told why, through Guard’s managed hook |
+| `codex` | Codex is told why, through Guard’s managed hook, and `guard coverage` says when it last asked |
 | `history`, `restart` | Blocks outlast a restart, and a running session is still held after one |
 | `channel` | The XPC service answers |
 | `reboot` | An uninstall straight after a reboot leaves nothing |

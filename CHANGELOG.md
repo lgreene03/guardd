@@ -73,7 +73,8 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - `guard allow` for one file for up to eight hours, and `guard pause` for up to four.
 - A phrase of four words that marks Guard’s own password prompts.
 - Notifications on both systems, and a menu bar app on macOS.
-- Hooks that tell Claude Code and Codex why something was refused.
+- Hooks that tell Claude Code and Codex what was refused and why, and ask them to leave that step if it failed, go on with the rest and tell you. Where an install or build script was refused, they say so. No message about a refusal gives a session a command that allows, pauses or resumes anything, and `guard help` leaves those commands out there.
+- `guard coverage` says when each of those hooks last asked, or that it did not in the agent’s last session, as where a company’s own Claude Code settings leave it out.
 
 ### Installing
 

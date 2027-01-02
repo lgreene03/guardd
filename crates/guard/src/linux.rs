@@ -323,6 +323,7 @@ pub fn status_text_with(st: &Status, setup_conf: Option<&str>, agents: Option<&[
     out.extend(crate::words::log_missing_line(st.decision_log.as_deref(), &st.mode));
     out.extend(crate::words::log_held_back_line(st.decision_log.as_deref()));
     let choice = setup_conf.and_then(|t| t.lines().find_map(|l| l.strip_prefix("bind_tools=")).map(str::trim));
+    let in_session = st.caller.session.is_some();
     match &st.linux {
         None => out.push("Tools bound by their file: this guardd-linux does not report them; it may be older than the guard command.".into()),
         Some(l) => {
@@ -346,6 +347,9 @@ pub fn status_text_with(st: &Status, setup_conf: Option<&str>, agents: Option<&[
                 }
             }
             out.push(match choice {
+                // How to change the choice is not a session's to know.
+                Some("yes") if in_session => "--bind-tools: on, so the machine is set for tools to bind.".into(),
+                Some("no") if in_session => "--bind-tools: off, as by default. On Ubuntu's own settings no tool binds then.".into(),
                 Some("yes") => "--bind-tools: on. The installer stopped and masked apport, raised Yama's ptrace_scope to 2 and has \
                                 guardd-linux give every program a session starts a core limit of 0, so that tools can bind; \
                                 guard-setup.sh uninstall puts each back."
@@ -845,21 +849,21 @@ pub fn coverage_view(
     };
     let pretty = field("PRETTY_NAME").unwrap_or_else(|| "This distribution".to_owned());
     notes.push(match (field("ID").as_deref(), field("VERSION_ID").as_deref()) {
-        (Some("ubuntu"), Some("24.04")) => Note { ok: true, text: format!("{pretty}: Ubuntu 24.04 is the distribution Guard on Linux is tested on.") },
-        _ => Note { ok: false, text: format!("{pretty} has not been tested with Guard: Guard on Linux is tested on Ubuntu 24.04 alone.") },
+        (Some("ubuntu"), Some("24.04")) => Note { ok: Some(true), text: format!("{pretty}: Ubuntu 24.04 is the distribution Guard on Linux is tested on.") },
+        _ => Note { ok: Some(false), text: format!("{pretty} has not been tested with Guard: Guard on Linux is tested on Ubuntu 24.04 alone.") },
     });
     let choice = setup_conf.and_then(|t| t.lines().find_map(|l| l.strip_prefix("bind_tools=")).map(str::trim));
     notes.push(match choice {
-        Some("yes") => Note { ok: true, text: "--bind-tools is on, so the machine is set for tools to bind: guard status says which do.".to_owned() },
+        Some("yes") => Note { ok: Some(true), text: "--bind-tools is on, so the machine is set for tools to bind: guard status says which do.".to_owned() },
         Some("no") => Note {
-            ok: false,
+            ok: Some(false),
             text: "--bind-tools is off, as by default: on Ubuntu's own settings no tool binds, so each credential is refused to its own \
                    tool too."
                 .to_owned(),
         },
-        _ => Note { ok: false, text: "No --bind-tools choice is recorded: Guard's installer did not install this guardd-linux.".to_owned() },
+        _ => Note { ok: Some(false), text: "No --bind-tools choice is recorded: Guard's installer did not install this guardd-linux.".to_owned() },
     });
-    notes.extend(crate::coverage::hook_notes(claude_hook, codex));
+    notes.extend(crate::coverage::hook_notes(claude_hook, codex, st));
     // The roots for code from outside, as guard status says them; a gap where
     // listeners are marked by the listing alone, the last listing that marks
     // was not whole, or part of the kind does not run; and where the content
@@ -871,7 +875,7 @@ pub fn coverage_view(
             let content = !matches!(h.content.as_str(), "off" | "") && (h.handlers.is_empty() || !h.content_not.is_empty());
             exposed || content
         });
-        notes.push(Note { ok: !gap, text: footholds_line(st) });
+        notes.push(Note { ok: Some(!gap), text: footholds_line(st) });
     }
 
     let root_gap = root_sockets_gap(st);
@@ -2862,11 +2866,14 @@ pub(crate) mod tests {
     fn coverage_says_whether_each_agent_is_told_why() {
         use crate::coverage::Hook;
         let said = |claude, codex| super::coverage_view(None, None, None, claude, codex).notes;
-        let has = |notes: &[crate::coverage::Note], ok: bool, start: &str| notes.iter().any(|n| n.ok == ok && n.text.starts_with(start));
+        let has = |notes: &[crate::coverage::Note], ok: Option<bool>, start: &str| notes.iter().any(|n| n.ok == ok && n.text.starts_with(start));
         let both = said(Hook::Installed, Hook::Installed);
-        assert!(has(&both, true, "Claude Code is told why") && has(&both, true, "Codex is told why"));
+        assert!(has(&both, None, "Guard's hook for Claude Code: installed.") && has(&both, None, "Guard's hook for Codex: installed."));
+        let st = Status { hooks: Some(vec![control::protocol::HookAsked { kind: AgentKind::ClaudeCode, last_unix: Some(1_000), in_last_session: true }]), ..status() };
+        let asked = super::coverage_view(Some(&st), None, None, Hook::Installed, Hook::Installed).notes;
+        assert!(has(&asked, Some(true), "Guard's hook for Claude Code: installed, last asked "));
         let neither = said(Hook::NotGuards, Hook::NotGuards);
-        assert!(has(&neither, false, "Claude Code is NOT told why") && has(&neither, false, "Codex is NOT told why"));
+        assert!(has(&neither, Some(false), "Claude Code is NOT told why") && has(&neither, Some(false), "Codex is NOT told why"));
     }
     use control::protocol::{
         BUS_REFUSED, BUS_TOLD, Caller, GuardsSource, GuardsView, LinuxOutside, LinuxSelfProtection, MARKS_FILESYSTEM, MARKS_INODES,
@@ -3294,7 +3301,7 @@ pub(crate) mod tests {
         ToolBinding { name: "git".into(), path: "/usr/bin/git".into(), file: file.into() }
     }
 
-    fn status() -> Status {
+    pub(crate) fn status() -> Status {
         Status {
             canaries: None,
             pid: 812,
@@ -3332,6 +3339,7 @@ pub(crate) mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         }
     }
 
@@ -3368,14 +3376,14 @@ pub(crate) mod tests {
         let off = with(Some(LinuxFootholds { remote: "off".into(), exposed: "off".into(), ..Default::default() }));
         let text = status_text(&off, None);
         assert!(text.contains("Roots from outside: remote logins off; content handlers' children off; listeners' children off, so what an SSH login, a content handler or a listener starts is yours, in no session, as before."), "{text}");
-        assert!(note(&off).ok);
+        assert_eq!(note(&off).ok, Some(true));
         let on = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), listing_interval_s: 60, at_listen: true, marked: 3, ..Default::default() }));
         let text = status_text(&on, None);
         assert!(
             text.contains("listeners' children told: what a process listening beyond loopback starts that is not its own code is a session of its own, its refusals told but R-008's, R-013's, R-016's, R-017's, R-018's, R-027's and R-028's; each listener marked as it listens and by a listing every 60 s; 3 marked now."),
             "{text}"
         );
-        assert!(note(&on).ok && note(&on).text.contains("listeners' children told"));
+        assert!(note(&on).ok == Some(true) && note(&on).text.contains("listeners' children told"));
         let alone = with(Some(LinuxFootholds {
             remote: "told".into(),
             exposed: "refused".into(),
@@ -3389,13 +3397,13 @@ pub(crate) mod tests {
         assert!(text.contains("remote logins told") && text.contains("listeners' children refused"), "{text}");
         assert!(text.contains("MARKED BY THE LISTING ALONE, every 3600 s, so what a listener starts before then is in no session (Guard's BPF programs are not loaded: --outside off was given)"), "{text}");
         assert!(text.contains("2 listens lost since the start, each followed by a listing at once"), "{text}");
-        assert!(!note(&alone).ok, "the listing alone: a gap");
+        assert_eq!(note(&alone).ok, Some(false), "the listing alone: a gap");
         // The last listing that marks not whole: said, with the holders it left
         // unjudged, and a gap.
         let short = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), listing_interval_s: 60, at_listen: true, marking_not_whole: true, unjudged: 12, ..Default::default() }));
         let text = status_text(&short, None);
         assert!(text.contains("THE LAST LISTING THAT MARKS WAS NOT WHOLE, 12 holders beyond loopback left unjudged"), "{text}");
-        assert!(!note(&short).ok, "a listing that marks, not whole: a gap");
+        assert_eq!(note(&short).ok, Some(false), "a listing that marks, not whole: a gap");
         let walk = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), at_listen: true, marking_not_whole: true, ..Default::default() }));
         assert!(status_text(&walk, None).contains("its walk or its sockets not read whole"));
         // What of the kind does not run, said, and a gap.
@@ -3408,7 +3416,7 @@ pub(crate) mod tests {
         }));
         let text = status_text(&bare, None);
         assert!(text.contains("; THE SOCKETS AS GOOD AS ROOT ARE NOT REFUSED to an exposed session, since Guard's BPF programs do not run"), "{text}");
-        assert!(!note(&bare).ok, "the sockets not refused: a gap");
+        assert_eq!(note(&bare).ok, Some(false), "the sockets not refused: a gap");
         // The content switch: off, said alike; on, with the handlers it marks
         // by; what of it does not run, a handler left out among it, said and a
         // gap.
@@ -3430,7 +3438,7 @@ pub(crate) mod tests {
             text.contains("content handlers' children told: what a handler named by its packaged files starts that is not its own code is a session of its own, its refusals told but R-008's, R-013's, R-016's, R-017's, R-018's, R-027's and R-028's; handlers browser, mediator"),
             "{text}"
         );
-        assert!(note(&content).ok);
+        assert_eq!(note(&content).ok, Some(true));
         let short = with(Some(LinuxFootholds {
             remote: "off".into(),
             content: "refused".into(),
@@ -3441,7 +3449,7 @@ pub(crate) mod tests {
         }));
         let text = status_text(&short, None);
         assert!(text.contains("content handlers' children refused") && text.contains("; CONTENT HANDLER viewer HAS NO CONFIRMED IMAGE"), "{text}");
-        assert!(!note(&short).ok, "a handler with no confirmed image: a gap");
+        assert_eq!(note(&short).ok, Some(false), "a handler with no confirmed image: a gap");
         // From a daemon older than the content switch, which says none: off.
         let older = with(Some(LinuxFootholds { remote: "off".into(), exposed: "told".into(), at_listen: true, listing_interval_s: 60, ..Default::default() }));
         assert!(status_text(&older, None).contains("content handlers' children off"));
@@ -3667,7 +3675,7 @@ pub(crate) mod tests {
         }
         assert!(v.agents.iter().any(|a| a.recognised == Some(true) && a.text.starts_with("Claude Code, by path")), "{:?}", v.agents);
         assert!(v.agents.iter().any(|a| a.recognised == Some(false) && a.text.contains("Amp, Goose")), "{:?}", v.agents);
-        assert!(v.notes.iter().any(|n| n.ok && n.text.contains("Ubuntu 24.04")), "{:?}", v.notes);
+        assert!(v.notes.iter().any(|n| n.ok == Some(true) && n.text.contains("Ubuntu 24.04")), "{:?}", v.notes);
         assert!(v.listening.starts_with("Not listed since guardd-linux started. guard exposure lists"), "{}", v.listening);
         assert_eq!(v.counts.enforced, v.rows.iter().filter(|r| r.read_state == State::Enforced).count());
         let text = crate::coverage::text(&v);
@@ -4410,7 +4418,7 @@ pub(crate) mod tests {
         let git = row(&v, "git credential store");
         assert_eq!((git.read_state, git.use_state), (State::Enforced, State::Blocked));
         assert!(git.used.starts_with("Blocked: git binds nothing now"), "{}", git.used);
-        assert!(v.notes.iter().any(|n| !n.ok && n.text.contains("Debian GNU/Linux 12")), "{:?}", v.notes);
+        assert!(v.notes.iter().any(|n| n.ok == Some(false) && n.text.contains("Debian GNU/Linux 12")), "{:?}", v.notes);
         // Observe mode.
         st.mode = "observe".into();
         let v = coverage_view(Some(&st), None, None);

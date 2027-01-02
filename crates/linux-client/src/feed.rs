@@ -86,7 +86,7 @@ impl Viewer {
         }
         // And never an alert of the analyser's: it would tell a session
         // which behaviours are watched, and at what counts.
-        (!b.never_shown_to_a_session()).then(|| Block { canary: None, ..b.clone() })
+        (!b.never_shown_to_a_session()).then(|| b.as_a_session_sees())
     }
 
     /// Whether a touch of a decoy outside every session is this viewer's
@@ -449,6 +449,8 @@ pub struct Feed {
     hidden: u64,
     /// What each session's hooks have been told of.
     marks: control::hooks::Marks,
+    /// When each kind of agent's hook last asked.
+    pub asked: control::hooks::Asked,
     watchers: Vec<Watcher>,
     /// Blocks a watcher's full queue could not take.
     pub dropped: u64,
@@ -1417,6 +1419,9 @@ mod tests {
         f.offer(block("800.1", ME));
         f.offer(trip);
         f.offer(decoys);
+        let counts = |blocks: Vec<Block>| blocks.iter().filter_map(|b| b.tripwire.as_ref()).map(|t| (t.count, t.threshold, t.window_s)).collect::<Vec<_>>();
+        assert_eq!(counts(f.recent(&mine, 9, 0)), [(0, 0, 0)], "a session is told no count");
+        assert_eq!(counts(f.recent(&Viewer { session: None, ..mine.clone() }, 9, 0))[0], (5, 5, 600), "the developer is");
         let told = |f: &mut Feed, call: &str| f.why(&mine, Some(call), 1_000_000).unwrap().iter().map(|b| b.event.clone()).collect::<Vec<_>>();
         assert_eq!(told(&mut f, "a"), ["open", "tripwire"]);
         assert!(f.begin(&mine, "b"));

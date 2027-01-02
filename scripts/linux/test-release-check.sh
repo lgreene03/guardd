@@ -163,7 +163,7 @@ EOF
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${OUT:-}" ] || { echo "stand-in cli-check: no OUT given"; exit 2; }
-lines pass: "${FAKE_CLI_PASS:-271}"
+lines pass: "${FAKE_CLI_PASS:-282}"
 EOF
 } > "$G/scripts/linux/cli-check.sh"
 {
@@ -1217,12 +1217,12 @@ rmdir "$G/packaging/linux" "$G/packaging"
 mkdir -p "$G/target/release"
 
 # cli: cli-check.sh, the guard command and its notifier, counted against
-# its 271 cases, given a folder to keep what it makes in.
+# its 282 cases, given a folder to keep what it makes in.
 canned_linux
 run cli -- cli
-grep -E -q "^cli +pass +[0-9]+s  271 passed, 0 failed, at least 271 expected$" "$out/summary.txt" && pass "cli runs cli-check.sh, at least 271 expected" || fail "cli: $(cat "$out/summary.txt" 2> /dev/null)"
+grep -E -q "^cli +pass +[0-9]+s  282 passed, 0 failed, at least 282 expected$" "$out/summary.txt" && pass "cli runs cli-check.sh, at least 282 expected" || fail "cli: $(cat "$out/summary.txt" 2> /dev/null)"
 run cli-fewer FAKE_CLI_PASS=258 -- cli
-has_line cli FAIL && [ "$rc" = 1 ] && pass "258 of cli-check.sh's 271 cases: cli fails, exit 1" || fail "cli fewer: exit $rc: $(grep '^cli' "$out/summary.txt")"
+has_line cli FAIL && [ "$rc" = 1 ] && pass "258 of cli-check.sh's 282 cases: cli fails, exit 1" || fail "cli fewer: exit $rc: $(grep '^cli' "$out/summary.txt")"
 
 # busproxy: busproxy-check.sh, Guard's filtering proxy for the session bus,
 # counted against its 107 cases, the 103 it had and the four of the phrase's

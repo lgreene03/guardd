@@ -62,7 +62,7 @@ Then log out and in again, and run `ssh-add`. Guard puts its own SSH agent in pl
 - Small programs of Guard’s are loaded into the kernel. They stay there if the service stops.
 - `/usr/bin/ssh` is given to a group of Guard’s, so that no other program can interfere with it while it uses your keys.
 - If your git settings store passwords in a file, git is pointed at Guard’s helper for that file.
-- Claude Code and Codex are given a small hook, so that they are told why something was refused.
+- Claude Code and Codex are given a small hook, which tells them why something was refused. A company’s own Claude Code settings can leave it out: see [what Guard does only in part](limits.md#things-it-does-only-in-part).
 - If you have Node.js, up to two settings for it are written in `~/.config/environment.d`, so that an agent that runs on Node.js can read its own files and login. They count from your next desktop login. One is written only if every Node.js that Guard finds accepts it, which needs version 22.14 or later. An older Node.js you install afterwards will not start with it: `sudo /opt/guard/bin/guard-setup node-flag` takes it away again. Without it, a Claude Code or Codex that Node.js itself runs, as older installs from npm are, is refused its own saved login.
 - A memory dump of a program that runs with raised rights is no longer written.
 

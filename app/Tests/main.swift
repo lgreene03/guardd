@@ -182,7 +182,8 @@ do {
                "use": "Bypassable: an agent can have aws act with it", "use_state": "bypassable"},
               {"name": "Guard itself", "rule": "R-008", "read": "Enforced (R-008)", "read_state": "enforced", "use": "-", "use_state": "none"}],
      "explain": "Read: whether...", "agents": [{"recognised": true, "text": "Claude Code, by its signature"}, {"recognised": null, "text": "x"}],
-     "notes": [{"ok": true, "text": "Claude Code is told why each block happened, through Guard's hook."}],
+     "notes": [{"ok": true, "text": "Guard's hook for Claude Code: installed, last asked 1 Dec 09:30:00."},
+               {"ok": null, "text": "Guard's hook for Codex: installed, but not seen to run since Guard started."}],
      "gaps": ["A process that leaves its session through launchd, tmux or osascript is not followed yet."],
      "counts": {"enforced": 1, "gaps": 1},
      "health": [{"name": "Guard running", "ok": true, "text": "guardd answers, pid 812."}]}

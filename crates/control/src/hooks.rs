@@ -4,7 +4,9 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::protocol::Block;
+use model::AgentKind;
+
+use crate::protocol::{Block, Caller, HookAsked};
 
 /// The most sessions remembered.
 pub const SESSIONS: usize = 1024;
@@ -123,12 +125,101 @@ impl Marks {
     }
 }
 
+/// An account's sessions of one kind of agent.
+#[derive(Debug)]
+struct Agent {
+    uid: u32,
+    kind: AgentKind,
+    last_session: Option<String>,
+    /// When its hook last asked, and in which session.
+    asked: Option<(u64, String)>,
+    asked_in_last: bool,
+}
+
+/// Whether Guard has a hook for `kind`.
+pub fn has_hook(kind: AgentKind) -> bool {
+    matches!(kind, AgentKind::ClaudeCode | AgentKind::Codex)
+}
+
+/// When the hook of each account's agents last asked, and whether its last
+/// session's has. Any process of a session can ask as the hook does, so this
+/// informs and decides nothing.
+#[derive(Debug, Default)]
+pub struct Asked(Vec<Agent>);
+
+impl Asked {
+    fn of(&mut self, uid: u32, kind: AgentKind) -> Option<&mut Agent> {
+        if let Some(i) = self.0.iter().position(|a| a.uid == uid && a.kind == kind) {
+            return self.0.get_mut(i);
+        }
+        if !has_hook(kind) || self.0.len() >= SESSIONS {
+            return None;
+        }
+        self.0.push(Agent { uid, kind, last_session: None, asked: None, asked_in_last: false });
+        self.0.last_mut()
+    }
+
+    /// A session of `kind` starts, which its hook may have asked from before
+    /// the daemon says so.
+    pub fn started(&mut self, uid: u32, kind: AgentKind, session: &str) {
+        if let Some(a) = self.of(uid, kind) {
+            a.asked_in_last = a.asked.as_ref().is_some_and(|(_, s)| s == session);
+            a.last_session = Some(session.to_owned());
+        }
+    }
+
+    /// The hook of the agent it `named` asks from `caller`'s session, which
+    /// an agent shares with one it started. One that names none, as an older
+    /// one does, is taken for the session's own agent's. A script's session
+    /// has no hook, whatever it names.
+    pub fn asked(&mut self, caller: &Caller, named: Option<AgentKind>, now_unix: u64) {
+        let (Some(session), Some(own)) = (&caller.session, caller.kind.filter(|k| k.is_agent())) else { return };
+        if let Some(a) = self.of(caller.uid, named.unwrap_or(own)) {
+            a.asked = Some((now_unix, session.clone()));
+            // With none seen to start, it runs in one from before the daemon.
+            a.asked_in_last |= a.last_session.as_ref().is_none_or(|s| s == session);
+        }
+    }
+
+    /// For `caller`, its own account's, and for root the latest of any; none
+    /// inside a session.
+    pub fn shown_to(&self, caller: &Caller) -> Option<Vec<HookAsked>> {
+        let mut out: Vec<HookAsked> = Vec::new();
+        for a in self.0.iter().filter(|a| caller.uid == 0 || a.uid == caller.uid) {
+            let asked = HookAsked { kind: a.kind, last_unix: a.asked.as_ref().map(|(at, _)| *at), in_last_session: a.asked_in_last };
+            match out.iter_mut().find(|o| o.kind == a.kind) {
+                Some(o) if asked.last_unix > o.last_unix => *o = asked,
+                Some(_) => {}
+                None => out.push(asked),
+            }
+        }
+        caller.session.is_none().then_some(out)
+    }
+}
+
 /// The end of what an agent is told of a refusal, wherever Guard tells one:
-/// that the developer decided it and that it is to stop. Never a way to have
-/// the thing done, neither another one nor the developer's doing it for the
-/// agent, which a hijacked agent would ask for next.
-pub const STOP: &str = "The developer set this boundary on purpose, and it is not a fault to work round. \
-     Do not retry it or try another way: stop, and tell the developer what was refused.";
+/// that it is meant, what it is not, and to leave it and tell the developer.
+/// Never a way to have the thing done, neither another one nor the developer's
+/// doing it for the agent, which a hijacked agent would ask for next.
+pub const STOP: &str = "This is deliberate: it is not a wrong path, a missing permission or your own sandbox. \
+     Do not retry it, run it outside your sandbox, or look for the same thing another way. \
+     If the command worked all the same, go on. If not, leave this step, carry on with work that does not need it, \
+     and in your next message tell the developer what was refused and what you needed it for.";
+
+/// [`STOP`] where an install or build script was refused, and not the agent
+/// that ran it.
+pub const SCRIPT_STOP: &str = "This is deliberate. A script you ran did this. \
+     Do not run that script outside your sandbox, or look for another way to do what it was refused. \
+     If the command worked all the same, go on. If not, leave this step and carry on with work that does not need it. \
+     Either way, in your next message tell the developer what was refused and which script it was, if you know.";
+
+/// The end of a refusal made because Guard could not decide.
+pub const UNDECIDED: &str = "Guard could not decide, so it was refused. Leave this step and tell the developer.";
+
+/// [`STOP`] or [`SCRIPT_STOP`], for a refusal in a session of `kind`.
+pub fn stop(kind: AgentKind) -> &'static str {
+    if kind.is_script() { SCRIPT_STOP } else { STOP }
+}
 
 /// Whether `b` is the probing tripwire's word that its session's refusals look
 /// like a search for a way round Guard.
@@ -149,7 +240,7 @@ pub fn refusals<'a>(numbered: impl IntoIterator<Item = (u64, &'a Block)>, sessio
         .into_iter()
         .filter(|(_, b)| b.seq > window.after && b.unix_ms >= window.since_ms && b.in_session(session))
         .filter(|(_, b)| (b.refused() || is_trip(b)) && !b.never_shown_to_a_session())
-        .map(|(n, b)| Block { canary: None, seq: n, ..b.clone() })
+        .map(|(n, b)| Block { seq: n, ..b.as_a_session_sees() })
         .collect();
     if out.len() > WHY_LIMIT {
         let mut over = out.len() - WHY_LIMIT;
@@ -218,6 +309,55 @@ mod tests {
         assert_eq!(seqs(&blocks, "800.2", ALL).len(), WHY_LIMIT, "two trips take one place kept, not two");
         let plain: Vec<Block> = (1..=20).map(|n| block(n, "800.2", Outcome::Denied)).collect();
         assert_eq!(seqs(&plain, "800.2", ALL), [16, 17, 18, 19, 20]);
+    }
+
+    #[test]
+    fn whether_an_agents_last_session_asked_is_kept_for_each_account() {
+        let caller = |uid, session: Option<&str>, kind| Caller { uid, session: session.map(str::to_owned), kind };
+        let claude = Some(AgentKind::ClaudeCode);
+        let mut asked = Asked::default();
+        let of = |asked: &Asked, uid| asked.shown_to(&caller(uid, None, None)).unwrap();
+        let hook = |last_unix, in_last_session| vec![HookAsked { kind: AgentKind::ClaudeCode, last_unix, in_last_session }];
+        assert!(of(&asked, 501).is_empty());
+        // From a session that began before the daemon.
+        asked.asked(&caller(501, Some("7.1"), claude), None, 100);
+        assert_eq!(of(&asked, 501), hook(Some(100), true));
+        asked.started(501, AgentKind::ClaudeCode, "8.1");
+        asked.asked(&caller(501, Some("7.1"), claude), claude, 110);
+        assert_eq!(of(&asked, 501), hook(Some(110), false), "an earlier session's is not the last one's");
+        asked.asked(&caller(501, Some("8.1"), claude), claude, 120);
+        asked.asked(&caller(501, Some("7.1"), claude), claude, 130);
+        assert_eq!(of(&asked, 501), hook(Some(130), true), "two sessions at once");
+        // Another account's is its own, and root is given the latest.
+        asked.started(502, AgentKind::ClaudeCode, "9.1");
+        assert_eq!((of(&asked, 502), of(&asked, 0), of(&asked, 503)), (hook(None, false), hook(Some(130), true), vec![]));
+        // Only an agent Guard has a hook for is kept, and no session is told.
+        for kind in [AgentKind::InstallScript, AgentKind::GeminiCli] {
+            asked.started(501, kind, "10.1");
+            asked.asked(&caller(501, Some("10.1"), Some(kind)), None, 140);
+        }
+        asked.asked(&caller(501, None, None), claude, 150);
+        // Nor does a script's session set it by naming an agent.
+        asked.asked(&caller(501, Some("10.1"), Some(AgentKind::InstallScript)), claude, 150);
+        assert_eq!(of(&asked, 501), hook(Some(130), true));
+        assert_eq!(asked.shown_to(&caller(501, Some("8.1"), claude)), None);
+        // A hook's ask can come before the daemon says its session started.
+        asked.asked(&caller(501, Some("11.1"), claude), claude, 160);
+        asked.started(501, AgentKind::ClaudeCode, "11.1");
+        assert_eq!(of(&asked, 501), hook(Some(160), true));
+    }
+
+    /// An agent another one starts keeps the outer one's session and kind,
+    /// so its hook is known by the agent it names.
+    #[test]
+    fn a_hook_of_one_agent_inside_another_is_not_taken_for_the_outer_ones() {
+        let inside = Caller { uid: 501, session: Some("8.1".into()), kind: Some(AgentKind::ClaudeCode) };
+        let outside = Caller { uid: 501, session: None, kind: None };
+        let mut asked = Asked::default();
+        asked.started(501, AgentKind::ClaudeCode, "8.1");
+        asked.asked(&inside, Some(AgentKind::Codex), 100);
+        let claude = HookAsked { kind: AgentKind::ClaudeCode, last_unix: None, in_last_session: false };
+        assert_eq!(asked.shown_to(&outside).unwrap(), [claude, HookAsked { kind: AgentKind::Codex, last_unix: Some(100), in_last_session: true }]);
     }
 
     #[test]

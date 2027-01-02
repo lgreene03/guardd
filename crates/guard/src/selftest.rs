@@ -1004,6 +1004,7 @@ mod tests {
             analyser: None,
             handover,
             decision_log: None,
+            hooks: None,
         }
     }
 

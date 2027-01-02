@@ -164,7 +164,7 @@ struct StandIn: GuardService {
             "explain": "Read: whether an agent session or install script may open the file. Use: whether it may still have the credential's own tool act with it, such as git push, without reading the secret. Closing a bypassable use needs a credential broker, which Guard does not have yet.",
             "agents": running ? [["recognised": true, "text": "Claude Code, by its signature"], ["recognised": false, "text": "pi: Guard does not know this agent"]]
                 : [["recognised": NSNull(), "text": "none: Guard is not running"]],
-            "notes": [["ok": true, "text": "Claude Code is told why each block happened, through Guard's hook."],
+            "notes": [["ok": true, "text": "Guard's hook for Claude Code: installed, last asked 1 Dec 09:30:00."],
                       ["ok": false, "text": "Codex is NOT told why a block happened: Guard's hook is not in its managed requirements."]],
             "gaps": ["AppleScript and open can ask another application, such as Terminal, to run commands outside the session. Endpoint Security does not show what one application asks another, so Guard tells you of these rather than refusing them.",
                      "While guardd restarts, for about a second, nothing is checked.",

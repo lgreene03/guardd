@@ -128,6 +128,17 @@ ask for your password or Touch ID every time.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if cli::asks_how(&args, Platform::HOST) && admin::status().is_ok_and(|s| s.caller.kind.is_some()) {
+        if cli::parse(&args, Platform::HOST) == Ok(Command::Help) {
+            println!("{}", cli::HELP_IN_SESSION);
+            return ExitCode::SUCCESS;
+        }
+        if let Some(wrong) = cli::wrong_in_session(&args, Platform::HOST) {
+            eprintln!("guard: {wrong}\n");
+        }
+        eprintln!("{}", cli::HELP_IN_SESSION);
+        return ExitCode::FAILURE;
+    }
     let result = if cfg!(target_os = "linux") {
         linux_command(&args).map_err(|e| guard_cli::linux::with_next_step(&e, Path::new(guard_cli::linux::SETUP_CONF).exists()))
     } else {
@@ -194,8 +205,8 @@ fn shared_command(command: Command, rest: &[String], platform: Platform) -> Resu
         Command::Phrase => guard_cli::phrase::run(rest),
         Command::Canaries => guard_cli::canaries::run(rest),
         Command::Diagnose => guard_cli::diagnose::run(rest),
-        Command::Hook => {
-            hook::run();
+        Command::Hook(agent) => {
+            hook::run(agent);
             Ok(())
         }
         other => Err(format!("{other:?} does nothing on this system")),
@@ -360,6 +371,7 @@ fn login_session() -> Result<(), String> {
 /// `guard tripwire`: the sessions that tripped the probing tripwire since
 /// the daemon started, or that it holds paused.
 fn tripwire_list(platform: Platform) -> Result<(), String> {
+    let in_session = status()?.caller.session.is_some();
     match channel::call(&Request::new(Op::Tripwire), admin::CALL).map_err(|e| e.to_string())? {
         Reply::Tripwire { sessions } if sessions.is_empty() => {
             println!("No session has tripped the probing tripwire since Guard started.");
@@ -367,7 +379,7 @@ fn tripwire_list(platform: Platform) -> Result<(), String> {
         }
         Reply::Tripwire { sessions } => {
             for v in &sessions {
-                println!("{}", words::trip_line_on(v, platform));
+                println!("{}", words::trip_line_on(v, platform, in_session));
             }
             Ok(())
         }
@@ -796,12 +808,27 @@ fn status_cmd(json: bool, daemon: Option<model::Slot>) -> Result<(), String> {
 /// in one place, here: the notification's title and body, the log line, the
 /// way forward if one is offered and the scope it would have, or why none is,
 /// and who tried and why Guard stops it, which an alert leaves out.
-/// For a caller in a session, R-014's and the tripwire's say nothing of their
-/// limits, and no block's say why, as `guard log` does not.
+/// A caller in a session is given what its agent is told, with no limit, no
+/// reason and no command.
 fn block_words_on(b: &Block, home: Option<&str>, platform: Platform, in_session: bool) -> serde_json::Value {
     let (title, body) = words::notification_to(b, home, platform, in_session);
     let line = words::log_line_to(b, home, platform, in_session);
-    let why = if in_session { None } else { words::reason(b, platform) };
+    if in_session {
+        return serde_json::json!({
+            "title": title,
+            "body": body,
+            "who": words::who_tried(b),
+            "why": null,
+            "line": line,
+            "allow_hint": null,
+            "refusal": null,
+            "tool": grant::tool_name(b),
+            "file": b.protected_path(),
+            "scope": null,
+            "grantee": null,
+        });
+    }
+    let why = words::reason(b, platform);
     // The analyser's block refused nothing, so there is nothing to allow; its
     // file column is the ATT&CK ids, which History lists.
     if let Some(note) = b.analyser.as_ref().filter(|_| words::analyser_words(b).is_some()) {
@@ -961,12 +988,7 @@ fn blocks_log(n: usize, json: bool, with_words: bool, platform: Platform) -> Res
     for b in &blocks {
         println!("{}", words::log_entry(b, home.as_deref(), platform, in_session));
     }
-    let way = |b: &Block| match (words::allow_hint_on(b, home.as_deref(), platform), words::no_command(b, home.as_deref())) {
-        (Some(hint), _) => Some(words::offered(b, &hint, &time::duration_words(MAX_ALLOW))),
-        (None, Some(why)) => Some(format!("No command is given to let the latest one through: {why}.")),
-        (None, None) => None,
-    };
-    if let Some(way) = blocks.iter().rev().find_map(way) {
+    if let Some(way) = words::log_way(&blocks, home.as_deref(), platform, in_session) {
         println!("{way}");
     }
     Ok(())

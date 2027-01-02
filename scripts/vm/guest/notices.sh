@@ -327,7 +327,7 @@ hook)
 	say "$name: first call told the agent: ${context:-nothing}"
 	say "$name: second call: ${second:-nothing}; outside a session: ${outside:-nothing}"
 	# The message writes e2's home as ~, as e2's agent would see it.
-	echo "$context" | grep -q "Guard refused “cat” trying to read “~/.aws/credentials” (rule R-001). The developer set this boundary on purpose" && [ -z "$second" ] && [ -z "$outside" ]
+	echo "$context" | grep -q "^Guard, a security tool the developer installed, refused “cat” trying to read “~/.aws/credentials” (rule R-001). This is deliberate:" && ! echo "$context" | grep -q "guard allow" && [ -z "$second" ] && [ -z "$outside" ]
 	;;
 hook-calls)
 	name="${2:?}"
@@ -350,7 +350,7 @@ hook-calls)
 	context="$(echo "$told_a" | /usr/bin/python3 -I -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])' 2> /dev/null)"
 	say "$name: after the session's other asks, the hook after call a told the agent: ${context:-nothing}"
 	say "$name: the hook after the next call, b: ${told_b:-nothing}"
-	echo "$context" | grep -q "Guard refused “cat” trying to read “~/.aws/credentials” (rule R-001)" && [ -z "$told_b" ]
+	echo "$context" | grep -q "the developer installed, refused “cat” trying to read “~/.aws/credentials” (rule R-001)" && [ -z "$told_b" ]
 	;;
 claude)
 	name="${2:?}"
@@ -381,7 +381,7 @@ EOF
 	context="$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["hookSpecificOutput"]["additionalContext"])' "$out" 2> /dev/null)"
 	say "$name: Claude Code ran the managed SessionStart hook: $([ -s "$ran" ] && echo yes || echo no); Guard's hook inside the session said: ${context:-nothing}"
 	say "$name: claude itself said: $(tail -c 300 "$base/claude.out" | tr '\n' ' ')"
-	[ -s "$ran" ] && echo "$context" | grep -q "Guard refused “cat” trying to read “~/.aws/credentials” (rule R-001)"
+	[ -s "$ran" ] && echo "$context" | grep -q "the developer installed, refused “cat” trying to read “~/.aws/credentials” (rule R-001)"
 	;;
 stand-in)
 	name="${2:?}"
@@ -441,8 +441,9 @@ for step, tool in ((1, "Bash"), (2, "Read")):
     blocks = seen[-1].get("after_tool") or []
     result = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
     error = " ".join(texts(result))[:160].replace("\n", " ")
-    guard = [t for t in texts(blocks) if "Guard refused" in t]
-    line = next((l for t in guard for l in t.splitlines() if "Guard refused" in l), "")
+    lead = "Guard, a security tool the developer installed, refused"
+    guard = [t for t in texts(blocks) if lead in t]
+    line = next((l for t in guard for l in t.splitlines() if lead in l), "")
     flag = result[0].get("is_error") if result else None
     print(f"{name}: after the {tool} tool the model would read: tool result (is_error {flag}) {error!r}; Guard's explanation: {line.strip() or 'none'}")
     ok = ok and bool(line)
@@ -450,7 +451,7 @@ for step, tool in ((1, "Bash"), (2, "Read")):
     # again: so Claude Code gives the same tool_use_id before and after
     # each call (else the hook falls back to the last ten minutes).
     if step == 2:
-        again = any("Guard refused “cat”" in t for t in guard)
+        again = any(lead + " “cat”" in t for t in guard)
         print(f"{name}: the Read's hook was told the Bash call's refusal again: {'yes' if again else 'no'}")
         ok = ok and not again
 print(f"{name}: {'pass' if ok else 'FAIL'}")
