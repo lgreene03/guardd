@@ -24,6 +24,6 @@ If you want to understand it before trying it, read [How Guard works](how-it-wor
 
 To try it, use [Installing on Linux](install-linux.md) or [Installing on macOS](install-macos.md), and keep [Removing Guard](remove.md) at hand. Do it in a virtual machine or on a machine you can spare.
 
-Once it is running, [Everyday use](everyday-use.md) says what you will notice, and [When Guard stops something](when-guard-stops-something.md) says how to read an alert, allow one thing, pause Guard, or get out of trouble. If a Linux machine is slow, or you cannot log in, see [When Guard is in the way on Linux](recovery-linux.md). [What Guard sees](what-guard-sees.md) is about your privacy.
+Once it is running, [Everyday use](everyday-use.md) says what you will notice, and [When Guard stops something](when-guard-stops-something.md) says how to read an alert, allow one thing, pause Guard, or get out of trouble. If you read that a package was harmful, [Was I hit?](was-i-hit.md) says how to ask what Guard recorded of it. If a Linux machine is slow, or you cannot log in, see [When Guard is in the way on Linux](recovery-linux.md). [What Guard sees](what-guard-sees.md) is about your privacy.
 
 [Commands](commands.md) lists what you can type, and the [glossary](glossary.md) explains the words Guard uses in its messages.

@@ -1100,7 +1100,7 @@ pub fn run(config: Config) -> ExitCode {
         "guardd: decision log {}, keeping {}.",
         log_path.display(),
         match config.log_level {
-            LogLevel::Decisions => "decisions only",
+            LogLevel::Decisions => "decisions and each session's start",
             LogLevel::Sessions => "decisions and the programs agent sessions start",
             LogLevel::All => "every event",
         }
@@ -9406,8 +9406,10 @@ fn late_refused(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> (boo
 }
 
 /// Whether a run let through late was due a record: every program a session
-/// runs is, but at the level `decisions`. `in_session` is only what the late
-/// path learned of the requester for its answer.
+/// runs is, but at the level `decisions`, which keeps only the run that starts
+/// a session. The late path cannot tell that one, so there it is not counted.
+/// `in_session` is only what the late path learned of the requester for its
+/// answer.
 fn run_due(in_session: bool, level: LogLevel) -> bool {
     in_session && level != LogLevel::Decisions
 }

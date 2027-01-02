@@ -19,8 +19,11 @@
 #   2. root's (sudo) --sessions gives the session's start, and --session ID
 #      its start and the programs it ran (/usr/bin/uname among them), from the
 #      decision log; then, with Guard installed again at log level decisions,
-#      a new session's timeline holds its refusal and says that no program it
-#      ran is recorded;
+#      a new session's timeline holds its start and its refusal and says that
+#      no program it ran is recorded, and guard ran finds a stand-in package's
+#      install script by the name it gave, with its refusal, answers a version
+#      with no record with what Guard cannot say, ends every answer that it is
+#      not an all-clear, and is root's alone;
 #   3. s2other, logged in over SSH as itself, is listed no session, and
 #      --session ID of admin's session says there is nothing it may see;
 #   4. a second stand-in agent session, refused the decoy, runs guard log
@@ -61,7 +64,7 @@
 # nothing is left.
 #
 # Adapted to what the code does:
-#   - a session's start and its programs are recorded only at log level
+#   - the programs a session runs are recorded only at log level
 #     sessions or all (LogLevel::keeps, crates/es-client/src/record.rs), so
 #     the level is switched for item 2 by installing Guard again, an upgrade
 #     that keeps the block history and the decision log (guard-setup.sh),

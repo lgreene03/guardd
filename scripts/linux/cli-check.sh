@@ -21,6 +21,9 @@
 #     is sent to sudo guard why; an account shown its agent's refusal, with the
 #     path and a guard allow line, which run as printed lets that session read,
 #     until guard revoke; a session shown its own refusals alone;
+#   - guard ran: a stand-in package's install script found by the name it gave,
+#     with its refusal; a version with no record answered with what Guard
+#     cannot say; each answer ending that it is no all-clear; and root's alone;
 #   - guard allow, revoke, pause and resume: one session let read one file
 #     and no more, by its own second stage as root, and nothing let write,
 #     nor a script or an SSH key read; both over when they should be;
@@ -717,6 +720,31 @@ claimed=$(grep -F '"claimed_package":{"name":"guard-left-pad","version":"1.3.1"}
 if [ -n "$claimed" ]; then ok "the decision log names the package a script's environment gives"; else bad "no record of the package a script claims in $DLOG"; fi
 "$GUARD" log --session "${claimed:-0.0}" > "$OUT/log-claimed.txt" 2>&1
 expect "and guard log says so as the script's own word" "$OUT/log-claimed.txt" "It says its package is “guard-left-pad 1.3.1”, which Guard does not check."
+
+# ---- guard ran ----
+echo "== guard ran"
+as_user gcli2 env npm_lifecycle_event=postinstall npm_package_name=guard-right-pad npm_package_version=2.0.0 /bin/sh -c 'cat ~/.npmrc; true' > "$OUT/ran-script.out" 2>&1
+sleep 2
+"$GUARD" ran guard-right-pad@2.0.0 > "$OUT/ran.txt" 2>&1
+expect "guard ran finds the script by the name it gave" "$OUT/ran.txt" "Guard has a record of 1 script that gave its name as guard-right-pad 2.0.0."
+expect_line "and says what it was refused" "$OUT/ran.txt" "    your npm token: open " "/home/gcli2/.npmrc" "(rule R-003): " ", first at "
+expect "and when it ended" "$OUT/ran.txt" "  It ended at "
+expect "and that its environment was open to it, unrecorded" "$OUT/ran.txt" "On Linux Guard does not record which."
+"$GUARD" ran guard-right-pad > "$OUT/ran-name.txt" 2>&1
+expect "guard ran NAME lists the versions seen" "$OUT/ran-name.txt" "“2.0.0”: 1 script, "
+"$GUARD" ran guard-right-pad@9.9.9 > "$OUT/ran-none.txt" 2>&1
+if [ "$(head -n 1 "$OUT/ran-none.txt")" = "Guard cannot say whether guard-right-pad 9.9.9 ran here. It has no record of a script that gave that name and version." ]; then ok "with no record, guard ran opens with what Guard cannot say"; else bad "guard ran with no record opens: $(head -n 1 "$OUT/ran-none.txt" | cut -c 1-300)"; fi
+n=0
+for f in ran ran-name ran-none; do
+	if [ "$(tail -n 1 "$OUT/$f.txt")" = "This is not an all-clear." ] && has "$OUT/$f.txt" "It keeps no record of when that was." && has "$OUT/$f.txt" "Guard's log begins on " && ! grep -q -i -E 'did not run|affected|no evidence' "$OUT/$f.txt"; then n=$((n + 1)); fi
+done
+if [ "$n" = 3 ]; then ok "each answer says how far its log reaches, and that it is not an all-clear"; else bad "$n of 3 answers say how far the log reaches and that it is not an all-clear"; fi
+if "$GUARD" ran guard-right-pad@2.0.0 --json 2> "$OUT/ran-json.err" | python3 -I -c 'import json, sys; d = json.load(sys.stdin); s = d["scripts"]; sys.exit(not (len(s) == 1 and s[0]["refused"]["acts"][0]["credential"] == "your npm token" and d["not_known"] and "verdict" not in d))' 2>> "$OUT/ran-json.err"; then ok "guard ran --json gives the same states"; else bad "guard ran --json: $(head -n 2 "$OUT/ran-json.err" | cut -c 1-300)"; fi
+as_user gcli2 "$GUARD" ran guard-right-pad@2.0.0 > "$OUT/ran-account.txt" 2>&1
+rc=$?
+if [ "$rc" != 0 ] && has "$OUT/ran-account.txt" "which only root can read. To see it, run sudo guard ran guard-right-pad@2.0.0."; then ok "guard ran is refused to an account, which is told what to type"; else bad "guard ran as an account: exit $rc, $(head -c 300 "$OUT/ran-account.txt")"; fi
+as_user gcli2 "$(agent_of gcli2)" -c 'guard ran guard-right-pad@2.0.0; true' > "$OUT/ran-inside.txt" 2>&1
+if has "$OUT/ran-inside.txt" "which only root can read" && ! has "$OUT/ran-inside.txt" "your npm token"; then ok "and to an agent's session"; else bad "guard ran in a session: $(head -c 300 "$OUT/ran-inside.txt")"; fi
 
 # ---- exceptions and the pause ----
 # One session that lasts, a stand-in agent of gcli1's that runs each line it

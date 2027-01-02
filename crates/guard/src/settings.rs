@@ -427,7 +427,10 @@ mod tests {
                     ("searching", _) => assert!(has("a coding agent or an install script") || has("A coding agent or an install script"), "{id}"),
                     ("analyser", "on") => assert_eq!(has("can tell you of some"), linux, "{id}"),
                     ("log-detail", "all") if mac => assert!(has("every program started on this Mac, yours too"), "{id}"),
-                    ("log-detail", _) => assert!(has("each use of a credential file, your own too"), "{id}"),
+                    ("log-detail", value) => {
+                        assert!(has("The log keeps uses of credential files, your own too, and "), "{id}");
+                        assert_eq!(has("when each coding agent or install script started"), value == "decisions", "{id}");
+                    }
                     _ => {}
                 }
             }

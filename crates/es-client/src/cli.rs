@@ -200,7 +200,7 @@ pub struct Config {
     /// configuration file sets it.
     pub rotation: Option<dlog::Rotation>,
     /// What the decision log keeps (`record::LogLevel`). A run by hand logs
-    /// everything; a configuration file's default is its decisions only.
+    /// everything; a configuration file's default is `LogLevel::Decisions`.
     pub log_level: LogLevel,
     /// Serve the control socket here. Only a configuration file sets it, so
     /// a run by hand never takes the installed daemon's socket.

@@ -6,8 +6,9 @@
 #   - after kill -9 a new guardd is refusing again within ten seconds;
 #   - the decision log rotates and stays bounded (a small limit for the test),
 #     and newsyslog rotates guardd's stderr;
-#   - the decision log holds decisions only, the product's default log level,
-#     with no ordinary allowed event in it (scripts/count-log.py);
+#   - the decision log holds decisions and each session's start only, the
+#     product's default log level, with no ordinary allowed event in it
+#     (scripts/count-log.py);
 #   - after the guest reboots, guardd is running and refusing again;
 # then it is uninstalled and nothing is left.
 #
@@ -86,14 +87,14 @@ check flood 3000
 check logs
 check errlog
 
-echo "6b. The decision log keeps decisions only, the product's default"
+echo "6b. The decision log keeps decisions and session starts only, the product's default"
 g "sudo sh -c 'cat /Library/Logs/Guard/decisions.jsonl.* /Library/Logs/Guard/decisions.jsonl 2> /dev/null'" > "$out/decisions.jsonl" || status=1
 /usr/bin/python3 -I scripts/count-log.py "$out/decisions.jsonl" > "$out/log-volume.txt" 2>&1 || status=1
 head -n 1 "$out/log-volume.txt" | sed 's/^/   /'
 if [ -s "$out/decisions.jsonl" ] && grep -q 'a decisions-only log holds none): 0$' "$out/log-volume.txt"; then
-	echo "   every record in the log is a decision"
+	echo "   every record in the log is a decision or a session's start"
 else
-	echo "   NOT: the log holds records with no decision in them, or none at all"
+	echo "   NOT: the log holds records that are neither a decision nor a session's start, or none at all"
 	status=1
 fi
 if grep -q '"log_level": "decisions"' "$out/install.txt"; then

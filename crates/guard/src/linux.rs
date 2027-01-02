@@ -36,6 +36,7 @@ usage: guard status [--json]
        guard log [-n COUNT] [--json [--words]]
        guard log --sessions [-n COUNT] [--json]
        guard log --session ID [--run RUN] [-n COUNT] [--json]
+       guard ran NAME[@VERSION] [--json]
        guard coverage [--json]
        guard self-test [--json]
        guard exposure [--json]
@@ -78,6 +79,11 @@ is on, and guard log says what was refused and how to let it through.
             and --run RUN names
             another run of guardd-linux. Inside a session, only that session
             is shown
+  ran       when you read that a package was harmful: whether its install or
+            build script ran here, what it was refused, what was let through
+            or open to it, what Guard cannot say, and what to change first.
+            NAME alone lists the versions seen. Root only, since it is read
+            from the decision log
   coverage  for each credential, whether sessions may read it and use it,
             and why; the sessions recognised; and the gaps Guard on Linux
             has, said plainly
@@ -5251,7 +5257,7 @@ pub(crate) mod tests {
     fn the_help_names_every_command_and_says_what_it_is_for() {
         let (synopsis, rest) = USAGE.split_once("\n\n").expect("two parts");
         for cmd in [
-            "status", "get", "log", "coverage", "self-test", "exposure", "network", "tripwire", "phrase", "allow", "revoke", "pause", "resume", "diagnose", "canaries",
+            "status", "get", "log", "ran", "coverage", "self-test", "exposure", "network", "tripwire", "phrase", "allow", "revoke", "pause", "resume", "diagnose", "canaries",
         ] {
             assert!(synopsis.lines().any(|l| l.trim_start_matches("usage: ").trim_start().starts_with(&format!("guard {cmd}"))), "{cmd}: {synopsis}");
             assert!(rest.lines().any(|l| l.strip_prefix("  ").and_then(|l| l.strip_prefix(cmd)).is_some_and(|l| l.starts_with(' '))), "{cmd}: {rest}");

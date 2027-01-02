@@ -403,6 +403,7 @@ fn stand_in(word: &str, after: Option<&str>) -> String {
         (false, _) => word,
         (_, Some("canaries")) => "off",
         (_, Some("get")) => "records",
+        (_, Some("ran")) => "left-pad@1.3.1",
         (_, Some("--run")) => "20261109T193000Z",
         (_, Some("--session" | "resume")) => "812.3",
         (_, Some("pause" | "--for")) => "15m",
@@ -694,6 +695,8 @@ pub fn other_texts(platform: policy::Platform) -> Vec<(&'static str, String)> {
         crate::cli::TRIPWIRE_USAGE,
     ];
     out.extend(words.into_iter().filter(|w| platform != policy::Platform::MacOs || *w != control::tripwire::RESUME_NOT_ROOT).filter(|w| !w.starts_with("usage")).map(|w| ("reply", w.to_owned())));
+    let asked = crate::ran::asked("left-pad@1.3.1").unwrap();
+    out.extend([("reply", crate::ran::root_only(&asked)), ("reply", crate::ran::unanswered("There was no decision log to read."))]);
     if platform == policy::Platform::MacOs {
         out.push(("reply", control::tripwire::RESUME_ON_MACOS.to_owned()));
     } else {

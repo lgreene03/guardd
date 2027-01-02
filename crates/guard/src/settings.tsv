@@ -36,9 +36,9 @@ linux	searching	stopped	-	tripwire	stopped	--tripwire stopped	Guard ends a codin
 linux	searching	off	-	tripwire	off	--tripwire off	Guard does not notice a coding agent or an install script that seems to be looking for a way past it.
 linux	analyser	on	usual	analyse	on	--analyse on	A second program of Guard's looks through its log for signs of an attack. It notes them for an administrator, and can tell you of some.
 linux	analyser	off	-	analyse	off	--analyse off	Guard's log is not looked through for signs of an attack.
-linux	log-detail	sessions	usual	log_level	sessions	--log-level sessions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran.
-linux	log-detail	decisions	with:analyser=off	log_level	decisions	--log-level decisions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps when each coding agent or install script started.
-linux	log-detail	all	-	log_level	all	--log-level all	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran, and the files it opened in a home folder or made.
+linux	log-detail	sessions	usual	log_level	sessions	--log-level sessions	The log keeps uses of credential files, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran.
+linux	log-detail	decisions	with:analyser=off	log_level	decisions	--log-level decisions	The log keeps uses of credential files, your own too, and what Guard refused or told you of. It also keeps when each coding agent or install script started.
+linux	log-detail	all	-	log_level	all	--log-level all	The log keeps uses of credential files, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran, and the files it opened in a home folder or made.
 macos	ssh-agent	guard	usual	/ssh_agent	accounts	--ssh-agent	Guard stands in front of the program that holds your SSH keys, and limits how a coding agent can use them.
 macos	ssh-agent	own	-	/ssh_agent	off	--no-ssh-agent	Your SSH keys are held by your own SSH agent. Guard does not limit how a coding agent uses them.
 macos	connections	told	usual	/network/network	told	--network told	You are told when a coding agent or an install script connects to a server that is not one of the usual ones. Nothing is refused.
@@ -56,6 +56,6 @@ macos	searching	stopped	-	/tripwire/setting	stopped	--tripwire stopped	Guard end
 macos	searching	off	-	/tripwire/setting	off	--tripwire off	Guard does not notice a coding agent or an install script that seems to be looking for a way past it.
 macos	analyser	off	usual	analyse.json?	missing	--no-analyse	Guard's log is not looked through for signs of an attack.
 macos	analyser	on	-	analyse.json?	there	--analyse	A second program of Guard's looks through its log for signs of an attack, and notes them for an administrator.
-macos	log-detail	decisions	usual	/log_level	decisions	--log-level decisions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of.
-macos	log-detail	sessions	-	/log_level	sessions	--log-level sessions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran.
+macos	log-detail	decisions	usual	/log_level	decisions	--log-level decisions	The log keeps uses of credential files, your own too, and what Guard refused or told you of. It also keeps when each coding agent or install script started.
+macos	log-detail	sessions	-	/log_level	sessions	--log-level sessions	The log keeps uses of credential files, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran.
 macos	log-detail	all	with:analyser=on	/log_level	all	--log-level all	The log keeps everything Guard sees. That includes every program started on this Mac, yours too.

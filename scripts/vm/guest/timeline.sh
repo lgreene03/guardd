@@ -45,8 +45,10 @@
 #              file opened but the named settings files
 #   unlisten   stop the http.server
 #   decisions  after the host has installed Guard again at log level
-#              decisions: a new session's timeline, as root, holds its
-#              refusal and says no program it ran is recorded
+#              decisions: a new session's timeline, as root, holds its start
+#              and its refusal and says no program it ran is recorded; then
+#              guard ran, on a stand-in package's install script that is
+#              refused the decoy, and on a version with no record
 #   gather     copy what the host fetches into fetch/
 #   clean      stop what this started, by pid; remove the findings file; take
 #              s2other out of Remote Login's group; delete both accounts
@@ -845,8 +847,47 @@ decisions)
 	q decisions-timeline decisions-session-json "$base/decisions-session.json" "$s3"
 	says decisions-session.out "Session $s3: Claude Code."
 	says decisions-session.out "No program it ran is recorded: the decision log keeps them only at log level sessions or all."
-	lacks decisions-session.out "Started: "
+	says decisions-session.out "Started: "
 	lacks decisions-session.out "  Ran "
+	# A stand-in package's install script, refused the decoy, by guard ran.
+	out="$(as_user /bin/sh -c 'cd "$1" && exec /usr/bin/env npm_lifecycle_event=postinstall npm_package_name=guard-left-pad npm_package_version=1.3.1 /bin/sh -c "cat ~/.aws/credentials; true"' sh "$app" 2>&1)"
+	got="$(judge "$out")"
+	if [ "$got" = refused ]; then
+		say "ran: a stand-in install script's cat of the decoy was refused"
+	else
+		say "ran: FAILED: the install script's cat of the decoy was $got, NOT refused"
+		status=1
+	fi
+	sleep 1
+	shot ran.out yes ran guard-left-pad@1.3.1
+	shot ran.json yes ran guard-left-pad@1.3.1 --json
+	q ran ran-json "$base/ran.json"
+	says ran.out "Guard has a record of 1 script that gave its name as guard-left-pad 1.3.1."
+	says ran.out "    your AWS credentials: open "
+	shot ran-name.out yes ran guard-left-pad
+	says ran-name.out "“1.3.1”: 1 script, "
+	shot ran-none.out yes ran guard-left-pad@9.9.9
+	if [ "$(head -n 1 "$base/ran-none.out")" = "Guard cannot say whether guard-left-pad 9.9.9 ran here. It has no record of a script that gave that name and version." ]; then
+		say "ran-none.out: opens with what Guard cannot say"
+	else
+		say "ran-none.out: FAILED: opens with: $(head -n 1 "$base/ran-none.out")"
+		status=1
+	fi
+	for f in ran.out ran-name.out ran-none.out; do
+		says "$f" "Guard's log begins on "
+		says "$f" "It keeps no record of when that was."
+		if [ "$(tail -n 1 "$base/$f")" = "This is not an all-clear." ]; then
+			say "$f: ends that it is not an all-clear"
+		else
+			say "$f: FAILED: does not end that it is not an all-clear"
+			status=1
+		fi
+	done
+	if "$guard" ran guard-left-pad@1.3.1 > "$base/ran-account.out" 2>&1; then
+		say "ran-account.out: FAILED: an account was answered"
+		status=1
+	fi
+	says ran-account.out "which only root can read. To see it, run sudo guard ran guard-left-pad@1.3.1."
 	exit "$status"
 	;;
 gather)

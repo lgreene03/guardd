@@ -44,6 +44,7 @@ ORDER = [
     GUIDE + "install-macos.md",
     GUIDE + "everyday-use.md",
     GUIDE + "when-guard-stops-something.md",
+    GUIDE + "was-i-hit.md",
     GUIDE + "recovery-linux.md",
     GUIDE + "what-guard-sees.md",
     GUIDE + "remove.md",

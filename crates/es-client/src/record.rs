@@ -78,8 +78,9 @@ pub struct Outcome {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LogLevel {
     /// Every decision: each record with a rule (a protected file, an agent
-    /// socket or Guard itself, allowed or refused), each refusal, and each
-    /// open a guard let through. A configuration file's default.
+    /// socket or Guard itself, allowed or refused), each refusal, each open a
+    /// guard let through, and each session's start. A configuration file's
+    /// default.
     #[default]
     Decisions,
     /// Those, and every event the policy calls worth recording against an
@@ -113,13 +114,21 @@ impl LogLevel {
             || rec.sent == Answer::Deny
             || rec.would == Verdict::Deny
             || rec.guard.is_some()
-            || rec.event == EventKind::NotifyGuardChange;
+            || rec.event == EventKind::NotifyGuardChange
+            || starts_a_session(rec);
         match self {
             LogLevel::Decisions => decision,
             LogLevel::Sessions => decision || rec.would == Verdict::Log,
             LogLevel::All => true,
         }
     }
+}
+
+/// Whether `rec` is the exec whose new image is its session's root. It names
+/// the package a script says it is of, which no other record does.
+fn starts_a_session(rec: &Record) -> bool {
+    matches!(rec.event, EventKind::AuthExec | EventKind::NotifyExec)
+        && matches!((&rec.target, &rec.agent), (Target::Process(p), Some(tag)) if p.token == tag.root_token)
 }
 
 /// Where a record sits: which run, its place in it, and when.
@@ -1684,6 +1693,11 @@ mod tests {
         assert_eq!((fits.kept.len(), fits.whole), (3, true));
     }
 
+    /// The token of the image [`exec_seen`] starts.
+    fn session_root() -> ProcessToken {
+        proc_at(400, 2, "/bin/sh").token
+    }
+
     #[test]
     fn each_log_level_keeps_what_it_says() {
         use LogLevel::*;
@@ -1695,6 +1709,16 @@ mod tests {
         let session = build(stamp(Mode::Enforce), exec_seen(EventKind::AuthExec, "/bin/ls", &["ls"]), outcome(Some(tag()), EventKind::AuthExec));
         assert_eq!(session.would, Verdict::Log);
         assert_eq!(keeps(&session), (false, true, true));
+        // The exec that starts a session, an agent's or a script's: every
+        // level, but for a fork of its root, which is no start.
+        for kind in [AgentKind::ClaudeCode, AgentKind::InstallScript, AgentKind::BuildScript] {
+            let root = AgentTag { kind, root_token: session_root(), ..tag() };
+            let started = build(stamp(Mode::Enforce), exec_seen(EventKind::AuthExec, "/bin/sh", &["sh"]), outcome(Some(root.clone()), EventKind::AuthExec));
+            assert_eq!((started.validate(), started.rule.as_deref()), (Ok(()), None));
+            assert_eq!(keeps(&started), (true, true, true), "{kind:?}");
+            let forked = build(stamp(Mode::Enforce), exec_seen(EventKind::NotifyFork, "/bin/sh", &[]), outcome(Some(root), EventKind::NotifyFork));
+            assert_eq!(keeps(&forked), (false, false, true), "{kind:?}");
+        }
         // A fork in a session is lineage only: kept in memory, not logged.
         let fork = build(stamp(Mode::Enforce), exec_seen(EventKind::NotifyFork, "/bin/bash", &[]), outcome(Some(tag()), EventKind::NotifyFork));
         assert_eq!(keeps(&fork), (false, false, true));
@@ -1719,7 +1743,7 @@ mod tests {
         assert_eq!(paused.validate(), Ok(()));
         assert_eq!((paused.event, &paused.target, paused.seq), (EventKind::NotifyGuardChange, &change, 41));
         assert_eq!(keeps(&paused), (true, true, true));
-        // A session's end is kept where its start is.
+        // A session's end is kept with the programs it ran.
         let end = build_session_end(stamp(Mode::Enforce), 8, plain.actor.clone(), tag(), 3);
         assert_eq!(end.validate(), Ok(()));
         assert_eq!((end.event, &end.target), (EventKind::NotifySessionEnd, &Target::Process(plain.actor.clone())));

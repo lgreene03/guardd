@@ -45,7 +45,7 @@ These are left out when they have nothing to say:
 | Key | Value |
 |---|---|
 | `guard` | `exception` or `pause`, where one let an open through |
-| `credential_env` | At the start of an agent’s session on macOS, the names of the credential variables in its environment, never the values |
+| `credential_env` | At the start of a session on macOS, the names of the credential variables in its environment, never the values |
 | `npm_lifecycle_event`, `build_env` | The markers of a package’s script in the environment |
 | `args` | For some rules, the program’s first arguments, or a word that explains the record. At most 32, and 4,096 bytes in all, less what can only be a secret |
 | `canary` | For a touch of a decoy credential, the decoy’s identifier. `late` is with it where the answer was given from the path alone |
@@ -115,15 +115,15 @@ The log does not say who ended one early. One that ends while the service is not
 
 | Level | Keeps |
 |---|---|
-| `decisions` | Each record with a rule, each refusal, each act that an exception or a pause let through, and each pause and exception itself |
+| `decisions` | Each record with a rule, each refusal, each act that an exception or a pause let through, each pause and exception itself, and each session’s start |
 | `sessions` | Those, each program that a session runs, and each session’s end |
 | `all` | Those, and the files a session opens, makes, moves and removes, in home folders and some system places. On macOS also every program started on the Mac and every connection of a session’s |
 
-The default is `decisions`. A new install with the analyser on uses `sessions` on Linux and `all` on macOS. A record with a rule is made whoever acts, so your own reading of a credential file is in the log at every level.
+The default is `decisions`. A new install with no options uses `sessions` on Linux. Turning the analyser on with `--analyse` sets `all`, on either system. A record with a rule is made whoever acts, so your own reading of a credential file is in the log at every level.
 
 On Linux:
 
-- each session’s start and end are recorded at every level;
+- each session’s end is recorded at every level, as its start is;
 - a session’s programs and new files are recorded at most 100 a second each, with the starts and ends of sessions counted among the programs. The journal says how many were left out;
 - renames and removals that no rule decides are not recorded;
 - files on a temporary or network file system are not seen, unless a home or `/` is on it.

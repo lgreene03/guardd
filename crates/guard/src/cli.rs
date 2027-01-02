@@ -8,7 +8,7 @@ use policy::Platform;
 
 use crate::grant::{MAX_ALLOW, MAX_PAUSE};
 use crate::time::{self, MINUTE};
-use crate::{canaries, diagnose, linux, phrase, timeline, words};
+use crate::{canaries, diagnose, linux, phrase, ran, timeline, words};
 
 /// What `guard tripwire` takes.
 pub const TRIPWIRE_USAGE: &str = "usage: guard tripwire [resume SESSION]";
@@ -39,6 +39,7 @@ pub enum Command {
     Exposure { json: bool },
     Coverage { json: bool },
     Network { json: bool },
+    Ran { asked: ran::Asked, json: bool },
     Tripwire,
     TripwireResume(String),
     /// These read the arguments after their name themselves.
@@ -60,8 +61,8 @@ pub enum Command {
 }
 
 /// The commands a mistyped name is held against.
-const COMMANDS: [&str; 21] = [
-    "status", "get", "log", "why", "allow", "revoke", "pause", "resume", "self-test", "exposure", "coverage", "network", "tripwire", "phrase", "canaries", "diagnose", "update", "broker", "notify", "help", "--version",
+const COMMANDS: [&str; 22] = [
+    "status", "get", "log", "why", "ran", "allow", "revoke", "pause", "resume", "self-test", "exposure", "coverage", "network", "tripwire", "phrase", "canaries", "diagnose", "update", "broker", "notify", "help", "--version",
 ];
 
 /// What a name that is no command gets: one line, with the nearest command of
@@ -161,6 +162,7 @@ pub fn parse(args: &[String], platform: Platform) -> Result<Command, String> {
         "get" => get_args(rest)?,
         "log" => Command::Log(log_args(rest)?),
         "why" => Command::Why { json: json_flag(rest, "guard why [--json]")? },
+        "ran" => ran_args(rest)?,
         "allow" | "revoke" if !mac && rest.iter().any(|a| a == "--host") => return Err(linux::NO_HOST.into()),
         "allow" if rest.iter().any(|a| a == "--host") => Command::AllowHost(host_args(rest)?),
         "allow" => Command::Allow(allow_args(rest)?),
@@ -248,7 +250,7 @@ impl Command {
     pub fn only_as_root(&self, platform: Platform) -> bool {
         match self {
             Command::Log(l) => l.view == LogView::Findings || l.run.is_some(),
-            Command::Network { .. } => true,
+            Command::Network { .. } | Command::Ran { .. } => true,
             Command::TripwireResume(_) => platform == Platform::Linux,
             _ => false,
         }
@@ -287,6 +289,16 @@ fn get_args(args: &[String]) -> Result<Command, String> {
         return Err("usage: guard get [NAME] [--json]".into());
     }
     Ok(Command::Get { name: named.first().map(|n| (*n).clone()), json: !flags.is_empty() })
+}
+
+/// `guard ran`'s arguments: a package and `--json`, in either order.
+fn ran_args(args: &[String]) -> Result<Command, String> {
+    let (flags, named): (Vec<_>, Vec<_>) = args.iter().partition(|a| *a == "--json");
+    match named.as_slice() {
+        [one] if flags.len() < 2 => ran::asked(one).map(|asked| Command::Ran { asked, json: !flags.is_empty() }),
+        _ => None,
+    }
+    .ok_or_else(|| "usage: guard ran NAME[@VERSION] [--json]".into())
 }
 
 fn log_args(args: &[String]) -> Result<LogArgs, String> {
@@ -534,6 +546,12 @@ mod tests {
             assert_eq!(parse(&[], p), Ok(Command::Missing));
             for (line, root) in [("log", false), ("log --session 812.3", false), ("log --session 812.3 --run 20261109T193000Z", true), ("log --findings", true), ("log --sessions", false), ("allow /a --tool cat", false)] {
                 assert_eq!(on(line, p).unwrap().only_as_root(p), root, "{line}");
+            }
+            let left_pad = |json| Ok(Command::Ran { asked: ran::asked("left-pad@1.3.1").unwrap(), json });
+            assert_eq!((on("ran left-pad@1.3.1", p), on("ran left-pad@1.3.1 --json", p), on("ran --json left-pad@1.3.1", p)), (left_pad(false), left_pad(true), left_pad(true)));
+            assert!(on("ran left-pad", p).unwrap().only_as_root(p));
+            for wrong in ["ran", "ran --json", "ran a b", "ran a --json --json", "ran left-pad@", "ran --all"] {
+                assert_eq!(on(wrong, p), Err("usage: guard ran NAME[@VERSION] [--json]".into()), "{wrong}");
             }
             let resume = on("tripwire resume 812.3", p).unwrap();
             assert_eq!((&resume, resume.only_as_root(p)), (&Command::TripwireResume("812.3".into()), p == Platform::Linux));
