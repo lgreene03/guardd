@@ -166,6 +166,7 @@ On macOS:
 
 - a file of yours that already had a second name where changes are not counted, as in the project, a hidden top-level folder, a dependency or build folder or outside every home, changed through that name, is not counted;
 - a folder renamed out of your files is one change, its files counted only as each is changed after, where macOS counts them all at the rename;
+- an rm of a home folder is not refused before it starts where rm opens no shared library, as musl’s BusyBox;
 - a project marker a session makes beside a build folder of yours stops the counting below it, as on macOS;
 - a script’s root not yet moved into its session, as one linked statically, is counted with the session its cgroup is in, and a CI step’s own commands, which no cgroup holds, are not counted by the programs;
 - a process a window holds whose session’s cgroup is not made yet is not counted;

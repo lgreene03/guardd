@@ -2206,12 +2206,14 @@ fn exec_rule_lines(mode: Mode, exec: ExecEvents) -> Vec<String> {
         (ExecEvents::Notify, _) => vec![format!(
             "guardd: WARNING, exec_events is notify, so no program run is decided and these rules are off: {}'s refusal of \
              launchctl and shutdown, R-012 (a script starting a coding agent), {} (launchd, cron and at jobs), {} (another \
-             application asked to act) and {} (the login password checked, and a script's AppleScript). A session cannot make a \
+             application asked to act), {} (the login password checked, and a script's AppleScript) and {}'s refusal of an rm of a \
+             home folder before it starts. A session cannot make a \
              disk image either: its format is not known from any other write to a disk ({}).",
             policy::tamper::RULE,
             policy::outside::LAUNCHD_RULE,
             policy::outside::OTHER_APP_RULE,
             policy::prompt::RULE,
+            policy::bulk::RULE,
             policy::devices::RULE
         )],
         (ExecEvents::Auth, Mode::Enforce) => vec![
@@ -3386,7 +3388,7 @@ fn on_exec(
     // Only an AUTH_EXEC inside a session is judged; any other exec is
     // answered at once. Arguments are read only where that decision or the
     // record needs them: a session's launchctl, shutdown, osascript, open,
-    // crontab, at, dscl, sudo, security, hdiutil, diskutil, tmutil or mount,
+    // crontab, at, dscl, sudo, security, hdiutil, diskutil, tmutil, mount or rm,
     // and a run of the marker, whose nonce the record keeps.
     let program = policy::tamper::program(e.path, e.signing_id, platform);
     let run = policy::outside::run(e.path, e.signing_id, platform);
@@ -3414,8 +3416,9 @@ fn on_exec(
         || sysdiagnose
         || settings.is_some()
         || elevate.as_ref().is_some_and(|f| f.tool().is_some());
-    let args = match (judged && by_arguments) || e.path.rsplit('/').next() == Some("marker") {
-        true => record::read_args_for(exec.args(), crate::settings::wide(settings, run)),
+    let rm = judged && policy::bulk::home::given(e.path, &record::read_args(exec.args().take(2)).kept).is_some();
+    let args = match (judged && (by_arguments || rm)) || e.path.rsplit('/').next() == Some("marker") {
+        true => record::read_args_for(exec.args(), rm || crate::settings::wide(settings, run)),
         false => record::Args::default(),
     };
     // With a refused run of a mounting program, where the mount would have
@@ -3442,6 +3445,13 @@ fn on_exec(
         }
         _ => (policy::decide(kind, agent.as_ref()), None),
     };
+    // R-014: an rm of a home folder, and which, before it can start.
+    let home = agent.as_ref().filter(|_| rm && decision.would != Verdict::Deny).and_then(|tag| {
+        let cwd = exec.cwd().map(|f| record::lossy(f.path()));
+        let given = policy::bulk::home::given(e.path, &args.kept)?;
+        policy::bulk::home::targets(policy::Platform::MacOs, (given, args.whole), cwd.as_deref(), str::to_owned).find(|at| !lock(&ctx.layers.trees).made_by(tag, at))
+    });
+    let decision = if home.is_some() { policy::bulk::home::REFUSED } else { decision };
     let asked = match agent.as_ref().filter(|_| judged && run == Some(policy::outside::Run::Security)) {
         Some(tag) => saved_password(ctx, &actor, &args, tag),
         None => policy::Decision::ALLOW,
@@ -3567,6 +3577,9 @@ fn on_exec(
     if one_password {
         rec.args = crate::saved::kept();
     }
+    if let Some(at) = &home {
+        rec.args = vec![policy::bulk::home::HOME.to_owned(), at.clone()];
+    }
     rec.project = project;
     rec.claimed_package = claimed_package;
     let mut told = match (&ctx.layers.commands, ran) {
@@ -3604,7 +3617,8 @@ fn on_exec(
         );
     }
     // A refused or told run is a block, for the developer and the agent; a
-    // refused run of a mounting program is told as the mount it asked for.
+    // refused run of a mounting program, or an rm of a home folder, is told
+    // as what it asked for.
     // A native use, with nothing else deciding the exec, still trips the
     // probing tripwire exactly as a native decoy's own touch does (`trip_use`;
     // without the charge a native use would never trip at all), every time,
@@ -3622,8 +3636,8 @@ fn on_exec(
         }
         None if rec.rule.is_some() => {
             trip(ctx, &mut rec, refused);
-            let mount = mount_place.as_deref().map(|place| crate::feed::mount_run(&rec, place));
-            lock(&ctx.feed).offer(mount.as_ref().unwrap_or(&rec), None);
+            let as_asked = mount_place.as_deref().map(|place| crate::feed::mount_run(&rec, place)).or_else(|| home.as_deref().map(|at| crate::feed::home_rm(&rec, at)));
+            lock(&ctx.feed).offer(as_asked.as_ref().unwrap_or(&rec), None);
         }
         None => {}
     }
@@ -9340,6 +9354,7 @@ fn late_refused(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> (boo
                 || crate::accounts::tool(&path, signed.0, platform).is_some()
                 || crate::prefs::runs_defaults(&path, signed.0, platform)
                 || crate::deputy::runs_sysdiagnose(&path, signed.0, platform)
+                || policy::bulk::home::given(&path, &record::read_args(e.args().take(2)).kept).is_some()
                 || rooted.tool().is_some();
             let run_args = match by_arguments {
                 true => record::read_args(e.args()),
@@ -9368,6 +9383,11 @@ fn late_refused(ctx: &Ctx, msg: &Message, until: Instant, current: bool) -> (boo
                 // A package's install, which R-018 refuses to some sessions.
                 || (policy::outside::run(&path, signed.0, platform) == Some(policy::outside::Run::Ask(policy::outside::Asker::Installer))
                     && matches!(asker(), crate::elevate::Asker::Session(tag) if policy::outside::decide_ask(policy::outside::Asker::Installer, &run_args.kept, run_args.whole, Some(&tag)).would == Verdict::Deny))
+                // An rm of a home folder (R-014), refused only to a requester
+                // shown to be in a session.
+                || (policy::bulk::home::given(&path, &run_args.kept)
+                    .is_some_and(|given| policy::bulk::home::targets(policy::Platform::MacOs, (given, run_args.whole), cwd.as_deref(), str::to_owned).next().is_some())
+                    && session.shown_in_session())
                 // A daemon Endpoint Security keeps unseen, refused only to a
                 // requester shown to be in a session: launchd's own start of
                 // one is never placed, and must never be refused.

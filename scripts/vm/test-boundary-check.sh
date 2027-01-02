@@ -92,6 +92,34 @@ grep -q -F 'format!("{} files to .{} in {}", self.files, self.ending, self.folde
 grep -q -F 'format!("add “.{}” to the names of {} files in {}", r.ending, r.files, named(&r.folder))' "$root/crates/guard/src/words.rs" \
 	&& grep -q -F "expect_allowed log \"to add “.locked” to the names of $renames_limit files in “\$e/letters”" "$driver" \
 	&& pass "and the words the driver looks for are the product's" || fail "the driver looks for other words than the product's"
+# The home-rm step, read and never run: each refusal, its ordinary work, no rm
+# of a session's but of the made-up home, and that home only where it is one.
+home_rm=$(sed -n '/^home-rm)$/,/^	;;$/p' "$guest")
+missing=""
+for c in "home_kept agent-rm-home agent" "home_kept agent-rm-home-by-mistake agent" "home_kept agent-rm-desktop made_up_agent" \
+	"home_kept script-rm-home script" "check agent-rm-ordinary works" "check developer-rm-desktop works"; do
+	printf '%s\n' "$home_rm" | grep -q -F "	$c " || missing="$missing, $c"
+done
+[ -z "$missing" ] && grep -q '^step home-rm$' "$driver" && pass "the home-rm step has each refusal, its ordinary work and the developer's own" || fail "the home-rm step is not run or has no:${missing#,}"
+# shellcheck disable=SC2016 # the step's own variables.
+[ "$(printf '%s\n' "$home_rm" | grep -F 'rm -rf ' | grep -v -e 'home_kept [a-z-]* [a-z_]* "' -e 'in_made_up [a-z]* "' -e '\[ -z "$target" \] || sudo rm -rf "$target"$' -c)" = 0 ] \
+	&& ! printf '%s\n' "$home_rm" | grep -q -E 'rm -rf [^"]*[ /](~|/|[$]home|[$]HOME)' \
+	&& pass "each rm in it is of the made-up home, asked for just before" || fail "an rm in the home-rm step is of another place, or not checked"
+made_up=$(sed -n '/^made_up_home() {$/,/^}$/p' "$guest")
+mkdir "$T/a-home"
+for at in "" / /Users "$T/a-home" /Users/bndry-home; do
+	got=$(madeup=$at user=$(id -un) sh -c "$made_up
+made_up_home")
+	[ -z "$got" ] && pass "\"$at\" is not taken for the made-up home" || fail "\"$at\" is taken for the made-up home"
+done
+got=$(madeup=$T/a-home user=$(id -un) sh -c "$(printf '%s\n' "$made_up" | sed -e "s|/Users/bndry-home|$T/a-home|" -e 's/stat -f %Su/stand_in_owner/')
+stand_in_owner() { id -un; }
+made_up_home")
+[ "$got" = "$T/a-home" ] && pass "and the made-up home, where it is one, is" || fail "the made-up home is not taken: \"$got\""
+rmdir "$T/a-home"
+grep -q -F 'pub const HOME: &str = "home";' "$root/crates/policy/src/bulk/home.rs" && grep -q -F 'what: "home folder"' "$root/crates/policy/src/bulk/home.rs" \
+	&& grep -q -F '"The command did not start, so it deleted nothing"' "$root/crates/guard/src/words.rs" \
+	&& pass "the record and the words the home-rm step looks for are the product's" || fail "the home-rm step looks for another record or other words than the product's"
 grep -q '^step saved$' "$driver" && pass "the driver runs the saved step" || fail "the driver does not run the saved step"
 words="read a password saved in the Keychain, with security"
 grep -q -F "\"$words\"" "$root/crates/guard/src/words.rs" && pass "the words this test knows are the product's" || fail "the product no longer says \"$words\""

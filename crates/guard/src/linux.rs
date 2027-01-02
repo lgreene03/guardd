@@ -2225,9 +2225,10 @@ fn bulk_why(o: &control::protocol::LinuxOutside) -> String {
 /// What R-014 leaves on Linux where its programs are loaded, each said in
 /// these words by the coverage row, the gap and the public coverage page, which
 /// a test holds to this one list so they cannot drift apart.
-pub const BULK_LEFT: [&str; 12] = [
+pub const BULK_LEFT: [&str; 13] = [
     "a file of yours that already had a second name where changes are not counted, as in the project, a hidden top-level folder, a dependency or build folder or outside every home, changed through that name, is not counted",
     "a folder renamed out of your files is one change, its files counted only as each is changed after, where macOS counts them all at the rename",
+    "an rm of a home folder is not refused before it starts where rm opens no shared library, as musl's BusyBox",
     "a project marker a session makes beside a build folder of yours stops the counting below it, as on macOS",
     "a script's root not yet moved into its session, as one linked statically, is counted with the session its cgroup is in, and a CI step's own commands, which no cgroup holds, are not counted by the programs",
     "a process a window holds whose session's cgroup is not made yet is not counted",
@@ -2253,7 +2254,7 @@ fn bulk_residuals(l: &LinuxStatus, o: &control::protocol::LinuxOutside) -> Vec<S
         return left;
     }
     if l.marks.as_deref() != Some(MARKS_FILESYSTEM) {
-        left.push("its opens for writing are not seen under --marks inodes, so only its removals, renames, truncations and hard links by path are counted".into());
+        left.push("its opens for writing are not seen under --marks inodes, so only its removals, renames, truncations and hard links by path are counted, and an rm of a home folder is not refused before it starts".into());
     }
     left.extend(BULK_LEFT.iter().map(|s| (*s).to_owned()));
     if let Some(s) = skips_part(o, &[OUTSIDE_BULK]) {
@@ -2676,7 +2677,8 @@ const LINUX_GAPS: [&str; 24] = [
      macOS. What it leaves: a file of yours that already had a second name where changes are not counted, as in the project, a \
      hidden top-level folder, a dependency or build folder or outside every home, changed through that name, is not counted; a \
      folder renamed out of your files is one change, its files counted only as each is changed after, where macOS counts them all \
-     at the rename; a project marker a session makes beside a build folder of yours stops the counting below it, as on macOS; a \
+     at the rename; an rm of a home folder is not refused before it starts where rm opens no shared library, as \
+     musl's BusyBox; a project marker a session makes beside a build folder of yours stops the counting below it, as on macOS; a \
      script's root not yet moved into its session, as one linked statically, is counted with the session its cgroup is in, and a \
      CI step's own commands, which no cgroup holds, are not counted by the programs; a process a window holds whose session's \
      cgroup is not made yet is not counted; a session whose root changes folder before guardd-linux reads it has that folder for \

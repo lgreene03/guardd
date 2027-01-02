@@ -406,6 +406,10 @@ pub struct Procs<R: Reader> {
     /// What each image an interpreter runs was started with, by pid, with
     /// the image's generation ([`Procs::launch`]).
     launches: HashMap<u32, (u32, Launch)>,
+    /// Each running `rm` given a home folder, by pid (R-014), and the homes
+    /// it is judged by.
+    home_rms: HashMap<u32, HomeRm>,
+    homes: std::sync::Arc<crate::script_reads::Homes>,
     /// Processes whose first thread ended while another of theirs ran on,
     /// by pid: the connector tells that thread's exit alone, so each is
     /// ended once no thread of it runs ([`Procs::reap_ended_leaders`]); looked
@@ -474,6 +478,14 @@ pub struct Procs<R: Reader> {
     pub tripwire: Option<crate::tripwire::Trips>,
 }
 
+/// An `rm` given a home folder: its image's generation, the targets refused,
+/// and whether the refusal was said.
+struct HomeRm {
+    generation: u32,
+    targets: Vec<String>,
+    said: bool,
+}
+
 impl<R: Reader> Procs<R> {
     pub fn new(reader: R, rules: Vec<RootRule>) -> Self {
         Procs {
@@ -499,6 +511,8 @@ impl<R: Reader> Procs<R> {
             ended_seq: 0,
             session_ended: None,
             launches: HashMap::new(),
+            home_rms: HashMap::new(),
+            homes: std::sync::Arc::default(),
             leaders_ended: std::collections::BTreeSet::new(),
             reap_from: 0,
             reaped_at: None,
@@ -518,6 +532,37 @@ impl<R: Reader> Procs<R> {
             unchecked: HashMap::new(),
             refiled: Vec::new(),
             tripwire: None,
+        }
+    }
+
+    /// Judge an `rm` by `homes` too, those the rules cannot name by place.
+    pub fn use_homes(&mut self, homes: std::sync::Arc<crate::script_reads::Homes>) {
+        self.homes = homes;
+    }
+
+    /// Keep what the image of `pid` is, if it is an `rm` given a home folder.
+    fn note_home_rm(&mut self, pid: u32, generation: u32, image: &Image) {
+        let named = |at: &str| self.homes.named_for_rm(at);
+        let targets: Vec<String> = policy::bulk::home::given(&image.path, &image.args)
+            .map(|args| policy::bulk::home::targets(policy::Platform::Linux, (args, crate::procfs::arguments_whole(&image.args)), image.cwd.as_deref(), named).collect())
+            .unwrap_or_default();
+        match targets.is_empty() {
+            true => self.home_rms.remove(&pid),
+            false => self.home_rms.insert(pid, HomeRm { generation, targets, said: false }),
+        };
+    }
+
+    /// The home folder the image `tok` names is an `rm` of, but for one that
+    /// is the session's `own`, and whether its refusal was said, which it is
+    /// once.
+    pub fn home_rm(&self, tok: ProcessToken, own: impl Fn(&str) -> bool) -> Option<(&str, bool)> {
+        let rm = self.home_rms.get(&tok.key.pid).filter(|rm| rm.generation == tok.key.generation)?;
+        rm.targets.iter().find(|at| !own(at)).map(|at| (at.as_str(), rm.said))
+    }
+
+    pub fn say_home_rm(&mut self, tok: ProcessToken) {
+        if let Some(rm) = self.home_rms.get_mut(&tok.key.pid) {
+            rm.said = true;
         }
     }
 
@@ -1912,6 +1957,7 @@ impl<R: Reader> Procs<R> {
                     Some(l) => self.launches.insert(pid, (generation, l)),
                     None => self.launches.remove(&pid),
                 };
+                self.note_home_rm(pid, generation, &image);
                 let new = token(pid, generation);
                 // Who a handler's marked process runs as, read only for one,
                 // and so only with the remote switch on: sshd's work as root
@@ -2060,6 +2106,7 @@ impl<R: Reader> Procs<R> {
                     }
                 }
                 self.launches.remove(&pid);
+                self.home_rms.remove(&pid);
                 self.listeners.remove(&pid);
                 if let Some(e) = self.table.remove(&pid) {
                     let key = ProcessKey { pid, generation: e.generation };
@@ -3789,6 +3836,55 @@ mod tests {
         p.apply(ProcEvent::Fork { parent, child: pid });
         fake.0.borrow_mut().insert(pid, Image { ppid: parent, path: path.into(), args: args.iter().map(|a| (*a).to_owned()).collect(), ..Image::default() });
         p.apply(ProcEvent::Exec { pid });
+    }
+
+    /// R-014: an rm of a home folder is known from its exec, before its loader
+    /// opens anything, and until its process runs another program or ends; no
+    /// other process is taken for it, one given its number later among them.
+    #[test]
+    fn an_rm_of_a_home_is_known_from_its_exec_until_its_image_goes() {
+        let fake = Fake::default();
+        fake.set(1, 0, "/usr/lib/systemd/systemd");
+        fake.set(100, 1, "/usr/bin/bash");
+        let mut p = seeded(&fake);
+        p.use_homes(std::sync::Arc::new(crate::script_reads::Homes::new([("/srv/people/dev".to_owned(), "/srv/people/dev".to_owned())])));
+        let none = |_: &str| false;
+        runs(&mut p, &fake, 100, 200, "/usr/bin/rm", &["rm", "-rf", "/home/dev"]);
+        let t = p.token_of(200);
+        assert_eq!(p.home_rm(t, none), Some(("/home/dev", false)));
+        assert_eq!(p.home_rm(t, |at| at == "/home/dev"), None, "one the session made");
+        assert_eq!(p.home_rm(token(200, t.key.generation + 1), none), None, "another image of its number");
+        p.apply(ProcEvent::Exit { pid: 200 });
+        assert_eq!(p.home_rm(t, none), None);
+        runs(&mut p, &fake, 100, 200, "/usr/bin/rm", &["rm", "-rf", "/tmp/x"]);
+        let t = p.token_of(200);
+        assert_eq!(p.home_rm(t, none), None, "an ordinary rm with its number");
+        // Each target but those the session made, and a home found elsewhere,
+        // or a folder above it.
+        runs(&mut p, &fake, 100, 201, "/usr/lib/cargo/bin/coreutils", &["rm", "-rf", "/home/made", "/srv/people/dev/Documents"]);
+        let t = p.token_of(201);
+        assert_eq!(p.home_rm(t, |at| at == "/home/made"), Some(("/srv/people/dev/Documents", false)));
+        runs(&mut p, &fake, 100, 202, "/usr/bin/rm", &["rm", "-rf", "/srv/people"]);
+        let t = p.token_of(202);
+        assert_eq!(p.home_rm(t, none), Some(("/srv/people", false)));
+        runs(&mut p, &fake, 100, 203, "/usr/bin/rm", &["rm", "-rf", "/srv/people/dev/app", "/srv/peo"]);
+        let t = p.token_of(203);
+        assert_eq!(p.home_rm(t, none), None);
+        // Relative to the folder it runs in.
+        p.apply(ProcEvent::Fork { parent: 100, child: 204 });
+        let image = Image { ppid: 100, path: "/usr/bin/rm".into(), args: vec!["rm".into(), "-rf".into(), "../".into()], cwd: Some("/home/dev/app".into()), ..Image::default() };
+        fake.0.borrow_mut().insert(204, image);
+        p.apply(ProcEvent::Exec { pid: 204 });
+        let t = p.token_of(204);
+        assert_eq!(p.home_rm(t, none), Some(("/home/dev", false)));
+        // Said once.
+        p.say_home_rm(t);
+        assert_eq!(p.home_rm(t, none), Some(("/home/dev", true)));
+        // Running another program, it is that program.
+        fake.set(204, 100, "/usr/bin/cat");
+        p.apply(ProcEvent::Exec { pid: 204 });
+        let now = p.token_of(204);
+        assert_eq!((p.home_rm(t, none), p.home_rm(now, none)), (None, None));
     }
 
     /// R-103: what a session's commands do is told, each kind once for each

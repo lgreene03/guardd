@@ -26,6 +26,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 - `sudo` and the other usual ways to root.
 - Changing or stopping Guard.
 - Changing many files outside the project at once.
+- An `rm` of a whole home folder, of a folder above one, or of a standard folder in one, such as `Documents`. It is refused before it starts, so nothing is deleted; on Linux this needs an `rm` that uses shared libraries, as nearly all do. Only `rm` is judged this way.
 
 ### Told by default
 

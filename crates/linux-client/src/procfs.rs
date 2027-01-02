@@ -588,6 +588,12 @@ pub fn parse_cmdline(bytes: &[u8]) -> Vec<String> {
     bytes.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect()
 }
 
+/// Whether `args`, as [`parse_cmdline`] gives them, are all there were: what
+/// is read of them is at most [`MAX_READ`].
+pub fn arguments_whole(args: &[String]) -> bool {
+    args.iter().map(|a| a.len() + 1).sum::<usize>() < MAX_READ
+}
+
 /// The script an interpreter runs and its real path, from its executable,
 /// arguments and working folder, as lineage reads them on macOS.
 pub fn script_of(path: &str, args: &[String], cwd: Option<&str>) -> (Option<String>, Option<String>) {

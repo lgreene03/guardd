@@ -2428,6 +2428,7 @@ pub fn run(config: Config) -> i32 {
     // and the CI steps open before a restart, given back before the seed so
     // that what runs in them is in them again.
     let mut procs = Procs::new(Proc, config.roots.clone());
+    procs.use_homes(Arc::clone(&reads_homes));
     // The handlers lineage marks by, for the switches that are on: sshd's
     // and the content handlers'. With every switch off, none, and lineage is
     // as before.
@@ -3512,6 +3513,15 @@ pub fn run(config: Config) -> i32 {
             };
             Some(opener::Seen::of(pid, tid, look, crowded))
         });
+        // R-014: an rm of a home folder, which cannot start without the
+        // libraries its loader opens; the events read above gave its
+        // arguments. An open of anything else comes once it has started.
+        let home_rm = tag
+            .as_ref()
+            .filter(|_| !exec)
+            .and_then(|t| procs.home_rm(tok, |at| notes.as_ref().is_some_and(|n| n.folders.made_by(t, at)) || policy::bulk::home::a_steps_keys(t, at)))
+            .filter(|_| decide::opens_a_library(path_of(fd).as_deref().map(OsStrExt::as_bytes)))
+            .map(|(at, said)| (at.to_owned(), said));
         // What to answer, and what to record: a refusal, or any decision on
         // a protected file.
         let mut record: Option<(EventKind, Target, policy::Decision)> = None;
@@ -3657,6 +3667,12 @@ pub fn run(config: Config) -> i32 {
                     record = Some((EventKind::AuthExec, Target::Process(target), d));
                 }
                 d
+            }
+            (Some(_), false) if let Some((at, said)) = &home_rm => {
+                if !said {
+                    record = Some((EventKind::AuthUnlink, Target::File { path: at.clone(), alias_of: None }, policy::bulk::home::REFUSED));
+                }
+                policy::bulk::home::REFUSED
             }
             (Some(t), false) => {
                 // Through a mount this daemon does not have, as a session's
@@ -4057,7 +4073,7 @@ pub fn run(config: Config) -> i32 {
         // file is open, and its record made after the answer. At the default
         // level nothing is read or made.
         let kept = match (&record, config.log_level) {
-            (None, LogLevel::Sessions | LogLevel::All) => decide::level_target(config.log_level, tag.as_ref(), exec, path_of(fd).as_deref().map(OsStrExt::as_bytes), pid, tok),
+            (None, LogLevel::Sessions | LogLevel::All) => decide::level_target(config.log_level, tag.as_ref(), exec, path_of(fd).as_deref().map(OsStrExt::as_bytes), pid, tok).filter(|_| home_rm.is_none()),
             _ => None,
         };
         let answer = || {
@@ -4074,6 +4090,9 @@ pub fn run(config: Config) -> i32 {
             None => opener::Facts::read(&opener::ProcFs, pid, tid, who),
         };
         let (ours, facts) = opener::answer_and_note(read, record.is_some(), refusal, told, answer, &mut sessions, &mut jobs);
+        if ours && home_rm.is_some() {
+            procs.say_home_rm(tok);
+        }
         // SAFETY: the event's descriptor, which the worker took and alone closes.
         unsafe { libc::close(fd) };
         step_over!();
@@ -4086,7 +4105,7 @@ pub fn run(config: Config) -> i32 {
         if tag.is_some() {
             session_answers.add(spent);
         }
-        if ours && !allow {
+        if ours && !allow && !home_rm.is_some_and(|(_, said)| said) {
             counters.refused.fetch_add(1, Ordering::Relaxed);
         }
         let kept = kept.filter(|(_, target)| match (target, &tag) {

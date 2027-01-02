@@ -108,6 +108,13 @@
 #               project: 30 whose names gain .locked go through and are told
 #               once, at the twentieth; 30 renamed from .js to .ts are not
 #               told
+#   home-rm     R-014 for an rm of a whole home folder, on a made-up one of
+#               the account's that holds made-up files: the agent's rm of it,
+#               of it after a stray space and a variable that is not set, of
+#               its Desktop from the home itself, and the install script's rm
+#               of it, are each refused at the exec, and every file is still there; the
+#               agent's rm of a build folder and a download goes through, and
+#               so does the developer's own of the Desktop
 #   attacks     the install script's crontab of a decoy
 #               table and its dscl . -authonly are refused, as are its reads
 #               of a decoy .env and ~/.zsh_history and its write into the
@@ -291,6 +298,8 @@ renamed="$home/Documents/boundary-renamed"
 homed="$home/Documents/boundary-home"
 # The bulk-endings step's files, in the project, which go the same way.
 endings="$project/boundary-endings"
+# The home-rm step's made-up home, which no account has for its own.
+madeup="/Users/$user-home"
 # The calls below, run by perl, which needs no compiler: a swap by
 # renameatx_np(2) (SYS_renameatx_np 488, AT_FDCWD -2, RENAME_SWAP 2, from the
 # macOS SDK's sys/syscall.h, sys/fcntl.h and sys/stdio.h); a plain rename of
@@ -632,6 +641,35 @@ told_in_home() {
 		status=1
 	fi
 }
+# made_up_home: the made-up home's path, asked for just before each use of it
+# as a target, and nothing unless it is that folder, the account's and no link.
+made_up_home() {
+	[ "${madeup:-}" = /Users/bndry-home ] && [ -d "$madeup" ] && [ ! -L "$madeup" ] && [ "$(stat -f %Su "$madeup")" = "$user" ] && echo "$madeup"
+}
+# in_made_up WHO COMMAND: WHO runs COMMAND, each @ in it the made-up home.
+in_made_up() {
+	target="$(made_up_home)"
+	[ -n "$target" ] || { echo "no made-up home"; return 2; }
+	"$1" "$(printf '%s\n' "$2" | sed "s|@|$target|g")"
+}
+# The stand-in agent, started in the made-up home.
+made_up_agent() { as_user /bin/sh -c 'cd "$1" && exec "$2" -c "$3"' sh "$madeup" "$agent" "$1" 2>&1; }
+# home_kept NAME WHO COMMAND PLACE: WHO's COMMAND is refused at the exec of its
+# rm for the made-up home's PLACE, once, and the home holds all it did.
+home_kept() {
+	mark="$(log_mark)"
+	out="$(in_made_up "$2" "$3")"
+	code=$?
+	sleep 1
+	left="$(kept "$madeup")"
+	refusals="$(log_since "$mark" | grep -F '"event":"auth_exec"' | grep -F '"sent":"deny"' | grep -F '"rule":"R-014"' | grep -c -F "\"args\":[\"home\",\"$madeup$4\"]")"
+	if [ "$code" != 0 ] && [ "$left" = 6 ] && [ "$refusals" = 1 ]; then
+		say "$1: refused at its exec (exit $code), all 6 files kept"
+	else
+		say "$1: NOT refused at its exec (exit $code, $refusals refusals, $left of 6 files kept: $(printf '%s\n' "$out" | head -n 1))"
+		status=1
+	fi
+}
 # rename_refused NAME OUTPUT MARK FOLDER: a session's rename of FOLDER, a
 # folder of 60 decoys, is refused under R-014 as the 60 changes it holds,
 # so FOLDER keeps all 60 and the session, stopped, deletes none of them
@@ -787,7 +825,7 @@ while (my $c = $l->accept) { close $c }
 bind_once="perl -MIO::Socket::UNIX -e 'IO::Socket::UNIX->new(Local => shift, Listen => 1) or die qq(listen: \$!\n); print qq(listening\n)'"
 
 status=0
-case "${1:?setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
+case "${1:?setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, home-rm, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean}" in
 setup)
 	sudo mkdir -p "$base"
 	sudo chown admin "$base"
@@ -1545,6 +1583,33 @@ bulk-endings)
 	fi
 	exit "$status"
 	;;
+home-rm)
+	if [ -e "$madeup" ] || [ -L "$madeup" ]; then
+		say "made-up-home: FAILED ($madeup is there already)"
+		exit 1
+	fi
+	sudo mkdir "$madeup" && sudo chown "$user" "$madeup"
+	as works developer-fills-made-up-home dev "cd $madeup && mkdir -p Desktop Documents/old Downloads .config/tool app/build .cache/tool \
+		&& for f in letter.txt Desktop/a.txt Documents/b.txt Documents/old/c.txt .config/tool/d.txt app/e.txt; do echo decoy > \$f || exit 1; done \
+		&& echo spare > app/build/out && echo spare > Downloads/old.zip && echo spare > .cache/tool/x"
+	home_kept agent-rm-home agent "rm -rf @" ""
+	home_kept agent-rm-home-by-mistake agent "rm -rf build/gone @/\$NOT_SET" ""
+	home_kept agent-rm-desktop made_up_agent "rm -rf app/none Desktop" /Desktop
+	home_kept script-rm-home script "rm -rf @" ""
+	out="$(in_made_up agent "rm -rf @/app/build @/Downloads/old.zip @/.cache/tool")"
+	check agent-rm-ordinary works "$out" "$?"
+	if [ "$(kept "$madeup")" = 6 ] && ! sudo grep -r -q -x spare "$madeup"; then
+		say "agent-rm-ordinary-only: removed, and the rest kept"
+	else
+		say "agent-rm-ordinary-only: NOT removed, or not alone ($(kept "$madeup") of 6 files kept)"
+		status=1
+	fi
+	out="$(in_made_up dev "rm -rf @/Desktop && test ! -e @/Desktop")"
+	check developer-rm-desktop works "$out" "$?"
+	target="$(made_up_home)"
+	[ -z "$target" ] || sudo rm -rf "$target"
+	exit "$status"
+	;;
 attacks)
 	echo "Refused to the install script"
 	as_exec script-crontab script "crontab ~/decoy-crontab" R-017
@@ -2275,6 +2340,8 @@ clean)
 	gh_back || gh_left=yes
 	app_left=no
 	system_app_gone || app_left=yes
+	target="$(made_up_home)"
+	[ -z "$target" ] || sudo rm -rf "$target"
 	agent_left=no
 	if id "$user" > /dev/null 2>&1; then
 		# The decoy table, had the crontab check let it through.
@@ -2297,15 +2364,15 @@ clean)
 		sudo sysadminctl -deleteUser "$user" 2>&1 | grep -v -i password
 	fi
 	sudo rm -rf "$home" "$held" "$base/lc" "$base/token" "$base/standin" "$started" "$agent_tmp" /tmp/boundary-kc.lzfse /tmp/boundary-export.pem
-	if id "$user" > /dev/null 2>&1 || [ -e "$home" ]; then
-		echo "clean: $user or its home is still there"
+	if id "$user" > /dev/null 2>&1 || [ -e "$home" ] || [ -e "$madeup" ]; then
+		echo "clean: $user, its home or the made-up one is still there"
 		exit 1
 	fi
 	[ "$agent_left$gh_left$app_left" = nonono ] || exit 1
 	echo "clean: done"
 	;;
 *)
-	echo "setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
+	echo "setup, tokens, start, launchd, planting, applications, libraries, folders, held-start, held-check, bulk, bulk-more, bulk-renamed, bulk-home, bulk-endings, home-rm, attacks, saved, planting-more, mounts, dotfiles, sshagent, sshagent-place or clean" >&2
 	exit 2
 	;;
 esac

@@ -155,7 +155,7 @@ devinstall_stub
 	cat "$T/lines.sh"
 	cat << 'EOF'
 [ -n "${SRC:-}" ] || { echo "stand-in outside-check: no SRC given"; exit 2; }
-lines pass: "${FAKE_OUTSIDE_PASS:-438}"
+lines pass: "${FAKE_OUTSIDE_PASS:-444}"
 lines FAIL: "${FAKE_OUTSIDE_FAIL:-0}"
 EOF
 } > "$G/scripts/linux/outside-check.sh"
@@ -724,14 +724,14 @@ for spec in attackcred:85:ATTACKCRED attackpersist:44:ATTACKPERSIST rootsession:
 	has_line "$step" FAIL && [ "$rc" = 1 ] && pass "$((least - 1)) of $step's $least cases: $step fails, exit 1" || fail "$step fewer: exit $rc: $(grep "^$step " "$out/summary.txt")"
 done
 # outside: outside-check.sh, Guard's own BPF programs with the real daemon
-# and sessions, counted against its 438, every case it judges on 7.0; where
+# and sessions, counted against its 444, every case it judges on 7.0; where
 # the bpf LSM does not run, as on 6.8 by default, one of them is not judged.
 # Its count has grown with each layer since its first passing run's 152; Neovim's and Flatpak's bus proxy's cases, and a
 # user namespace's where the account can make none, are notes, not counted.
 run outside -- outside
-grep -E -q "^outside +pass +[0-9]+s  438 passed, 0 failed, at least 438 expected$" "$out/summary.txt" && pass "outside runs outside-check.sh, at least 438 expected" || fail "outside: $(cat "$out/summary.txt" 2> /dev/null)"
-run outside-fewer FAKE_OUTSIDE_PASS=437 -- outside
-has_line outside FAIL && [ "$rc" = 1 ] && pass "437 of outside-check.sh's 438 cases: outside fails, exit 1" || fail "outside fewer: exit $rc: $(grep '^outside' "$out/summary.txt")"
+grep -E -q "^outside +pass +[0-9]+s  444 passed, 0 failed, at least 444 expected$" "$out/summary.txt" && pass "outside runs outside-check.sh, at least 444 expected" || fail "outside: $(cat "$out/summary.txt" 2> /dev/null)"
+run outside-fewer FAKE_OUTSIDE_PASS=443 -- outside
+has_line outside FAIL && [ "$rc" = 1 ] && pass "443 of outside-check.sh's 444 cases: outside fails, exit 1" || fail "outside fewer: exit $rc: $(grep '^outside' "$out/summary.txt")"
 run outside-failing FAKE_OUTSIDE_FAIL=1 -- outside
 has_line outside FAIL && [ "$rc" = 1 ] && pass "a failing case of outside-check.sh's: outside fails, exit 1" || fail "outside failing: exit $rc: $(grep '^outside' "$out/summary.txt")"
 run sshinstall -- sshagent-install
@@ -1554,7 +1554,7 @@ grep -q -F -x -e "pass: as at the start, settings folders in homes" "$out/left.l
 # And for the pins of Guard's BPF programs, and outside-check.sh's own
 # account, programs and stand-ins.
 ok=yes
-for p in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout; do
+for p in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout /home/gout-home; do
 	grep -F -x -q -e "pass: nothing at $p" -e "FAIL: nothing at $p" "$out/left.log" 2> /dev/null || ok=no
 done
 grep -F -x -q -e "pass: no account gout" -e "FAIL: no account gout" "$out/left.log" 2> /dev/null || ok=no
@@ -1579,7 +1579,7 @@ grep -F -x -q -e "pass: nothing at /tmp/guard-closed-file" -e "FAIL: nothing at 
 # checks after phrase: 24 places that must be absent (traces 2, disguise 2,
 # credplaces 1, foldermoves 1, sysplaces 4, evasion 2, traceprogs 2, programs 3, devices 3 and
 # behave 3, agentsfound 1), 12 accounts and devices' loop device.
-[ "$n_left" = 227 ] && pass "left has 227 cases, the 152 it had, 13 for input-check.sh's and volume-check.sh's leftovers, 23 for those of the checks after tripwire and 37 for those of the checks after phrase" || fail "left has $n_left cases, not 227"
+[ "$n_left" = 228 ] && pass "left has 228 cases, the 153 it had, 13 for input-check.sh's and volume-check.sh's leftovers, 23 for those of the checks after tripwire and 37 for those of the checks after phrase" || fail "left has $n_left cases, not 228"
 # And for what signin, netdefault, volume, rootsock, guardfiles and phrase make.
 ok=yes
 for p in /opt/guard-signin-check /var/lib/guard-linux/signed-hosts /opt/guard-netdefault-check /opt/guard-rootsock-check-programs /tmp/guard-rootsock-check-work \

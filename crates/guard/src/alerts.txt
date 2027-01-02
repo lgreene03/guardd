@@ -306,6 +306,14 @@ R-014 changing many files | changed many files | This change was stopped, but up
     write [a session with no project, within seconds], write [a session with no project, within an hour], rename [a session with no project, within seconds], rename [a session with no project, within an hour]
 R-014 changing many files | changed many files | This change was stopped, but up to 50 just before it were not, besides any in places like caches. | Stop | Then check your files, against a backup if you have one. | - || renaming many files | renamed many files |  | Unsaid | - | If you did not ask for this, stop the agent and check your files against a backup.
     rename [20 files to .locked in /home/dev/app/letters] (after, Linux)
+R-014 deleting the whole home folder “/Users/other” | started to delete the whole home folder “/Users/other” | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
+R-014 deleting your whole home folder | started to delete your whole home folder | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
+R-014 deleting “/” | started to delete “/” | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
+R-014 deleting “~/Documents” | started to delete “~/Documents” | The command did not start, so it deleted nothing. | Unusual | Ask the agent which folder it meant. | Stop the agent, then check your files against a backup.
+    delete [home]
 R-015 reading a cloud or tool login | read a cloud or tool login | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading a cloud or tool login | read a cloud or tool login | Nothing was read. | Unsaid | - | -
     open
 R-015 reading your Azure tokens | read your Azure tokens | Nothing was read. | Unsaid | If you did not ask for this, stop the agent. To allow it once you know why, see guard log. | - || reading your Azure tokens | read your Azure tokens | Nothing was read. | Unsaid | - | -

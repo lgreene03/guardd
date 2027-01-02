@@ -425,7 +425,7 @@ fn told_why(b: &Block, platform: Platform) -> Option<&'static str> {
         Some(Layer::Settings) if b.event == "unmark" => "installers and package managers do this as ordinary work, so Guard tells you and does not stop it",
         Some(Layer::Bulk) if renamed_many(b).is_some() => "renaming many files is ordinary work too, so Guard tells you and does not stop it",
         Some(Layer::Bulk) if changed_widely(b).is_some() => "it was started in a home folder, so Guard has no project to tell its work from your files by",
-        Some(Layer::Bulk) if !bulk_told_at_any_pace(b) => "it was slower than what Guard stops",
+        Some(Layer::Bulk) if bulk_refusal(b) != BulkRefusal::Home && !bulk_told_at_any_pace(b) => "it was slower than what Guard stops",
         Some(Layer::Volume) if b.kind.class() == model::OriginClass::Package => {
             "Guard is set to tell you of this and not to stop it; if the volume is yours, name it with --volume-own"
         }
@@ -1579,7 +1579,7 @@ fn bulk_tried(b: &Block, home: Option<&str>) -> String {
     if let Some(r) = renamed_many(b) {
         return renamed_to(&r, |folder| shown(folder, home));
     }
-    if b.outcome == Outcome::Told {
+    if b.outcome == Outcome::Told && bulk_refusal(b) != BulkRefusal::Home {
         let among = if b.event == policy::bulk::MANY { String::new() } else { format!(", {path} among them") };
         if bulk_told_at_any_pace(b) {
             return format!("make more than {} changes to files outside its project within an hour{among}", policy::bulk::LIMIT);
@@ -1593,8 +1593,10 @@ fn bulk_tried(b: &Block, home: Option<&str>) -> String {
         let files = if b.event == policy::bulk::MANY { "files" } else { "different files" };
         return format!("change or open for writing {} {files} outside its project within an hour{among}", policy::bulk::SLOW_LIMIT);
     }
-    if bulk_refusal(b) != BulkRefusal::PastLimit {
-        return format!("change {path}, outside its project");
+    match bulk_refusal(b) {
+        BulkRefusal::Home => return format!("delete {}", home_named(b, home, "the developer's", path)),
+        BulkRefusal::PastLimit => {}
+        _ => return format!("change {path}, outside its project"),
     }
     // A rename that changes only the case of a folder's name reaches the folder
     // itself, named by its old spelling at both ends or by its new one.
@@ -1622,13 +1624,26 @@ enum BulkRefusal {
     Cooling,
     /// One Guard could not count, refused the safe way round.
     Uncounted,
+    /// An `rm` of a home folder, refused before it started.
+    Home,
 }
 
 fn bulk_refusal(b: &Block) -> BulkRefusal {
     match b.detail.as_deref() {
         Some(policy::bulk::COOLING) => BulkRefusal::Cooling,
         Some(policy::bulk::UNCOUNTED) => BulkRefusal::Uncounted,
+        Some(policy::bulk::home::HOME) => BulkRefusal::Home,
         _ => BulkRefusal::PastLimit,
+    }
+}
+
+/// The folder an `rm` was given: the reader's own home as `whose`, another as
+/// a home, and any other folder as it is `shown`.
+fn home_named(b: &Block, home: Option<&str>, whose: &str, shown: String) -> String {
+    match home.is_some_and(|h| policy::same_path(h, &b.file)) {
+        true => format!("{whose} whole home folder"),
+        false if policy::bulk::home::is_home(&b.file) => format!("the whole home folder {shown}"),
+        false => shown,
     }
 }
 
@@ -1651,6 +1666,7 @@ fn bulk_note(b: &Block) -> String {
             time::duration_words(policy::bulk::COOL_DOWN.as_secs())
         ),
         BulkRefusal::Uncounted => "Guard could not count this change, so it was refused to be safe".to_owned(),
+        BulkRefusal::Home => "The command did not start, so it deleted nothing".to_owned(),
     }
 }
 
@@ -1768,6 +1784,9 @@ fn layer_why(b: &Block, l: Layer) -> &'static str {
         }
         Layer::Planting => {
             "an agent session may not change startup items, shell profiles or settings, but for its own project's settings"
+        }
+        Layer::Bulk if bulk_refusal(b) == BulkRefusal::Home => {
+            "a session's rm of a home folder, of a folder above one, or of a standard folder such as Documents in one is refused before it starts, so nothing is lost"
         }
         Layer::Bulk => {
             "a session that deletes or rewrites many files outside its project at once is stopped from doing so for five minutes"
@@ -2773,6 +2792,7 @@ fn alert_tried(b: &Block, l: Layer, home: Option<&str>) -> String {
         Layer::Volume if b.event == "open" => format!("read {path}"),
         Layer::Volume => format!("write to {path}"),
         Layer::Bulk if let Some(r) = renamed_many(b) => renamed_to(&r, |folder| place(folder, home)),
+        Layer::Bulk if bulk_refusal(b) == BulkRefusal::Home => format!("delete {}", home_named(b, home, "your", path)),
         Layer::Bulk if b.outcome == Outcome::Told => bulk_tried(b, home),
         Layer::Bulk if bulk_refusal(b) == BulkRefusal::PastLimit => format!("change {path}"),
         Layer::Bulk if bulk_refusal(b) == BulkRefusal::Cooling => format!("change {path}"),
@@ -3021,6 +3041,13 @@ fn bulk_act(b: &Block, home: Option<&str>) -> Act {
         return Act::new("changing many files", if opened { "asked to change many files" } else { "changed many files" }, String::new())
             .if_allowed("Start the agent in its project's folder, so that Guard can stop this.");
     }
+    if bulk_refusal(b) == BulkRefusal::Home {
+        let what = home_named(b, home, "your", place(&b.file, home));
+        return Act::new(format!("deleting {what}"), format!("started to delete {what}"), "The command did not start, so it deleted nothing.")
+            .worry(Worry::Unusual)
+            .if_stopped("Ask the agent which folder it meant.")
+            .if_allowed("Stop the agent, then check your files against a backup.");
+    }
     if b.outcome == Outcome::Told {
         return act(String::new()).if_allowed("If you did not expect it, check your files.");
     }
@@ -3034,7 +3061,7 @@ fn bulk_act(b: &Block, home: Option<&str>) -> Act {
         BulkRefusal::Cooling => act("Nothing was changed. It passed a limit earlier, so Guard still stops its changes outside its project.".to_owned())
             .worry(Worry::Stop)
             .if_stopped("Then check your files, against a backup if you have one."),
-        BulkRefusal::Uncounted => act("Nothing was changed. Guard could not count this change, so it stopped it.".to_owned()),
+        BulkRefusal::Uncounted | BulkRefusal::Home => act("Nothing was changed. Guard could not count this change, so it stopped it.".to_owned()),
     }
 }
 
@@ -3336,7 +3363,7 @@ fn agent_tried(b: &Block, home: Option<&str>) -> String {
             // Not how many it takes, nor how fast, which would say how far a
             // session may go unnoticed.
             (Layer::Bulk, _) if renamed_many(b).is_some() => "give many files one new ending".to_owned(),
-            (Layer::Bulk, _) if b.outcome == Outcome::Told => "change many files outside its project".to_owned(),
+            (Layer::Bulk, _) if b.outcome == Outcome::Told && bulk_refusal(b) != BulkRefusal::Home => "change many files outside its project".to_owned(),
             _ => layer_tried(b, l, home),
         };
     }
@@ -3426,6 +3453,10 @@ fn stop_of(b: &Block) -> &'static str {
     }
 }
 
+/// How an `rm` comes to name a home folder by mistake.
+const HOME_MORE: &str = "The rm did not run, so it deleted nothing. Check its targets: a stray space, a tilde, or a variable that was empty or had changed \
+     can name a home folder by mistake. If another folder was intended, name that one by its full path.";
+
 /// What is added to [`stop_of`] for some refusals.
 fn more_of(b: &Block) -> &'static str {
     if tripped(b).is_some() || !agent_refused(b) {
@@ -3434,6 +3465,7 @@ fn more_of(b: &Block) -> &'static str {
     let reads = matches!(b.event.as_str(), "open" | "defaults read" | "clone") && !b.is_self_protection();
     match layer(b) {
         _ if proxied(b) == Some(control::agent::Refusal::Forwarding) => "Do not copy a key to the other host.",
+        Some(Layer::Bulk) if bulk_refusal(b) == BulkRefusal::Home => HOME_MORE,
         Some(Layer::Bulk) if bulk_refusal(b) == BulkRefusal::PastLimit => "Changes made just before were not stopped: tell the developer which files they were.",
         Some(Layer::Planting) if policy::persist::AGENT_PROGRAM_KINDS.contains(&b.what.as_str()) => {
             "If you were installing or updating a coding agent, ask the developer to do it in a terminal of their own, outside every agent's session."
@@ -7132,6 +7164,36 @@ pub(crate) mod tests {
             assert_eq!(notification(&Block { outcome: Outcome::Denied, ..b.clone() }, None).0, "Claude Code was stopped changing many files");
         }
         assert_eq!(policy::bulk::WINDOW, std::time::Duration::from_secs(10), "the words say ten seconds");
+    }
+
+    #[test]
+    fn a_refused_rm_of_a_home_says_which_and_that_nothing_was_deleted() {
+        let (home, mut b) = (Some("/Users/dev"), planted("delete", "/Users/dev", policy::bulk::home::PROTECTED.what));
+        b.rule = "R-014".into();
+        b.credential = "files".into();
+        b.detail = Some(policy::bulk::home::HOME.into());
+        let (title, body) = notification(&b, home);
+        assert_eq!(title, "Claude Code was stopped deleting your whole home folder");
+        assert!(body.starts_with("The command did not start, so it deleted nothing.") && body.contains("Ask the agent which folder it meant."), "{body}");
+        let line = log_line(&b, home);
+        assert!(line.contains("trying to delete the developer's whole home folder") && line.contains("The command did not start, so it deleted nothing."), "{line}");
+        assert!(card_reason(&b).contains("refused before it starts, so nothing is lost"), "{}", card_reason(&b));
+        let said = agent_message(&b, home);
+        assert!(said.contains("trying to delete the developer's whole home folder (rule R-014)."), "{said}");
+        assert!(said.ends_with(HOME_MORE) && said.contains("it deleted nothing. Check its targets: a stray space, a tilde, or a variable"), "{said}");
+        // Another folder is named, whichever system's home it is.
+        for (file, called) in [("/home/other", "the whole home folder “/home/other”"), ("/Users/dev/Documents", "“~/Documents”"), ("/", "“/”")] {
+            let other = Block { file: file.into(), ..b.clone() };
+            assert_eq!(notification(&other, home).0, format!("Claude Code was stopped deleting {called}"));
+        }
+        // Where it was let through, it is never said to have deleted nothing.
+        for outcome in [Outcome::WouldDeny, Outcome::Told, Outcome::ObservedWhilePaused] {
+            let gone = Block { outcome, ..b.clone() };
+            for text in [notification(&gone, home).1, log_line(&gone, home), agent_message(&gone, home)] {
+                assert!(!text.contains("deleted nothing") && !text.contains("many files"), "{text}");
+            }
+            assert!(told_why(&gone, Platform::MacOs).is_none_or(|w| !w.contains("slower")));
+        }
     }
 
     #[test]

@@ -168,6 +168,7 @@ pub fn sets() -> Vec<Set> {
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["rename", "exchangedata"]), ["rename to /tmp/a.txt".to_owned(), "exchangedata to /tmp/a.txt".to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["open"]), [bulk::COOLING.to_owned(), bulk::UNCOUNTED.to_owned()]));
     out.push(with(set(bulk::BULK, &["/Users/e2/Documents/a.txt"], &["write", "rename", bulk::MANY]), [bulk::WIDE_FAST, bulk::WIDE_SLOW].map(|d| d.reason.to_owned())));
+    out.push(with(set(bulk::home::PROTECTED, &["/Users/e2/Documents", "/Users/e2", "/Users/other", "/"], &["delete"]), [bulk::home::HOME.to_owned()]));
     let given = bulk::Renamed { files: bulk::RENAMES, ending: "locked".into(), folder: "/home/dev/app/letters".into() };
     out.push(with(set(bulk::RENAMED, &["/home/dev/app/letters/a.docx"], &["rename"]), [given.detail()]));
     for t in [outside::TERMINAL, outside::SSH_CONNECTION, outside::NEOVIM, outside::EMACS] {

@@ -288,7 +288,9 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         // which are no whole paths: as the Mac's feed has it, a rename over a
         // file by the file it would have replaced, and any other by its source.
         (EventKind::AuthUnlink | EventKind::AuthTruncate, Target::File { path, alias_of }) if rule == policy::bulk::RULE => {
-            (if rec.event == EventKind::AuthUnlink { "delete" } else { "truncate" }, path.clone(), alias_of.clone(), Some(policy::bulk::BULK))
+            let home = rec.args.first().is_some_and(|a| a == policy::bulk::home::HOME);
+            let p = if home { policy::bulk::home::PROTECTED } else { policy::bulk::BULK };
+            (if rec.event == EventKind::AuthUnlink { "delete" } else { "truncate" }, path.clone(), alias_of.clone(), Some(p))
         }
         (EventKind::AuthRename | EventKind::AuthLink, Target::Move { source, destination, counted_destination, .. }) if rule == policy::bulk::RULE => {
             let event = if rec.event == EventKind::AuthRename { "rename" } else { "link" };
@@ -1127,6 +1129,11 @@ mod tests {
         assert_eq!(block_of(&bulk, ME, None, 1).expect("a block").detail, None);
         let b = block_of(&bulk, ME, None, 1).expect("a block");
         assert_eq!((b.rule.as_str(), b.what.as_str(), b.credential.as_str(), b.tier), ("R-014", policy::bulk::BULK.what, policy::bulk::BULK.credential.name(), 0));
+        // A refused rm of a home folder, as macOS names its block.
+        let mut rm = open(Some("800.1"), "/home/dev", None, Answer::Deny, Verdict::Deny, Some("R-014"));
+        (rm.event, rm.args) = (EventKind::AuthUnlink, vec![policy::bulk::home::HOME.into()]);
+        let b = block_of(&rm, ME, None, 1).expect("a block");
+        assert_eq!((b.event.as_str(), b.file.as_str(), b.what.as_str(), b.detail.as_deref(), b.outcome), ("delete", "/home/dev", "home folder", Some("home"), Outcome::Denied));
     }
 
     /// Many files given one new ending (R-014) are a block told of a rename,
