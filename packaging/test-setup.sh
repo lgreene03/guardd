@@ -3529,6 +3529,17 @@ if [ "$s" = 0 ] && [ "$(plutil -extract volumes.own.0 raw -o - "$fr/Guard/guardd
 else
 	bad "an empty installed own volume: status $s, $(cat "$fr/Guard/guardd.json")"
 fi
+# A damaged configuration is never read as one with no settings in it.
+fresh_root
+printf '{"version": 1, "footholds": {"remote": "refused"}, "network": {' > "$fr/Guard/guardd.json"
+d_was="$(cat "$fr/Guard/guardd.json")"
+s="$(fake_install)"
+if [ "$s" != 0 ] && grep -q "guardd.json is damaged, so the settings in it cannot be kept" "$here/out" && [ "$(cat "$fr/Guard/guardd.json")" = "$d_was" ]; then
+	ok "an upgrade over damaged settings is refused, and the file left as it is"
+else
+	bad "an upgrade over damaged settings: status $s, $(tail -2 "$here/out")"
+fi
+
 # An installed own volume that is no string, one that ends in a line break and a
 # list that is no list are refused with a message, not left out.
 fresh_root
@@ -3990,8 +4001,8 @@ planted_why="$( (. "$lib"; SUDO_UID="$(id -u)"; login_session() { echo "local 10
 planted_open="$( (. "$lib"; SUDO_UID="$(id -u)"; ssh_logins_open) )"
 kill "$plant_pid" 2> /dev/null
 wait "$plant_pid" 2> /dev/null
-planted_parent="$("$plant/mosh-server" -c '. "$1"; login_session() { echo "local 100024"; }; sshd_session_is_apples() { false; }; ssh_login_why' sh "$lib")"
-if [ -z "$planted_why$planted_parent" ] && printf '%s\n' "$planted_open" | grep -q "^$plant_pid .*/mosh-server\$"; then
+planted_parent="$("$plant/mosh-server" -c '. "$1"; login_session() { echo "local 100024"; }; sshd_session_is_apples() { false; }; ssh_login_why; echo asked' sh "$lib")"
+if [ -z "$planted_why" ] && [ "$planted_parent" = asked ] && printf '%s\n' "$planted_open" | grep -q "^$plant_pid .*/mosh-server\$"; then
 	ok "a planted mosh-server, running as the sudo caller or as the installer's parent, refuses nothing, and is named, by pid and path, only as a note"
 else
 	bad "a planted mosh-server: why [$planted_why], as the parent [$planted_parent], said [$planted_open], pid $plant_pid"
