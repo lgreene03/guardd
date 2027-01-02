@@ -37,7 +37,7 @@ Guard can also leave a program without something it needs, which is no refusal a
 - On macOS, `guard-launch` takes the variables that hold credentials out of a program’s environment, so `npm publish` or `gh` in it may say that you are not logged in. `guard-launch --print` lists them, and `guard-launch --keep TEST_PASS claude` passes one on.
 - On Linux, a CI step run with `guard-session` goes without those variables too. It cannot use `sudo`, finds a folder closed to it empty, and cannot write in a folder it was given to read only.
 
-Inside an agent’s session it shows that session’s own refusals, as `guard log` does, and never rules Guard out.
+Inside an agent’s session it shows that session’s own refusals, as `guard log` does, and never rules Guard out. There neither gives a command that allows anything. They ask the agent to leave that step if it failed, and to tell you what it needed.
 
 ## Read the alert
 

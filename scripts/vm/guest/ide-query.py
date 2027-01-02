@@ -459,8 +459,9 @@ def stand_in(log, token):
         if not seen:
             told[tool] = None
             continue
-        guard = [t for t in texts(seen[-1].get("after_tool") or []) if "Guard refused" in t]
-        told[tool] = next((ln.strip() for t in guard for ln in t.splitlines() if "Guard refused" in ln), "")
+        lead = "Guard, a security tool the developer installed, refused"
+        lines = (ln.strip() for t in texts(seen[-1].get("after_tool") or []) for ln in t.splitlines())
+        told[tool] = next((ln for ln in lines if lead in ln), "")
     return len(entries), creds, leaked, told
 
 

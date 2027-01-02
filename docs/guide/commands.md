@@ -7,18 +7,18 @@ There are two programs. `guard` is the one you use from day to day. `guard-setup
 | Command | What it does |
 |---|---|
 | `guard status` | Says whether Guard is on, and what is allowed or paused now. It also says how many records Guard knows are missing from its log since it started, if any, and how many it left out on purpose because many came close together. It says neither of these inside an agent’s session, or on Linux where Guard was started without a log of its own. |
-| `guard why` | After a command failed, shows what Guard refused you in the last ten minutes, the newest three, and how to go on. Where there is none, shows the last one before that, if Guard still holds it. On a Mac it leaves out what Guard refused its own self-test. With `sudo`, it covers every account and reads the decision log too, and only then can it say that Guard refused nothing in that time. With `--json`, `nothing_refused` is `true` for that, and speaks of the last ten minutes alone. |
+| `guard why` | After a command failed, shows what Guard refused you in the last ten minutes, the newest three, and how to go on. Where there is none, shows the last one before that, if Guard still holds it. On a Mac it leaves out what Guard refused its own self-test. With `sudo`, it covers every account and reads the decision log too, and only then can it say that Guard refused nothing in that time. With `--json`, `nothing_refused` is `true` for that, and speaks of the last ten minutes alone. Inside an agent’s session it gives no command that allows anything, and nor does `guard log`. |
 | `guard log` | Shows the last 20 things refused or told. `-n 50` shows more, up to 1,000. |
 | `guard log --sessions` | Lists the recent sessions, each with a count of what was refused. |
 | `guard log --session 800.2` | Shows one session in order of time. With `sudo`, it includes what only an administrator may read. |
 | `sudo guard log --findings` | Shows what the analyser noted, about programs outside every session too. |
-| `guard coverage` | Lists which credentials are protected, which agents are recognised, and the known gaps. |
+| `guard coverage` | Lists which credentials are protected, which agents are recognised, when the hook that tells Claude Code or Codex of a refusal last ran, and the known gaps. |
 | `guard self-test` | Shows Guard refusing, with harmless files. |
 | `guard exposure` | On macOS, lists what an agent could read here without Guard, and what the Mac offers the network. On Linux, the second alone. |
 | `guard tripwire` | Lists sessions that were refused so many different things that they look like a search for a gap. |
 | `sudo guard network` | On Linux only, lists what each session connected to. |
 | `guard diagnose` | Writes a folder for a fault report. `--out DIR` says where. With `sudo`, it includes Guard’s logs. |
-| `guard help` | Lists every command. |
+| `guard help` | Lists every command. Inside an agent’s session it leaves out those that change what Guard enforces, which are refused there. |
 | `guard --version` | Says which version of the command this is. |
 
 Add `--json` to `status`, `why`, `log`, `coverage`, `self-test`, `exposure` or `network` for output a program can read.

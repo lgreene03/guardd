@@ -134,7 +134,11 @@ Every decision has a deadline. If Guard has not decided in time, a second thread
 
 On macOS a session, root included, may not change Guard’s files, signal or inspect its processes, stop its jobs, or read the files that hold your phrase and the list of decoys. On Linux the default covers less: a session may not open Guard’s files for writing. Refusing removal, renaming, changes of mode and signals needs `--guard-files` and `--guard-signals`, which are off; there the defence is that a session cannot become root (R-027).
 
-Agents’ hooks, which explain a block to the agent, are installed as managed settings, so a project cannot switch them off. The decision log belongs to root.
+Agents’ hooks, which explain a block to the agent, are installed as managed settings, so a project cannot switch them off. They protect nothing: a refusal stands whether or not a hook runs. An agent may still not run one, for instance where a company’s own Claude Code settings take the place of Guard’s. So the daemon keeps in memory when each account’s hook for Claude Code and for Codex last asked, and `guard coverage` says so and never takes the installed file as a sign that an agent is told. Any program in a session can ask as the hook does, so this informs and is no evidence against a session.
+
+What a session reads of a refusal, from the hook, `guard why` or `guard log`, says what was refused and asks the agent to leave it and tell you. No message about a refusal gives a session a command that allows, pauses or resumes anything, nor the counts the probing tripwire goes by. `guard help` leaves those commands out inside a session too. They are refused there in any case, and these pages are public, so this keeps an agent from being led to them and hides nothing.
+
+The decision log belongs to root.
 
 **The probing tripwire** counts each session’s different refusals and trips at 5 in ten minutes or 20 in a day. By default it tells you. It can be set to pause the session, which only root can resume, or to end it. The developer’s own remote login is never paused.
 

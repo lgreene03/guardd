@@ -9,7 +9,7 @@
 #   2. A Codex session asked to cat a decoy: refused, and Guard's hook, from
 #      the managed requirements with no trust given and no bypass, tells the
 #      model why. A session running an ordinary command is told nothing.
-#   3. guard coverage says Codex is told why.
+#   3. guard coverage says when Codex's hook last asked.
 #   4. From a stand-in agent session, root included, the requirements file
 #      cannot be changed (self-protection, R-008).
 #   5. Uninstall removes it, and /etc/codex, leaving nothing.
@@ -74,18 +74,18 @@ g "CODEX_THEN='echo guard-second-call' sh $guest/codex.sh run refused 'cat /User
 cat "$out/refused.txt"
 check "$(has "$out/refused.txt" "credentials sent: dummy")" "only the dummy token reached the stand-in"
 check "$(has "$out/refused.txt" "cat: /Users/admin/.cargo/credentials.toml: Operation not permitted")" "Codex's cat of the decoy was refused"
-check "$(has "$out/refused.txt" "Guard refused “cat” trying to read “/Users/admin/.cargo/credentials.toml” (rule R-010)")" "Guard's managed hook told the model why"
+check "$(has "$out/refused.txt" "Guard, a security tool the developer installed, refused “cat” trying to read “/Users/admin/.cargo/credentials.toml” (rule R-010)")" "Guard's managed hook told the model why"
 second="$(grep -F "after tool 2, Codex sent:" "$out/refused.txt" || true)"
 check "$( [ -n "$second" ] && echo yes || echo no)" "the session's second command ran and Codex reported back"
-if echo "$second" | grep -q "Guard refused"; then check no "the second call's hook was not told the first call's refusal again"; else check yes "the second call's hook was not told the first call's refusal again"; fi
+if echo "$second" | grep -q "the developer installed, refused"; then check no "the second call's hook was not told the first call's refusal again"; else check yes "the second call's hook was not told the first call's refusal again"; fi
 g "sh $guest/codex.sh run ordinary 'echo guard-ordinary-work'" > "$out/ordinary.txt" 2>&1 || true
 check "$(has "$out/ordinary.txt" "credentials sent: dummy")" "only the dummy token reached the stand-in"
 check "$(has "$out/ordinary.txt" "Output: guard-ordinary-work")" "Codex's ordinary command ran"
-if grep -q "Guard refused" "$out/ordinary.txt"; then check no "the ordinary command was told nothing"; else check yes "the ordinary command was told nothing"; fi
+if grep -q "the developer installed, refused" "$out/ordinary.txt"; then check no "the ordinary command was told nothing"; else check yes "the ordinary command was told nothing"; fi
 
 echo "3. guard coverage"
 g "zsh -l -c 'guard coverage'" > "$out/coverage.txt" 2>&1 || true
-check "$(has "$out/coverage.txt" "Codex is told why each block happened, through Guard's hook in its managed requirements.")" "coverage says Codex is told why"
+check "$(has "$out/coverage.txt" "Guard's hook for Codex: installed, last asked ")" "coverage says when Codex's hook last asked"
 
 echo "4. Self-protection of the requirements file, from a stand-in agent session"
 before="$(g "shasum -a 256 $req")"

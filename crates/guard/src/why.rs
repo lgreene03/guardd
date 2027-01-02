@@ -265,9 +265,7 @@ fn times(n: u64) -> String {
 /// or ended has it in its own line. `later` holds each command already given,
 /// with the session of the refusal it lets through: `guard allow` takes the
 /// newest refusal of a file and program.
-///
-/// A session is given no reason but those `guard log` gives it.
-fn way_on(b: &Block, home: Option<&str>, platform: Platform, in_session: bool, later: &mut Vec<(String, String)>) -> String {
+fn way_on(b: &Block, home: Option<&str>, platform: Platform, later: &mut Vec<(String, String)>) -> String {
     if b.outcome != Outcome::Denied {
         return String::new();
     }
@@ -280,9 +278,6 @@ fn way_on(b: &Block, home: Option<&str>, platform: Platform, in_session: bool, l
     }
     if let Some(why) = words::no_command(b, home) {
         return format!("No command is given to let it through: {why}.");
-    }
-    if in_session {
-        return String::new();
     }
     let refusal = if platform == Platform::MacOs && b.rule == policy::net::RULE { grant::host_refusal(b, false) } else { grant::refusal(b) };
     format!("No exception is offered for this: {}.", refusal.unwrap_or("Guard has none for it"))
@@ -331,6 +326,14 @@ impl Why {
                 out.push_str(&format!("\n{}", self.entry(r, *times, home, &mut later)));
             }
         }
+        // A session is given what its agent is told instead, once.
+        if self.whose == Whose::Session {
+            let shown = self.refused.iter().map(|(r, _)| r).chain(&self.before);
+            let stop = words::stop_words(shown.filter_map(|r| if let Refusal::Block(b) = r { Some(&**b) } else { None }));
+            if !stop.is_empty() {
+                out.push_str(&format!("\n{stop}\n"));
+            }
+        }
         if self.more > 0 {
             let shows = if self.whose == Whose::EveryAccount { "sudo guard log --sessions lists the sessions they are in" } else { "guard log shows them" };
             out.push_str(&format!("\n{} more in that time: {shows}.\n", self.more));
@@ -370,7 +373,8 @@ impl Why {
     fn entry(&self, r: &Refusal, n: u64, home: Option<&str>, later: &mut Vec<(String, String)>) -> String {
         let in_session = self.whose == Whose::Session;
         let (line, way) = match r {
-            Refusal::Block(b) => (words::log_entry(b, home, self.platform, in_session), way_on(b, home, self.platform, in_session, later)),
+            Refusal::Block(b) if in_session => (words::log_entry(b, home, self.platform, true), String::new()),
+            Refusal::Block(b) => (words::log_entry(b, home, self.platform, false), way_on(b, home, self.platform, later)),
             Refusal::Recorded(r) => (
                 words::entry_line(&Entry::Recorded(r.clone()), &r.session, home, false),
                 match r.session.as_str() {
@@ -449,6 +453,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: Some(Box::new(whole_log())),
+            hooks: None,
         }
     }
 
@@ -881,6 +886,7 @@ mod tests {
         for b in &blocks[1..] {
             assert!(text.contains(&words::log_entry(b, HOME, Platform::MacOs, true)), "{text}");
         }
+        assert_eq!(text.matches(control::hooks::STOP).count(), 1, "what to do is said once: {text}");
         assert!(!text.contains("Why: ") && !text.contains("No exception") && !text.contains("700.9"), "{text}");
         let earlier = [at(30), Block { session: "700.9".into(), ..at(20) }];
         let text = why(&seen(&st, &earlier)).text(HOME);

@@ -1106,7 +1106,8 @@ mod tests {
         for m in [call(BUS, BUS_PATH, BUS, "RequestName", &[s("a.b"), Value::U32(0)]), call(SECRETS, SECRETS_PATH, SECRET_SERVICE, "Lock", &[])] {
             let text = refusal_text(&refused(&m));
             assert!(text.contains("Guard") && text.contains("R-018") && text.ends_with(control::hooks::STOP), "{text}");
-            assert!(!text.contains("terminal") && !text.contains("outside"), "{text}");
+            let refusal = text.replace(control::hooks::STOP, "");
+            assert!(!refusal.contains("terminal") && !refusal.contains("outside"), "{text}");
         }
     }
 }

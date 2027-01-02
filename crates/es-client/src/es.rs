@@ -3476,6 +3476,9 @@ fn on_exec(
         _ => None,
     };
     let latency_us = record::micros(entry.elapsed());
+    if let Some(tag) = agent.as_ref().filter(|t| t.root_token == token) {
+        lock(&ctx.feed).asked.started(target.audit_token().euid(), tag.kind, &tag.session);
+    }
     // The exec that starts a session: its project is where it started, or,
     // for a kind that has none, none, so all its changes count (R-014).
     let mut project = None;

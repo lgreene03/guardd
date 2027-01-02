@@ -27,7 +27,7 @@ By default, inside a session, Guard:
 - **tells** you of a change to an editor’s settings or a git hook in the project, a session’s first connection to a server, and, on Linux, a burst of commands that look round the machine;
 - **lets a credential’s own tool work** where it can tell that tool from an impostor, such as `git`, `ssh` through your agent, and on macOS GitHub’s own `gh` and Amazon’s own `aws`.
 
-You see each refusal as a notification and in `guard log`, Claude Code and Codex are told why, and you can allow one file for a while.
+You see each refusal as a notification and in `guard log`, and you can allow one file for a while. Guard gives Claude Code and Codex a hook that tells them why; `guard coverage` says when it last ran, since an agent’s other settings [can leave it out](docs/guide/limits.md#things-it-does-only-in-part).
 
 | | macOS | Linux |
 |---|---|---|

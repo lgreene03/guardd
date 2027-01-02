@@ -1657,6 +1657,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         };
         let mut f = Faults::default();
         assert_eq!(f.status(&st), None);
@@ -1773,6 +1774,7 @@ mod tests {
             analyser: None,
             handover: None,
             decision_log: None,
+            hooks: None,
         }
     }
 

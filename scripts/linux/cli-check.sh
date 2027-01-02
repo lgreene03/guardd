@@ -294,7 +294,7 @@ cp "/etc/systemd/user/$NOTIFY_UNIT" "$OUT/guard-notify.service"
 expect "the notifier is started again however it ends" "$OUT/guard-notify.service" "Restart=always"
 # The daemon's start lines, kept, and waited for.
 start_said() {
-	journalctl -q --no-pager -o cat -u "$UNIT" -n 40 > "$OUT/daemon-start.log" 2>&1
+	journalctl -q --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value "$UNIT")" > "$OUT/daemon-start.log" 2>&1
 	has "$OUT/daemon-start.log" "report socket at $SOCKET" &&
 		has "$OUT/daemon-start.log" "decision log at $DLOG: each record is written there, root's alone, and none to the journal"
 }
@@ -408,6 +408,11 @@ if [ -n "$S_WHY" ] && has "$OUT/why-inside.txt" "\"session\":\"$S_WHY\"" && ! gr
 else
 	bad "guard why inside a session: $(head -c 600 "$OUT/why-inside.txt")"
 fi
+as_user gcli1 "$(agent_of gcli1)" -c 'cat ~/.aws/credentials 2> /dev/null; guard why; guard log' > "$OUT/told-inside.txt" 2>&1
+expect "inside a session, guard why and guard log say what its hook does" "$OUT/told-inside.txt" "tell the developer what was refused and what you needed it for"
+as_user gcli1 "$(agent_of gcli1)" -c 'guard help; guard allow; true' > "$OUT/help-inside.txt" 2>&1
+expect "inside a session, guard help leaves out what is refused there" "$OUT/help-inside.txt" "refused here and left out."
+for f in inside why-inside told-inside help-inside; do expect_not "inside a session no command that allows it is given ($f)" "$OUT/$f.txt" "guard allow"; done
 as_user gcli1 "$(agent_of gcli1)" -c 'guard why' > "$OUT/why-none.txt" 2>&1
 if has "$OUT/why-none.txt" "Guard shows this session no refusal in the last 10 minutes" && ! has "$OUT/why-none.txt" "Stopped"; then
 	ok "a session refused nothing is shown nothing of the others'"
@@ -597,7 +602,8 @@ echo done
 HOOKED
 chmod 644 "$OUT/hooked.sh"
 as_user gcli1 "$(agent_of gcli1)" -c "$(cat "$OUT/hooked.sh")" > "$OUT/hooked.txt" 2>&1
-expect_line "the agent is told of the refusal during its call, and its rule" "$OUT/hooked.txt" "first: " additionalContext PostToolUseFailure R-001 "Do not retry"
+expect_line "the agent is told of the refusal during its call, and its rule" "$OUT/hooked.txt" "first: " additionalContext PostToolUseFailure R-001 "Guard, a security tool the developer installed, refused" "Do not retry"
+expect_not "and is given no command that allows it" "$OUT/hooked.txt" "guard allow"
 if has "$OUT/hooked.txt" "done" && ! has "$OUT/hooked.txt" "second: "; then ok "and nothing after a call that was refused nothing"; else bad "the second call: $(grep -e second -e done "$OUT/hooked.txt")"; fi
 # Refusals of a program run and of a connection, which no file's block tells.
 cat > "$OUT/hooked2.sh" << 'HOOKED'
@@ -616,9 +622,17 @@ HOOKED
 chmod 644 "$OUT/hooked2.sh"
 as_user gcli1 "$(agent_of gcli1)" -c "$(cat "$OUT/hooked2.sh")" > "$OUT/hooked2.txt" 2>&1
 expect_line "the agent is told its sudo was refused" "$OUT/hooked2.txt" "sudo: " additionalContext R-027 "run something as root"
-expect_line "the agent is told its mount was refused, and to stop" "$OUT/hooked2.txt" "mount: " additionalContext R-027 "trying to run “mount”, a program that could make it root" "Do not retry it or try another way"
+expect_line "the agent is told its mount was refused, and to stop" "$OUT/hooked2.txt" "mount: " additionalContext R-027 "trying to run “mount”, a program that could make it root" "Do not retry it, run it outside your sandbox, or look for the same thing another way"
 expect_not "and is not told what else lists mounts" "$OUT/hooked2.txt" findmnt
 expect_line "the agent is told its connection to this machine's SSH server was refused" "$OUT/hooked2.txt" "signin: " additionalContext R-028 "sign in to this machine over SSH"
+as_user gcli1 "$GUARD" coverage > "$OUT/coverage-asked.txt" 2>&1
+expect "guard coverage says when Claude Code's hook last asked" "$OUT/coverage-asked.txt" "Guard's hook for Claude Code: installed, last asked "
+expect "and that Codex's has not been seen to run" "$OUT/coverage-asked.txt" "Guard's hook for Codex: installed, but not seen to run since Guard started."
+# Codex started by Claude Code shares its session, and its hook names Codex.
+as_user gcli1 "$(agent_of gcli1)" -c 'echo "{}" | guard hook codex; true' > "$OUT/cmd.txt" 2>&1
+as_user gcli1 "$GUARD" coverage > "$OUT/coverage-codex.txt" 2>&1
+expect "the hook of a Codex inside Claude Code is known as Codex's" "$OUT/coverage-codex.txt" "Guard's hook for Codex: installed, last asked "
+expect_line "and not taken for Claude Code's" "$OUT/coverage-codex.txt" "  Guard's hook for Claude Code: installed, last asked " "but not in this agent's last session."
 as_user gcli1 "$GUARD" log > "$OUT/log-refused.txt" 2>&1
 sudo_lines=$(grep -c "trying to run something as root" "$OUT/log-refused.txt")
 if [ "$sudo_lines" = 1 ]; then ok "guard log names the refused sudo once"; else bad "guard log names the refused sudo $sudo_lines times"; fi
@@ -633,7 +647,7 @@ tmux_lines=$(grep -c "trying to send commands to a terminal multiplexer it did n
 if [ "$tmux_lines" = 3 ]; then ok "guard log names each refusal of a client that ended at once"; else bad "guard log names $tmux_lines of 3 refused tmux clients: $(tail -n 2 "$OUT/cmd.txt" | tr '\n' ' ')"; fi
 as_user gcli1 tmux -S /home/gcli1/t.sock kill-server > /dev/null 2>&1
 as_user gcli1 "$GUARD" coverage > "$OUT/cmd.txt" 2>&1
-if has "$OUT/cmd.txt" "Claude Code is told why" && has "$OUT/cmd.txt" "Codex is told why"; then ok "guard coverage says both agents are told why"; else bad "guard coverage: $(grep "told why" "$OUT/cmd.txt")"; fi
+expect_line "after sessions whose hook asked nothing, guard coverage says so" "$OUT/cmd.txt" "  Guard's hook for Claude Code: installed, last asked " "but not in this agent's last session."
 
 # ---- the report socket, held by a session ----
 # Every place the agent may have, and as many scripts of its own trying for

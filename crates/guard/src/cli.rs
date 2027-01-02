@@ -3,6 +3,7 @@
 //! alone, so a command that one of Guard's messages names can be held to it.
 
 use control::protocol;
+use model::AgentKind;
 use policy::Platform;
 
 use crate::grant::{MAX_ALLOW, MAX_PAUSE};
@@ -46,7 +47,8 @@ pub enum Command {
     Broker,
     Notify,
     LoginSession,
-    Hook,
+    /// The hook of this agent.
+    Hook(AgentKind),
     Help,
     Version,
     /// No command `guard` knows, by the name given.
@@ -187,13 +189,51 @@ pub fn parse(args: &[String], platform: Platform) -> Result<Command, String> {
         "broker" => Command::Broker,
         "notify" => Command::Notify,
         "login-session" if mac => Command::LoginSession,
-        // Codex's hooks take the same input and output as Claude Code's; the
-        // agent is named for the reader.
-        "hook" if matches!(rest.first().map(String::as_str), Some("claude" | "codex")) => Command::Hook,
+        "hook" if rest.first().is_some_and(|a| a == "claude") => Command::Hook(AgentKind::ClaudeCode),
+        "hook" if rest.first().is_some_and(|a| a == "codex") => Command::Hook(AgentKind::Codex),
         "help" | "-h" | "--help" => Command::Help,
         "--version" | "-V" | "version" => Command::Version,
         other => Command::Unknown(other.to_owned()),
     })
+}
+
+/// What `guard help` says inside a session, and what is said there of a
+/// command line `guard` cannot run.
+pub const HELP_IN_SESSION: &str = "\
+usage: guard status [--json]
+       guard why [--json]
+       guard log [-n COUNT] [--json [--words]]
+       guard log --sessions [-n COUNT] [--json]
+       guard log --session ID [-n COUNT] [--json]
+       guard coverage [--json]
+       guard exposure [--json]
+       guard tripwire
+       guard --version
+
+This runs inside a session. The commands that change what Guard enforces are
+refused here and left out. Some others are left out too.";
+
+/// What is wrong with a command line that [`asks_how`], for a session. The
+/// usage of a command that changes what Guard enforces is not given.
+pub fn wrong_in_session(args: &[String], platform: Platform) -> Option<String> {
+    const SHOWN: [&str; 7] = ["status", "why", "log", "coverage", "exposure", "self-test", "diagnose"];
+    let name = args.first()?;
+    match parse(args, platform) {
+        Ok(Command::Unknown(_)) => Some(format!("unknown command {:?}", words::clean(name, words::NAME_LEN))),
+        Err(why) if SHOWN.contains(&name.as_str()) => Some(why),
+        Err(_) => Some(format!("{name:?} cannot be run as it was given")),
+        Ok(_) => None,
+    }
+}
+
+/// Whether `args` are answered with help, a usage or the names of commands,
+/// and not by running one.
+pub fn asks_how(args: &[String], platform: Platform) -> bool {
+    match parse(args, platform) {
+        Err(_) | Ok(Command::Help | Command::Missing | Command::Unknown(_)) => true,
+        Ok(Command::Canaries) => matches!(args.get(1).map(String::as_str), Some("help" | "-h" | "--help")),
+        Ok(_) => false,
+    }
 }
 
 impl Command {
@@ -465,6 +505,7 @@ mod tests {
                 assert_eq!(on(asked, p), Ok(Command::Version));
             }
             assert_eq!(on("hook vim", p), Ok(Command::Unknown("hook".into())));
+            assert_eq!((on("hook claude", p), on("hook codex", p)), (Ok(Command::Hook(AgentKind::ClaudeCode)), Ok(Command::Hook(AgentKind::Codex))));
             assert_eq!(parse(&[], p), Ok(Command::Missing));
             for (line, root) in [("log", false), ("log --session 812.3", false), ("log --session 812.3 --run 20261109T193000Z", true), ("log --findings", true), ("log --sessions", false), ("allow /a --tool cat", false)] {
                 assert_eq!(on(line, p).unwrap().only_as_root(p), root, "{line}");

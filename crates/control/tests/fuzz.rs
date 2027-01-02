@@ -330,6 +330,7 @@ fn a_status_with_the_handover_fields_reads_back_and_one_without_says_nothing() {
         analyser: None,
         handover,
         decision_log: None,
+        hooks: None,
     };
     let h = |seeded, role: &str, takes_order| Some(Box::new(HandoverStatus { seeded, role: role.into(), takes_order }));
     let statuses = [None, h(true, protocol::ROLE_PRIMARY, None), h(true, protocol::ROLE_SHADOW, Some(true)), h(false, protocol::ROLE_SHADOW, Some(false)), h(true, protocol::ROLE_RETIRED, None)];

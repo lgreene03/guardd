@@ -20,7 +20,7 @@ The words Guard uses in its messages, and a few it borrows.
 
 **`guardd`**, and **`guardd-linux`.** The service that does the work, in the background.
 
-**Hook.** A command another program runs at a certain moment. A git hook runs when you commit, for example. Guard’s own hook is how Claude Code and Codex are told why something was refused.
+**Hook.** A command another program runs at a certain moment. A git hook runs when you commit, for example. Guard’s own hook tells Claude Code and Codex why something was refused, where the agent runs it.
 
 **Install script.** A command that a package runs on your machine when you install it. A **build script** is the same for a package that is compiled.
 

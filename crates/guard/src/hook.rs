@@ -1,8 +1,7 @@
 //! `guard hook claude` and `guard hook codex`: tell the agent why Guard
 //! refused something. Before a tool call it marks the call's start with
 //! `guardd` by its `tool_use_id`; after it, it asks for the session's refusals
-//! during the call and hands each one's words to the agent as
-//! `additionalContext`. Enforcement never depends on it: on any failure it
+//! during the call and hands their words to the agent as `additionalContext`. Enforcement never depends on it: on any failure it
 //! gives the agent nothing, says why on standard error and ends well, and it
 //! never holds a call up longer than [`BEGIN_LIMIT`].
 
@@ -10,6 +9,7 @@ use std::io::Read;
 use std::time::Duration;
 
 use control::protocol::{self, CallError, Op, Reply, Request};
+use model::AgentKind;
 use serde::Deserialize;
 
 use crate::words;
@@ -34,22 +34,32 @@ struct Input {
     tool_use_id: Option<String>,
 }
 
-/// What to ask `guardd` for this input, and how long to wait; None for
-/// nothing to ask.
-fn request(input: &Input) -> Option<(Request, Duration)> {
+/// What to ask `guardd` for this input of `agent`'s, and how long to wait;
+/// None for nothing to ask.
+fn request(agent: AgentKind, input: &Input) -> Option<(Request, Duration)> {
     let call = input.tool_use_id.as_deref().filter(|id| protocol::is_call_id(id));
-    match (input.hook_event_name.as_deref(), call) {
-        (Some("PreToolUse"), Some(id)) => Some((Request::for_call(Op::Begin, id), BEGIN_LIMIT)),
+    let (req, limit) = match (input.hook_event_name.as_deref(), call) {
+        (Some("PreToolUse"), Some(id)) => (Request::for_call(Op::Begin, id), BEGIN_LIMIT),
         // Before a call with no id there is nothing to mark.
-        (Some("PreToolUse"), None) => None,
-        (_, Some(id)) => Some((Request::for_call(Op::Why, id), LIMIT)),
-        (_, None) => Some((Request::new(Op::Why), LIMIT)),
+        (Some("PreToolUse"), None) => return None,
+        (_, Some(id)) => (Request::for_call(Op::Why, id), LIMIT),
+        (_, None) => (Request::new(Op::Why), LIMIT),
+    };
+    Some((Request { agent: Some(agent), ..req }, limit))
+}
+
+/// The answer `call` gives to `req`, asked again without the agent's name
+/// where the daemon is an older one that does not know it.
+fn ask(req: &Request, call: impl Fn(&Request) -> Result<Reply, CallError>) -> Result<Reply, CallError> {
+    match call(req) {
+        Err(CallError::Refused(e)) if e.starts_with(protocol::NOT_A_REQUEST) => call(&Request { agent: None, ..req.clone() }),
+        answer => answer,
     }
 }
 
 /// The JSON for Claude Code, or None when there is nothing to say.
-pub fn output(event: &str, messages: &[String]) -> Option<String> {
-    if messages.is_empty() {
+pub fn output(event: &str, message: &str) -> Option<String> {
+    if message.is_empty() {
         return None;
     }
     // additionalContext is only read for the tool events.
@@ -61,7 +71,7 @@ pub fn output(event: &str, messages: &[String]) -> Option<String> {
         serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": event,
-                "additionalContext": messages.join("\n"),
+                "additionalContext": message,
             }
         })
         .to_string(),
@@ -122,15 +132,15 @@ fn told(reply: Result<Reply, CallError>) -> Result<Vec<protocol::Block>, Option<
     }
 }
 
-/// Read the agent's input, ask `guardd`, print the explanation if any.
-pub fn run() {
+/// Read `agent`'s input, ask `guardd`, print the explanation if any.
+pub fn run(agent: AgentKind) {
     let Some(input) = read_input(std::io::stdin().lock()) else {
         return;
     };
-    let Some((req, limit)) = request(&input) else {
+    let Some((req, limit)) = request(agent, &input) else {
         return;
     };
-    let blocks = match told(crate::channel::call(&req, limit)) {
+    let blocks = match told(ask(&req, |r| crate::channel::call(r, limit))) {
         Ok(blocks) => blocks,
         Err(why) => {
             if let Some(why) = why {
@@ -141,8 +151,7 @@ pub fn run() {
     };
     let event = input.hook_event_name.unwrap_or_default();
     let home = words::home();
-    let messages: Vec<String> = blocks.iter().map(|b| words::agent_message(b, home.as_deref())).collect();
-    if let Some(out) = output(&event, &messages) {
+    if let Some(out) = output(&event, &words::agent_messages(&blocks, home.as_deref())) {
         println!("{out}");
     }
 }
@@ -169,27 +178,60 @@ mod tests {
 
     #[test]
     fn nothing_to_explain_prints_nothing() {
-        assert_eq!(output("PostToolUseFailure", &[]), None);
+        assert_eq!(output("PostToolUseFailure", ""), None);
     }
 
     fn input(json: &str) -> Input {
         serde_json::from_str(json).unwrap()
     }
 
+    fn request(input: &Input) -> Option<(Request, Duration)> {
+        super::request(AgentKind::Codex, input)
+    }
+
+    /// `req`, as Codex's hook sends it.
+    fn codexs(req: Request) -> Request {
+        Request { agent: Some(AgentKind::Codex), ..req }
+    }
+
+    /// A daemon that does not know the agent's name in a request refuses it
+    /// whole, and is asked as one of its own time was.
+    #[test]
+    fn an_older_daemon_is_asked_again_without_the_agents_name() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let older = |r: &Request| {
+            asked.borrow_mut().push(r.agent);
+            match r.agent {
+                Some(_) => Err(CallError::Refused(format!("{}: unknown field `agent`", protocol::NOT_A_REQUEST))),
+                None => Ok(Reply::Why { blocks: Vec::new() }),
+            }
+        };
+        let req = codexs(Request::for_call(Op::Why, "toolu_01A"));
+        assert_eq!(told(ask(&req, older)), Ok(Vec::new()));
+        assert_eq!(*asked.borrow(), [Some(AgentKind::Codex), None]);
+        // Nothing else is asked twice.
+        let times = std::cell::Cell::new(0);
+        let outside = |_: &Request| {
+            times.set(times.get() + 1);
+            Err(CallError::Refused(protocol::WHY_OUTSIDE.into()))
+        };
+        assert_eq!((told(ask(&req, outside)), times.get()), (Err(None), 1));
+    }
+
     #[test]
     fn before_a_call_it_begins_the_call_and_after_it_asks_for_that_call() {
         let pre = request(&input(r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"toolu_01A"}"#));
-        assert_eq!(pre, Some((Request::for_call(Op::Begin, "toolu_01A"), BEGIN_LIMIT)));
+        assert_eq!(pre, Some((codexs(Request::for_call(Op::Begin, "toolu_01A")), BEGIN_LIMIT)));
         for event in ["PostToolUse", "PostToolUseFailure"] {
             let post = request(&input(&format!(r#"{{"hook_event_name":"{event}","tool_use_id":"toolu_01A"}}"#)));
-            assert_eq!(post, Some((Request::for_call(Op::Why, "toolu_01A"), LIMIT)), "{event}");
+            assert_eq!(post, Some((codexs(Request::for_call(Op::Why, "toolu_01A")), LIMIT)), "{event}");
         }
         // No id, or one no agent would give: before, nothing; after, it asks
         // without one.
         assert_eq!(request(&input(r#"{"hook_event_name":"PreToolUse"}"#)), None);
         assert_eq!(request(&input(r#"{"hook_event_name":"PreToolUse","tool_use_id":"a b"}"#)), None);
-        assert_eq!(request(&input(r#"{"hook_event_name":"PostToolUse"}"#)), Some((Request::new(Op::Why), LIMIT)));
-        assert_eq!(request(&Input::default()), Some((Request::new(Op::Why), LIMIT)));
+        assert_eq!(request(&input(r#"{"hook_event_name":"PostToolUse"}"#)), Some((codexs(Request::new(Op::Why)), LIMIT)));
+        assert_eq!(request(&Input::default()), Some((codexs(Request::new(Op::Why)), LIMIT)));
     }
 
     /// Input that is cut short or not JSON is not acted on at all, so a
@@ -212,7 +254,7 @@ mod tests {
         let post = format!(r#"{{"session_id":"s","hook_event_name" : "PostToolUse","tool_use_id":"toolu_01A","tool_response":"{big}"}}"#);
         let input = read_input(post.as_bytes()).expect("asked");
         assert_eq!(input.hook_event_name.as_deref(), Some("PostToolUse"));
-        assert_eq!(request(&input), Some((Request::new(Op::Why), LIMIT)));
+        assert_eq!(request(&input), Some((codexs(Request::new(Op::Why)), LIMIT)));
 
         let pre = format!(r#"{{"hook_event_name":"PreToolUse","tool_use_id":"toolu_01A","tool_input":"{big}"}}"#);
         assert!(read_input(pre.as_bytes()).is_none(), "nothing to mark without an id");
@@ -221,7 +263,7 @@ mod tests {
         let unnamed = format!(r#"{{"event":"PreToolUse","tool_input":"{big}"}}"#);
         assert!(read_input(unnamed.as_bytes()).is_none());
         let unknown = read_input(format!(r#"{{"tool_response":"{big}"}}"#).as_bytes()).expect("asked");
-        assert_eq!(request(&unknown), Some((Request::new(Op::Why), LIMIT)));
+        assert_eq!(request(&unknown), Some((codexs(Request::new(Op::Why)), LIMIT)));
 
         // An input that never ends: the hook stops reading and still asks.
         let endless = br#"{"hook_event_name":"PostToolUseFailure","tool_response":""#.chain(std::io::repeat(b'x'));
@@ -237,11 +279,11 @@ mod tests {
 
     #[test]
     fn the_explanation_goes_to_claude_as_additional_context_for_the_event_that_ran() {
-        let msg = vec!["Guard blocked cat from reading ~/.aws/credentials (rule R-001).".to_owned()];
-        let v: serde_json::Value = serde_json::from_str(&output("PostToolUse", &msg).unwrap()).unwrap();
+        let msg = "Guard blocked cat from reading ~/.aws/credentials (rule R-001).";
+        let v: serde_json::Value = serde_json::from_str(&output("PostToolUse", msg).unwrap()).unwrap();
         assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PostToolUse");
-        assert_eq!(v["hookSpecificOutput"]["additionalContext"], msg[0].as_str());
-        let v: serde_json::Value = serde_json::from_str(&output("", &msg).unwrap()).unwrap();
+        assert_eq!(v["hookSpecificOutput"]["additionalContext"], msg);
+        let v: serde_json::Value = serde_json::from_str(&output("", msg).unwrap()).unwrap();
         assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PostToolUseFailure");
     }
 }

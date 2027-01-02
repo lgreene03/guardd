@@ -532,10 +532,10 @@ impl ClientSide<'_> {
         match self.judge.secret(sets) {
             Ok(Answer::Allowed { .. }) => Ok(()),
             Ok(Answer::Refused { why }) => Err(why),
-            Ok(Answer::Told | Answer::Observed) => Err(format!("Guard refused this call from a session (R-018): guardd-linux did not answer the question. {}", control::hooks::STOP)),
+            Ok(Answer::Told | Answer::Observed) => Err(format!("Guard refused this call from a session (R-018): guardd-linux did not answer the question. {}", control::hooks::UNDECIDED)),
             Err(e) => Err(format!(
                 "Guard refused this call from a session (R-018): {e}; until guardd-linux answers, no session reaches the Secret Service. {}",
-                control::hooks::STOP
+                control::hooks::UNDECIDED
             )),
         }
     }
@@ -1097,6 +1097,10 @@ mod tests {
             send(&mut r.client, &get_secrets(20, item));
             let reply = next_reply(&mut r.client);
             assert_eq!((reply.fields.reply_serial, reply.fields.error_name.as_deref()), (Some(20), Some(filter::ACCESS_DENIED)), "{answer:?}");
+            if answer.is_some() {
+                let said = format!("{:?}", reply.args().unwrap());
+                assert!(said.contains(control::hooks::UNDECIDED) && !said.contains("deliberate"), "a fault is not said to be meant: {said}");
+            }
             assert_eq!(r.daemon.asked.lock().unwrap().clone(), vec![None], "{answer:?}");
             std::thread::sleep(Duration::from_millis(50));
             assert_eq!(r.bus.seen.lock().unwrap().len(), base, "neither a lookup nor GetSecrets reached the bus: {answer:?}");
