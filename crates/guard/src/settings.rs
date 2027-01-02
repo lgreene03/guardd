@@ -21,8 +21,8 @@ pub struct Choice {
     pub name: &'static str,
     pub value: &'static str,
     usual: &'static str,
-    key: &'static str,
-    stored: &'static str,
+    pub(crate) key: &'static str,
+    pub(crate) stored: &'static str,
     pub option: &'static str,
     pub says: &'static str,
 }
@@ -65,7 +65,7 @@ impl Record {
         Record { path, text: std::fs::read_to_string(path).map_err(|e| e.kind()), analyser }
     }
 
-    fn line(&self, key: &str) -> Option<&str> {
+    pub(crate) fn line(&self, key: &str) -> Option<&str> {
         let text = self.text.as_ref().ok()?;
         text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::trim).filter(|v| !v.is_empty())
     }
@@ -189,7 +189,7 @@ pub struct Shown {
     /// Whether it is another account's, so that its option changes nothing
     /// for this one.
     #[serde(skip)]
-    others: bool,
+    pub(crate) others: bool,
 }
 
 /// What `guard get` shows.
@@ -307,6 +307,13 @@ pub fn text(v: &View, only: Option<&str>) -> String {
     if s.others {
         return out;
     }
+    if v.platform == Platform::Linux {
+        out.push_str("To change it:\n");
+        for c in choices(v.platform).iter().filter(|c| c.name == s.name && Some(c.value) != s.value.as_deref()) {
+            out.push_str(&format!("    sudo guard set {} {}\n", c.name, c.value));
+        }
+        return out;
+    }
     let options: Vec<&str> = choices(v.platform).iter().filter(|c| c.name == s.name && Some(c.value) != s.value.as_deref()).map(|c| c.option).collect();
     let options = match options.split_last() {
         Some((last, [])) => (*last).to_owned(),
@@ -315,29 +322,25 @@ pub fn text(v: &View, only: Option<&str>) -> String {
     };
     out.push_str(&format!("To change it, install Guard again with {options}.\n"));
     if s.name == "analyser" {
-        let (turning, level) = match (s.value.as_deref(), v.platform) {
-            (Some("on"), _) => ("off", "decisions"),
-            (_, Platform::MacOs) => ("on", "all, which logs every program started on this Mac"),
-            _ => ("on", "all"),
-        };
+        let (turning, level) = if s.value.as_deref() == Some("on") { ("off", "decisions") } else { ("on", "all, which logs every program started on this Mac") };
         out.push_str(&format!("Turning it {turning} also sets log-detail to {level}, unless you give --log-level too.\n"));
     }
     out
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use control::protocol::{AnalyserStatus, LinuxOutside, LinuxVolumes, NetworkStatus, RecordsStatus};
     use std::collections::BTreeSet;
 
     const BOTH: [Platform; 2] = [Platform::MacOs, Platform::Linux];
-    const LINUX_CONF: &str = "bind_tools=no\nssh_agent=1000\ngit_helper=yes\nnetwork=told\nroot_sockets=told\nvolumes=told\ntraces=refused\ntripwire=told\nanalyse=on\nlog_level=sessions\n";
+    pub(crate) const LINUX_CONF: &str = "bind_tools=no\nssh_agent=1000\ngit_helper=yes\nnetwork=told\nroot_sockets=told\nvolumes=told\ntraces=refused\ntripwire=told\nanalyse=on\nlog_level=sessions\n";
     const MAC_CONF: &str = r#"{"version": 1, "log_level": "decisions", "network": {"network": "told"}, "volumes": {"setting": "told", "own": []},
         "traces": "refused", "tripwire": {"setting": "told"}, "ssh_agent": {"accounts": [{"uid": 501}]}}"#;
 
     /// A daemon on `platform` that reports every setting it can, each usual.
-    fn status(platform: Platform) -> Status {
+    pub(crate) fn status(platform: Platform) -> Status {
         let mut st = linux::tests::status();
         if platform == Platform::Linux {
             let l = st.linux.as_mut().expect("linux");
@@ -354,9 +357,14 @@ mod tests {
         st
     }
 
-    fn record(platform: Platform) -> Record {
+    pub(crate) fn record(platform: Platform) -> Record {
         let (path, text) = if platform == Platform::Linux { (linux::SETUP_CONF, LINUX_CONF) } else { (control::paths::CONFIG, MAC_CONF) };
         Record { path, text: Ok(text.into()), analyser: Some(false) }
+    }
+
+    /// One that the account that asks cannot read.
+    pub(crate) fn unread(platform: Platform) -> Record {
+        Record { text: Err(ErrorKind::PermissionDenied), ..record(platform) }
     }
 
     /// What `guard get` shows for the developer's account.
@@ -364,7 +372,7 @@ mod tests {
         view(platform, st, record, uid(platform), only).expect("shown")
     }
 
-    fn uid(platform: Platform) -> u32 {
+    pub(crate) fn uid(platform: Platform) -> u32 {
         if platform == Platform::Linux { 1000 } else { 501 }
     }
 
@@ -375,7 +383,7 @@ mod tests {
         (text(&v, Some(name)), v.settings.remove(0))
     }
 
-    fn with(platform: Platform, from: &str, to: &str) -> Record {
+    pub(crate) fn with(platform: Platform, from: &str, to: &str) -> Record {
         let r = record(platform);
         let text = r.text.expect("text");
         assert!(text.contains(from), "{from}");
@@ -551,10 +559,14 @@ mod tests {
                 let usual = all.iter().find(|o| o.name == c.name && o.usual == "usual").expect("usual");
                 let head = if c.value == usual.value { format!("{:<12} {}", c.name, c.value) } else { format!("{:<12} {:<10} usual is {}", c.name, c.value, usual.value) };
                 let options = if others.len() > 1 { format!("{} or {}", others[..others.len() - 1].join(", "), others[others.len() - 1]) } else { others[0].to_owned() };
-                let too = match (c.name, c.value, p) {
-                    ("analyser", "on", _) => "Turning it off also sets log-detail to decisions, unless you give --log-level too.\n",
-                    ("analyser", _, Platform::MacOs) => "Turning it on also sets log-detail to all, which logs every program started on this Mac, unless you give --log-level too.\n",
-                    ("analyser", ..) => "Turning it on also sets log-detail to all, unless you give --log-level too.\n",
+                if p == Platform::Linux {
+                    let ways: String = all.iter().filter(|o| o.name == c.name && o.value != c.value).map(|o| format!("    sudo guard set {} {}\n", o.name, o.value)).collect();
+                    assert_eq!(said, format!("{head}\n    {}\nTo change it:\n{ways}", c.says));
+                    continue;
+                }
+                let too = match (c.name, c.value) {
+                    ("analyser", "on") => "Turning it off also sets log-detail to decisions, unless you give --log-level too.\n",
+                    ("analyser", _) => "Turning it on also sets log-detail to all, which logs every program started on this Mac, unless you give --log-level too.\n",
                     _ => "",
                 };
                 assert_eq!(said, format!("{head}\n    {}\nTo change it, install Guard again with {options}.\n{too}", c.says));
@@ -617,7 +629,7 @@ mod tests {
         st.linux.as_mut().expect("linux").outside.as_mut().expect("outside").root_sockets = "some\u{1b}[2J".into();
         let (said, s) = one(p, &st, &record(p), "docker");
         assert!(said.starts_with("docker       some") && !said.contains('\u{1b}') && said.contains("usual is told"), "{said}");
-        assert!(said.contains("    This guard command does not know that value.") && said.ends_with("with --root-sockets told, --root-sockets scripts or --root-sockets all.\n"), "{said}");
+        assert!(said.contains("    This guard command does not know that value.") && said.ends_with("To change it:\n    sudo guard set docker told\n    sudo guard set docker scripts\n    sudo guard set docker all\n"), "{said}");
         assert_eq!((s.says, s.recorded.as_deref()), (None, Some("told")));
         assert_eq!(one(p, &st, &with(p, "ssh_agent=1000", "ssh_agent=dev"), "ssh-agent").1.value.as_deref(), Some("dev"));
     }
@@ -666,7 +678,8 @@ mod tests {
             assert!(other.starts_with("ssh-agent    own        usual is guard\n") && other.ends_with(&format!("    Guard's SSH agent here is for {whose}, not for this account.\n")), "{other}");
             let unmade = show(&with(p, mine, none), uid(p));
             assert!(unmade.starts_with("ssh-agent    own        usual is guard\n") && unmade.contains("could not do so when it was installed"), "{unmade}");
-            assert!(unmade.ends_with("To change it, install Guard again with --ssh-agent.\n"), "{unmade}");
+            let way = if p == Platform::Linux { "To change it:\n    sudo guard set ssh-agent guard\n" } else { "To change it, install Guard again with --ssh-agent.\n" };
+            assert!(unmade.ends_with(way), "{unmade}");
         }
     }
 
@@ -723,5 +736,8 @@ mod tests {
         let v = serde_json::to_value(seen(p, &st, &r, Some("records"))).expect("json");
         let says = choices(p).iter().find(|c| c.name == "records" && c.value == "told").expect("told").says;
         assert_eq!(v, serde_json::json!({"observing": false, "settings": [{"name": "records", "value": "told", "usual": "refused", "says": says, "from": "installer", "notes": []}]}));
+        // guard-setup changes a setting only where it starts so.
+        let p = Platform::Linux;
+        assert!(serde_json::to_string(&seen(p, &status(p), &record(p), None)).expect("json").starts_with("{\"observing\":"));
     }
 }

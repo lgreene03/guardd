@@ -33,6 +33,7 @@ pub mod selftest;
 #[allow(dead_code)]
 #[path = "probe.rs"]
 pub mod probe_run;
+pub mod set;
 pub mod settings;
 pub mod signin;
 pub mod sshagent;

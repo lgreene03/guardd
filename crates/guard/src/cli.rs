@@ -24,6 +24,8 @@ pub enum Command {
     Status { json: bool, daemon: Option<model::Slot> },
     /// The settings, or the one of this name, if there is one.
     Get { name: Option<String>, json: bool },
+    /// One setting to change, and what to.
+    Set { name: String, value: String },
     Log(LogArgs),
     Why { json: bool },
     Allow(AllowArgs),
@@ -61,14 +63,14 @@ pub enum Command {
 }
 
 /// The commands a mistyped name is held against.
-const COMMANDS: [&str; 22] = [
-    "status", "get", "log", "why", "ran", "allow", "revoke", "pause", "resume", "self-test", "exposure", "coverage", "network", "tripwire", "phrase", "canaries", "diagnose", "update", "broker", "notify", "help", "--version",
+const COMMANDS: [&str; 23] = [
+    "status", "get", "set", "log", "why", "ran", "allow", "revoke", "pause", "resume", "self-test", "exposure", "coverage", "network", "tripwire", "phrase", "canaries", "diagnose", "update", "broker", "notify", "help", "--version",
 ];
 
 /// What a name that is no command gets: one line, with the nearest command of
 /// `platform` where one is close.
 pub fn no_such(name: &str, platform: Platform) -> String {
-    let elsewhere = |c: &str| if platform == Platform::Linux { linux::not_on_linux(c).is_some() } else { c == "network" };
+    let elsewhere = |c: &str| if platform == Platform::Linux { linux::not_on_linux(c).is_some() } else { matches!(c, "network" | "set") };
     let typed = name.to_lowercase();
     // Each is nearest by its letters to the command that does the opposite.
     let meant = match typed.as_str() {
@@ -160,6 +162,10 @@ pub fn parse(args: &[String], platform: Platform) -> Result<Command, String> {
         "status" if mac => daemon_flags(rest, STATUS_USAGE).map(|(json, daemon)| Command::Status { json, daemon })?,
         "status" => Command::Status { json: json_flag(rest, "guard status [--json]")?, daemon: None },
         "get" => get_args(rest)?,
+        "set" => match rest {
+            [name, value] if !rest.iter().any(|a| a.starts_with('-')) => Command::Set { name: name.clone(), value: value.clone() },
+            _ => return Err("usage: guard set NAME VALUE".into()),
+        },
         "log" => Command::Log(log_args(rest)?),
         "why" => Command::Why { json: json_flag(rest, "guard why [--json]")? },
         "ran" => ran_args(rest)?,
@@ -246,12 +252,12 @@ impl Command {
     /// only when it is run with `sudo`. A change to what is enforced is not
     /// one: it asks for the password itself (`admin::as_root`), but for a
     /// resume of a paused session on Linux, which the daemon serves to root
-    /// alone (`control::tripwire::RESUME_NOT_ROOT`).
+    /// alone (`control::tripwire::RESUME_NOT_ROOT`), and a setting there.
     pub fn only_as_root(&self, platform: Platform) -> bool {
         match self {
             Command::Log(l) => l.view == LogView::Findings || l.run.is_some(),
             Command::Network { .. } | Command::Ran { .. } => true,
-            Command::TripwireResume(_) => platform == Platform::Linux,
+            Command::TripwireResume(_) | Command::Set { .. } => platform == Platform::Linux,
             _ => false,
         }
     }
@@ -532,7 +538,15 @@ mod tests {
             // A name is held against the settings only once the caller is
             // known to be outside every session.
             assert_eq!(on("get trace", p), Ok(Command::Get { name: Some("trace".into()), json: false }));
-            assert!(!HELP_IN_SESSION.contains("guard get"));
+            assert!(!HELP_IN_SESSION.contains("guard get") && !HELP_IN_SESSION.contains("guard set"));
+            // So is a value, for guard set.
+            let set = on("set trace x", p).unwrap();
+            assert_eq!(set, Command::Set { name: "trace".into(), value: "x".into() });
+            assert_eq!(set.only_as_root(p), p == Platform::Linux);
+            for bad in ["set", "set records", "set records told off", "set records --json", "set --all told"] {
+                assert_eq!(on(bad, p), Err("usage: guard set NAME VALUE".into()), "{bad}");
+                assert_eq!(wrong_in_session(&args(bad), p).as_deref(), Some("\"set\" cannot be run as it was given"));
+            }
             assert!(!on("get", p).unwrap().only_as_root(p));
             assert_eq!(on("reboot", p), Ok(Command::Unknown("reboot".into())));
             assert_eq!((on("why", p), on("why --json", p)), (Ok(Command::Why { json: false }), Ok(Command::Why { json: true })));

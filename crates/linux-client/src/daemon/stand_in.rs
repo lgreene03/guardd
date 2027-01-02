@@ -27,8 +27,10 @@
 
 use super::*;
 
-/// How long it stands in at most, whoever forgot it.
-const LONGEST: Duration = Duration::from_secs(30);
+/// How long it stands in at most, whoever forgot it: longer than the
+/// installer waits for a daemon to start, so that it covers one that hangs
+/// until the one before is back.
+const LONGEST: Duration = Duration::from_secs(180);
 
 /// The words the installer waits for.
 const READY: &str = "standing in for a restart";

@@ -201,6 +201,7 @@ fn linux_command(args: &[String]) -> Result<(), String> {
 fn shared_command(command: Command, rest: &[String], platform: Platform) -> Result<(), String> {
     match command {
         Command::Get { name, json } => get(name.as_deref(), json, platform),
+        Command::Set { name, value } => set(&name, &value, platform),
         Command::Why { json } => why_cmd(json, platform),
         Command::Ran { asked, json } => ran_cmd(&asked, json, platform),
         Command::Version => {
@@ -235,6 +236,33 @@ fn get(name: Option<&str>, json: bool, platform: Platform) -> Result<(), String>
         println!("{}", serde_json::to_string(&v).map_err(|e| e.to_string())?);
     } else {
         print!("{}", settings::text(&v, name));
+    }
+    Ok(())
+}
+
+/// `guard set`, which changes a setting on Linux alone.
+fn set(name: &str, value: &str, platform: Platform) -> Result<(), String> {
+    use guard_cli::{set, settings, sshagent};
+    let st = status()?;
+    let change = match set::plan(platform, &st, &settings::Record::read(platform), sshagent::caller_uid(), name, value)? {
+        set::Plan::Same(said) => {
+            println!("{said}");
+            return Ok(());
+        }
+        set::Plan::Change(c) => c,
+    };
+    print!("{}", change.before);
+    if !admin::is_root() {
+        return Err(format!("This needs an administrator, and nothing has changed yet. Run: sudo guard set {} {}", change.name, change.value));
+    }
+    let mut run = set::command(admin::installed, |k| std::env::var_os(k), change.name, change.value)?;
+    if !run.status().map_err(|e| format!("cannot run {}: {e}", set::SETUP))?.success() {
+        // It has said why.
+        return Err(String::new());
+    }
+    let after = change.after(set::packaged());
+    if !after.is_empty() {
+        println!("{after}");
     }
     Ok(())
 }

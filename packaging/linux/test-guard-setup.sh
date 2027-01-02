@@ -4153,11 +4153,14 @@ si_sandbox() {
 	chmod 755 "$BIN/guardd-linux"
 	standing=no
 	si_ready=yes
-	si_alive=yes
+	si_alive=no
+	si_on=yes
 	systemctl() {
 		echo "systemctl $*" >> "$as_dir/calls"
 		case "$1 $*" in
+		start*"$STAND_IN") si_alive=yes ;;
 		is-active*"$STAND_IN") [ "$si_alive" = yes ] ;;
+		is-active*"$UNIT") [ "$si_on" = yes ] ;;
 		restart*"$UNIT") echo started=an-invocation > "$STARTS" ;;
 		show*) echo an-invocation ;;
 		esac
@@ -4220,9 +4223,60 @@ si_run=$(
 	si_sandbox
 	restart_daemon
 	si_alive=no
-	wait_started
+	wait_started 2>&1
 )
 has "$si_run" "ended before guardd-linux said it started" "one that ended early is said"
+si_run=$(
+	si_sandbox
+	START_WAIT=1
+	start_state() { echo starting; }
+	restart_daemon
+	wait_started > /dev/null
+	: > "$as_dir/calls"
+	# guardd-linux ended meanwhile, and what stands in is still there.
+	si_on=no
+	start_state() { echo started; }
+	restart_daemon
+	wait_started > /dev/null
+	si_calls
+)
+want "$si_run" "restart guardd-linux.service;stop guard-stand-in.service;" "one left standing by a start that failed covers the next, and ends with it"
+si_run=$(
+	si_sandbox
+	START_WAIT=1
+	start_state() { echo starting; }
+	restart_daemon
+	wait_started > /dev/null
+	: > "$as_dir/calls"
+	start_state() { echo started; }
+	mending=back
+	mend > /dev/null
+	si_calls
+)
+want "$si_run" "stop guard-stand-in.service;" "one left standing by a slow start ends once the run ends with guardd-linux started"
+# si_left: an uninstall with one left standing by a start that failed.
+si_left() {
+	un_sandbox
+	: > "$un_dir/standing"
+	systemctl() {
+		case "$*" in
+		"is-active --quiet $STAND_IN") [ -e "$un_dir/standing" ] ;;
+		"stop $STAND_IN")
+			rm "$un_dir/standing"
+			[ ! -e "$UNIT_FILE" ] || [ ! -e "$POLKIT_RULE" ] || [ ! -e "$NOTIFY_FILE" ] || echo "stopped with all else in place"
+			;;
+		*) return 1 ;;
+		esac
+	}
+	runs_program() { [ "$1" = "$BIN/guardd-linux" ] && [ -e "$un_dir/standing" ]; }
+	(cmd_uninstall) 2>&1
+}
+si_run=$(si_left)
+has "$si_run" "stopped with all else in place" "an uninstall stops one left standing before it takes anything away"
+has "$si_run" "Guard is off this machine: it refuses nothing any more" "and only then says that nothing is refused"
+si_longest=$(sed -n 's/^const LONGEST: Duration = Duration::from_secs(\([0-9]*\));$/\1/p' "$here/../../crates/linux-client/src/daemon/stand_in.rs")
+want "$([ "$si_longest" -ge $((START_WAIT + 40)) ] && echo longer)" longer "it lasts longer than a start is waited for, with time for the one before to come back"
+want "$(grep -c "for $si_longest s at most" "$here/../../crates/linux-client/src/config.rs")" 1 "and guardd-linux's help gives the same time"
 
 si_run=$(
 	si_sandbox
@@ -4346,6 +4400,7 @@ md_case() {
 		getent() {
 			case "$*" in
 			passwd) for md_a in "$un_dir"/accounts/*; do echo "${md_a##*/}:x:990:990:$(cat "$md_a"):/:/"; done ;;
+			"passwd 1000" | "passwd dev") [ -e "$un_dir/accounts/1000" ] && echo "dev:x:1000:1000::/home/dev:/bin/sh" ;;
 			"passwd "*) [ -e "$un_dir/accounts/$2" ] && echo "$2:x:990:990:$(cat "$un_dir/accounts/$2"):/:/" ;;
 			*) return 1 ;;
 			esac
@@ -4443,7 +4498,7 @@ has "$md_run" "the Guard that ran before is put back, and runs. Its programs" "a
 has "$md_run" "pid 102; version old
 all as it was" "with all of its files"
 # Every part an upgrade may take away, or put in where there was none.
-md_undo='undo_dns; gone "$BIN/guard-dns"; undo_analyse; undo_agent_of 1000; undo_bus_proxy; gone "$BUS_PROXY_FILE"; gone "$PROFILE"; md_conf network off; md_conf ssh_agent no'
+md_undo='undo_dns; gone "$BIN/guard-dns"; undo_analyse; gone "$BIN/guard-analyse"; undo_agent_of 1000; undo_bus_proxy; gone "$BUS_PROXY_FILE"; gone "$PROFILE"; md_conf network off; md_conf ssh_agent no'
 md_run=$(md_case "$md_ran" "mend_begin; $md_undo; echo 'guardd-linux broken' > \"\$BIN/guardd-linux\"; $md_start")
 want "$(printf '%s\n' "$md_run" | grep '^guard-setup:   - ')" "guard-setup:   - the keys loaded into Guard's SSH agent, which started again: ssh-add, from your own terminal" "one that turned the forwarder, the analyser, the SSH agent and the bus proxy off"
 has "$md_run" "all as it was" "has them back, with their accounts, and each runs and is enabled"
@@ -4803,12 +4858,269 @@ ki_cut=$(ki_box; ki_run --traces off > /dev/null; grep -v '^bind_tools=' "$CONF"
 has "$ki_cut" "is damaged: it records no choice for --bind-tools" "a record cut short stops the install"
 want "$(printf '%s\n' "$ki_cut" | wc -l | tr -d ' ')" 1 "and nothing is written"
 
+echo "== set changes one setting and keeps every other"
+want "$SETTINGS" "$(awk -F '\t' '$1 == "linux" { print $2, $3, $5, $6, $7 }' "$here/../../crates/guard/src/settings.tsv")" "the settings set knows are those of the table on Linux"
+# se_ready: this script as the installed copy, and a guard that answers what
+# answer holds while guardd-linux runs.
+se_ready() {
+	cp "$0" "$BIN/guard-setup"
+	echo '{"observing":false,"settings":[]}' > "$un_dir/answer"
+	printf '#!/bin/sh\n[ "$1 $2" = "get --json" ] && { [ ! -e "%s" ] || grep -q ^started= "%s"; } && cat "%s"\n' "$STARTS" "$STARTS" "$un_dir/answer" > "$BIN/guard"
+	chmod 755 "$BIN/guard"
+	flock() { return 0; }
+	check_programs_installed() { :; }
+}
+# se_set NAME VALUE: set, as dev runs it by sudo; what it said is in said, and
+# the lines of the record that changed are printed, with how it ended if not 0.
+se_set() {
+	se_conf=$(cat "$CONF")
+	(cmd_set "$@") > "$un_dir/said" 2>&1 || echo "exit $?"
+	ki_diff "$se_conf"
+}
+se_said() { sed "s#$un_dir##g" "$un_dir/said"; }
+se_box() {
+	ki_box
+	ki_run > /dev/null
+	se_ready
+	# Every run here writes in the one folder.
+	work_gone() { :; }
+}
+# Every value in the table's order, twice, so that each is set from another
+# with every other setting at its last value.
+se_got=$(
+	se_box
+	printf '%s\n%s\n' "$SETTINGS" "$SETTINGS" | while read -r se_n se_v se_rest; do echo "$se_n $se_v: $(se_set "$se_n" "$se_v")"; done
+)
+want "$se_got" "ssh-agent guard: 
+ssh-agent own: ssh_agent=no~
+git-login guard: 
+git-login own: git_helper=no~
+connections told: 
+connections scripts: network=on~
+connections off: network=off~
+docker told: 
+docker scripts: root_sockets=scripts~
+docker all: root_sockets=all~
+drives told: 
+drives off: volumes=off~
+records refused: 
+records told: traces=told~
+records off: traces=off~
+searching told: 
+searching paused: tripwire=paused~
+searching stopped: tripwire=stopped~
+searching off: tripwire=off~
+analyser on: 
+analyser off: analyse=off~analyse_detectors=~
+log-detail sessions: 
+log-detail decisions: log_level=decisions~
+log-detail all: log_level=all~
+ssh-agent guard: ssh_agent=1000~
+ssh-agent own: ssh_agent=no~
+git-login guard: git_helper=yes~
+git-login own: git_helper=no~
+connections told: network=told~
+connections scripts: network=on~
+connections off: network=off~
+docker told: root_sockets=told~
+docker scripts: root_sockets=scripts~
+docker all: root_sockets=all~
+drives told: volumes=told~
+drives off: volumes=off~
+records refused: traces=refused~
+records told: traces=told~
+records off: traces=off~
+searching told: tripwire=told~
+searching paused: tripwire=paused~
+searching stopped: tripwire=stopped~
+searching off: tripwire=off~
+analyser on: analyse=on~analyse_detectors=discovery_burst=told~
+analyser off: analyse=off~analyse_detectors=~
+log-detail sessions: log_level=sessions~
+log-detail decisions: log_level=decisions~
+log-detail all: log_level=all~" "each setting to each of its values: its own line alone changes"
+want "$(se_box; se_set records told; echo; cat "$un_dir/said")" "traces=told~
+guard-setup: records is told now, and every other setting is kept" "and one line says so"
+want "$(se_box; ki_run --tripwire paused > /dev/null; se_set searching paused; cat "$un_dir/said")" "guard-setup: searching was recorded as paused already. Guard runs with it, and no setting has changed" "one recorded already is put in place all the same, and said"
+se_write() { write_conf "$bind_tools" "$ssh_agent" "$git_helper"; }
+want "$(se_box; install_all() { say "made a thing"; say "NOTE: one thing more"; se_write; }; se_set records told > /dev/null; cat "$un_dir/said")" "guard-setup: NOTE: one thing more
+guard-setup: records is told now, and every other setting is kept" "what the install notes is shown, and not each step of it"
+want "$(se_box; install_all() { command sh -c 'kill -TERM $PPID'; bus_account=1000; se_write; }; se_set records told)" "traces=told~" "a signal does not cut it short"
+want "$(se_box; install_all() { echo "${SUDO_USER:-no one} ${SUDO_UID:-}" > "$un_dir/asked"; bus_account=1000; se_write; }; SUDO_USER=eve SUDO_UID=1001; se_set records told > /dev/null; cat "$un_dir/asked")" "no one " "a change that needs no account is told none"
+# se_git KEY: whether an install with git's login helper on looks at the
+# developer's git settings, where set changes KEY, or with none, by itself.
+se_git() {
+	un_sandbox
+	for se_f in keep_dumps_found groupadd helper_set group_unheld set_no_setid_dumps remove_old_lock; do eval "$se_f() { :; }"; done
+	put() { put_changed=no; }
+	change_gitconfig() { echo "looked at"; }
+	SYSTEMD_SYSCTL=/bin/sh
+	programs=$BIN
+	echo "the helper" > "$GIT_HELPER"
+	[ -z "$1" ] || setting=yes cs_key=$1
+	apply_git_helper | grep -x "looked at"
+}
+want "$(se_git traces)" "" "a change to another setting leaves the developer's git settings alone"
+want "$(se_git git_helper)" "looked at" "one to git-login does not"
+want "$(se_git "")" "looked at" "nor does an install"
+se_late() {
+	install_all() { [ -e "$un_dir/late" ] || { : > "$un_dir/late" && die "a late step failed"; }; bus_account=1000; se_write; }
+	cleanup() { say "NOTE: one thing more" && say "this run ended before its last step" && echo "a word of systemctl's"; } >&2
+}
+want "$(se_box; se_late; se_set records told; se_said)" "exit 1
+guard-setup: NOTE: one thing more
+guard-setup: NOTE: one thing more
+guard-setup: records was not changed: a late step failed. What it was before is back, and Guard runs" "after one that failed, what each run noted as it ended is shown, and nothing else of it"
+has "$(se_box; install_all() { :; }; se_set records told; se_said)" "exit 1
+guard-setup: records is NOT told: /etc/guard-linux/setup.conf records refused" "a value the install did not record is not said to be so"
+want "$(se_box; grep -v "^tripwire=" "$CONF" > "$un_dir/edited"; cat "$un_dir/edited" > "$CONF"; se_set records told; cat "$un_dir/said")" "exit 1
+guard-setup: this Guard was installed by an earlier version, which recorded no tripwire, so changing one setting would settle others too. Nothing was changed: upgrade Guard first" "a record that lacks a setting: nothing is changed"
+
+# se_as SSH_AGENT BUS_ACCOUNT: a record that names these accounts.
+se_as() {
+	sed -e "s/^ssh_agent=.*/ssh_agent=$1/" -e "s/^bus_account=.*/bus_account=$2/" "$CONF" > "$un_dir/edited"
+	cat "$un_dir/edited" > "$CONF"
+}
+want "$(se_box; se_as unnamed ""; printf '%s\n' "$SETTINGS" | grep -v '^ssh-agent' | while read -r se_n se_v se_rest; do se_set "$se_n" "$se_v"; cat "$un_dir/said"; done | grep -e ssh_agent -e bus_account -e "NOT\b")" "" "where the install recorded no account, no other setting names one"
+want "$(se_box; se_as unnamed ""; se_set ssh-agent own)" "ssh_agent=no~" "an SSH agent not made yet is turned off for good"
+want "$(se_box; se_as unnamed ""; se_set ssh-agent guard)" "ssh_agent=1000~" "one is made for the account that asks, and nothing else is its"
+want "$(se_box; se_as no 1000; SUDO_USER=eve SUDO_UID=1001; se_set ssh-agent guard)" "ssh_agent=1001~" "another account that asks has its own made, not the developer's"
+for se_u in 0 "" 1002; do
+	has "$(se_box; se_as no 1000; SUDO_USER="" SUDO_UID=$se_u; se_set ssh-agent guard; se_said)" "exit 1
+guard-setup: no account of yours is known here, so no SSH agent was made and nothing was changed. Run this with sudo from your own account, or name one: sudo /opt/guard/bin/guard-setup ssh-agent enable --user NAME" "asked by uid ${se_u:-none}, no agent is made or said to be"
+done
+want "$(se_box; ki_run --no-git-helper > /dev/null; SUDO_USER=eve SUDO_UID=1001; se_set git-login guard; echo; se_said)" "git_helper=yes~
+guard-setup: git-login is guard now for dev, and every other setting is kept
+guard-setup: for the git of eve, from that account: git config --global credential.helper /opt/guard/bin/git-credential-guard" "git's login helper is said to be for the account it was set up for"
+has "$(se_box; ki_run --no-git-helper > /dev/null; install_all() { se_write; say "warning: the git helper cannot bind yet:"; echo "guard-setup:   why"; say "made a thing"; }; se_set git-login guard; cat "$un_dir/said")" "guard-setup: warning: the git helper cannot bind yet:
+guard-setup:   why
+guard-setup: git-login is guard now" "a helper that cannot work yet is said, and why"
+has "$(grep -n -A 1 "Node.js's flag, for an agent" "$here/guard-setup.sh")" '[ "${setting:-no}" = yes ] || {' "no setting's change touches Node.js's settings or the decoys"
+want "$(se_box; ki_run --analyse off --log-level decisions > /dev/null; se_set analyser on)" "log_level=sessions~analyse=on~analyse_detectors=discovery_burst=told~" "the analyser turned on has the log keep what it reads"
+want "$(se_box; ki_run --log-level all --tripwire paused > /dev/null; se_set analyser off)" "analyse=off~analyse_detectors=~" "and turned off leaves the log as it was"
+# se_no ANSWER NAME VALUE: what set says where guard get answers ANSWER, and
+# whether the record is as it was.
+se_no() {
+	(
+		se_box
+		printf '%s\n' "$1" > "$un_dir/answer"
+		shift
+		se_set "$@"
+		sed "s#$un_dir##g" "$un_dir/said"
+	)
+}
+for se_a in '{"hidden":"This runs inside a session, where the settings of Guard are not shown.","settings":[]}' ''; do
+	for se_v in "records off" "x y"; do
+		want "$(se_no "$se_a" $se_v)" "exit 1
+guard-setup: Guard changes no setting from inside a session, nor while it is not running, so nothing was changed. Run this from your own terminal" "root in a session, or what may be one, changes nothing: $se_v, answered ${se_a:-nothing}"
+	done
+done
+se_open='{"observing":false}'
+want "$(id() { echo 1000; }; se_box; id() { echo 1000; }; se_set records off; cat "$un_dir/said")" "exit 1
+guard-setup: run as root, through sudo" "an account that is not root changes nothing"
+has "$(se_no "$se_open" records on)" "records takes no value on" "a value it does not take is refused, with nothing changed"
+has "$(se_no "$se_open" trace off)" "trace takes no value off" "and a name it does not know"
+has "$(se_no "$se_open" records)" "set takes a NAME and a VALUE" "and one with no value"
+has "$(se_box; echo x >> "$BIN/guard-setup"; se_set records off; cat "$un_dir/said")" "run the installed copy" "another copy than the installed one changes nothing"
+has "$(se_box; flock() { return 1; }; se_set records off; cat "$un_dir/said")" "another setting is being changed, so nothing was changed" "two changes at once: the second is refused"
+want "$(se_box; flock() { command ls -l "$SET_LOCK" | cut -c1-10 > "$un_dir/lock"; }; se_set records off > /dev/null; cat "$un_dir/lock")" "-rw-------" "what is locked is a file only root can open, so no one else holds the lock"
+# se_from: the folder set takes the programs from.
+se_from() {
+	cmd_install() { echo "$2" > "$un_dir/from"; }
+	se_set records off > /dev/null
+	sed "s#$un_dir##g" "$un_dir/from"
+}
+want "$(se_box; se_from)" /opt/guard/bin "the programs are those installed"
+want "$(se_box; mkdir -p "${PACKAGE_RECORD%/*}" "${PACKAGE_SETUP%/*}"; : > "$PACKAGE_RECORD"; cp "$0" "$PACKAGE_SETUP"; se_from)" /usr/lib/guard "or the package's, which hold what a part turned off took away"
+want "$(se_box; mkdir -p "${PACKAGE_RECORD%/*}" "${PACKAGE_SETUP%/*}"; : > "$PACKAGE_RECORD"; echo x > "$PACKAGE_SETUP"; se_from)" /opt/guard/bin "but not those of another version"
+want "$(un_sandbox; programs=$BIN; check_programs_installed() { echo "the installed ones'"; }; check_programs)" "the installed ones'" "which are checked as installed, not as built"
+
+echo "== set, with a guardd-linux that does not start, or with nothing to stand in for it"
+# se_md: an install over the stand-in machine of md_case, whose guardd-linux
+# does not start with the tripwire paused.
+se_md() {
+	for se_f in preflight_install say_lacks check_programs check_analyse check_places check_handlers find_developer note_before package_record last_screen; do eval "$se_f() { :; }"; done
+	from_ssh_why() { :; }
+	se_ready
+	# The developer's account, whose SSH agent the record names.
+	: > "$un_dir/accounts/1000"
+	se_bad=broken
+	md_word() { if [ -e "$un_dir/stuck" ] || grep -q "tripwire paused" "$UNIT_FILE"; then echo "$se_bad"; else echo old; fi; }
+	# With the file late there, one that fails once its guardd-linux runs.
+	install_all() {
+		bus_account=$(conf_value bus_account)
+		[ "${dev_named:-no}" != yes ] || bus_account=$dev_uid
+		make_work
+		mend_begin
+		mend_choosing=yes
+		write_conf "$bind_tools" "$ssh_agent" "$git_helper"
+		if [ "$git_helper" = no ]; then
+			rm -f "$GIT_HELPER"
+		else
+			[ "$(cat "$programs/git-credential-guard")" = "the helper" ] || die "no git-credential-guard in $programs"
+		fi
+		printf '# %s\nExecStart=guardd-linux --starts-file x\n# tripwire %s\n' "$MARK_TEXT" "$tripwire" > "$work/unit"
+		cmp -s "$work/unit" "$UNIT_FILE" || {
+			put "$work/unit" "$UNIT_FILE"
+			restart_daemon || die "cannot start $UNIT"
+			wait_started
+			case $? in
+			0) ;;
+			2) die "guardd-linux is alive, but has not said within $START_WAIT s that it started" ;;
+			*) die "guardd-linux did not start; its last words are above. And more" ;;
+			esac
+		}
+		[ ! -e "$un_dir/late" ] || { rm "$un_dir/late" && die "a late step failed"; }
+		mending=no
+	}
+	SUDO_USER=dev SUDO_UID=1000
+	(cmd_install --programs "$BIN") > "$un_dir/first" 2>&1 || cat "$un_dir/first"
+	: > "$md_calls"
+}
+se_run=$(md_case "$md_ran; se_md" "cmd_set searching stopped; exit 0")
+has "$se_run" "guard-setup: searching is stopped now, and every other setting is kept
+restart guardd-linux.service
+runs: " "a value it starts with: one restart, and it runs"
+se_run=$(md_case "$md_ran; se_md" "cmd_set searching paused")
+has "$se_run" "guard-setup: searching was not changed: Guard did not start with it. What it was before is back, and Guard runs. journalctl -u guardd-linux has its last words
+restart guardd-linux.service
+restart guardd-linux.service
+runs: " "a value it does not start with: the one before is back, and said"
+has "$se_run" "all as it was" "with every file and service as it was"
+se_run=$(md_case "$md_ran; se_md" "se_bad=slow; cmd_set searching paused")
+has "$se_run" "guard-setup: searching was not changed: Guard did not start with it. What it was before is back, and Guard runs" "one that hangs with it is not left to hang"
+has "$se_run" "all as it was" "and every file and service is as it was"
+se_run=$(md_case "$md_ran; se_md; (undo_agent_of 1000) > /dev/null; md_conf ssh_agent unnamed; md_conf bus_account ''; : > \"\$md_calls\"" "cmd_set searching paused")
+has "$se_run" "What it was before is back, and Guard runs" "with no account recorded the value before is back, and no false alarm given"
+has "$se_run" "all as it was" "and no account is recorded"
+se_run=$(md_case "$md_ran; se_md" ": > \"\$un_dir/late\"; cmd_set searching stopped")
+has "$se_run" "guard-setup: searching was not changed: a late step failed. What it was before is back, and Guard runs" "a step that fails once Guard runs with the new value: the one before is back too"
+has "$se_run" "all as it was" "recorded, and in guardd-linux's unit"
+se_model='md_conf analyse on; md_conf analyse_model m; md_conf analyse_server_user llm; md_conf analyse_server_sha256 $(printf %064d 0); md_conf analyse_detectors staging=told'
+has "$(md_case "$md_ran; se_md; $se_model" ": > \"\$un_dir/late\"; cmd_set analyser off")" "all as it was" "the analyser put back has its model and its detectors' states again"
+se_run=$(md_case "$md_ran; se_md; md_conf git_helper yes; echo \"the helper\" > \"\$GIT_HELPER\"" ": > \"\$un_dir/late\"; (cmd_set git-login own); cat \"\$GIT_HELPER\"; exit 0")
+has "$se_run" "What it was before is back, and Guard runs
+the helper" "git's login helper, whose program a folder's install has nowhere else, is back after a change that failed"
+has "$se_run" "all as it was" "and recorded as it was"
+se_gone='printf "#!/bin/sh\necho --stand-in\n" > "$BIN/guardd-linux"; chmod 755 "$BIN/guardd-linux"; stand_in_start() { standing=yes; }'
+has "$(md_case "$md_ran; se_md; $se_gone" "cmd_set searching paused")" "guard-setup: NOTE: what stood in for guardd-linux ended before guardd-linux said it started, so a session's reads may have been let through for a moment
+guard-setup: searching was not changed: Guard did not start with it. What it was before is back" "a moment that went unguarded while the one before came back is said"
+se_run=$(md_case "$md_ran; se_md" ": > \"\$un_dir/stuck\"; cmd_set searching paused")
+has "$se_run" "HAS NOT STARTED AGAIN" "one that does not start with the one before either: what was said is shown"
+has "$se_run" "guard-setup: searching MAY NOT BE AS IT WAS, AND GUARD MAY BE OFF: what was tried is above, and guard status says what runs" "and nothing says that it is back"
+se_alone='printf "#!/bin/sh\necho --stand-in\n" > "$BIN/guardd-linux"; chmod 755 "$BIN/guardd-linux"; stand_in_start() { return 1; }; stand_in_end() { :; }'
+se_run=$(md_case "$md_ran; se_md; $se_alone" "cmd_set searching stopped")
+has "$se_run" "guard-setup: searching was not changed: Guard could not keep your files protected while it restarts, so it did not restart. What it was before is back, and Guard runs. To change it all the same, install Guard again with --tripwire stopped" "with nothing to stand in for it, nothing is restarted"
+md_no "$se_run" '^restart' "so that no moment goes unguarded"
+has "$se_run" "all as it was" "and every file is as it was"
+has "$(md_case "$md_ran; se_md; $se_alone" "cmd_install --programs \"\$BIN\" --tripwire stopped; exit 0")" "NOTE: nothing could stand in for guardd-linux" "where an install goes on, and says so"
+
 echo "== whose settings an upgrade keeps"
 # ud_case UID ARGS...: an upgrade that eve, 1001, runs by sudo of an install
 # that recorded UID, dev's being 1000: whom it names as the developer, whose
 # bus proxy is heard and whose Node.js is set, by install_all's own lines for
 # the last two.
-ud_lines=$(sed -n '/^install_all() {$/,/^}$/p' "$here/guard-setup.sh" | grep -e 'ia_bus_' -e '^	node_flag ')
+ud_lines=$(sed -n '/^install_all() {$/,/^}$/p' "$here/guard-setup.sh" | grep -e 'ia_bus_' -e '^	*node_flag ')
 ud_case() {
 	(
 		un_sandbox

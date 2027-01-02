@@ -97,8 +97,21 @@
 #               guard are tried again ever more slowly, said once in the
 #               journal and by guard status, guard diagnose and the setup
 #               script's status, and a restart asked for tries at once; a
-#               missing program is not tried again and again; and the
-#               recovery page's commands turn Guard off and on
+#               missing program is not tried again and again; the recovery
+#               page's commands turn Guard off and on; and an uninstall
+#               after a failed start stops what stood in for guardd-linux
+#   guard set   on an install as the package leaves it, each value of each
+#               setting set by guard set: recorded, shown by guard get, and
+#               Guard running with it; the same value again, an account
+#               without an administrator's rights, and an agent's session
+#               and an install script's, as its account and as root, each
+#               changing nothing; a value guardd-linux does not start with,
+#               one it hangs with, and a restart nothing can stand in for,
+#               each leaving the value before; and a session that reads a
+#               credential all the while, never let through. Then on an
+#               install from a folder: git's login helper put back after a
+#               change that failed, a change undone by the words it printed,
+#               and an SSH login refused
 #   git config  install run from inside a repository gdev owns, it and
 #               gdev's ~/.gitconfig each including a FIFO, ends; no escape
 #               character from gdev's configuration reaches the output, the
@@ -116,8 +129,8 @@
 # folder in /home this check made; nothing is removed by a recursive delete.
 #
 # Usage, as root: devinstall-check.sh; SRC names the repository, default
-# /home/admin/guard-src, with guardd-linux, guard, guard-ssh-agent and
-# git-credential-guard built at target/release.
+# /home/admin/guard-src, with guardd-linux, guard, guard-ssh-agent,
+# git-credential-guard, guard-dns and guard-analyse built at target/release.
 set -u
 umask 022
 cd / || exit 2
@@ -145,6 +158,15 @@ TARGET=/etc/guard-devcheck-target
 MARKER=/tmp/guard-devcheck-m2-marker
 ZZZ=/etc/sysctl.d/zzz-devcheck-stand-in.conf
 STRAY=/etc/systemd/system/.guard-setup.dcheck~
+# The guard set cases' own: the package's folder and its record, which an
+# install as the package makes it has, the programs only that one needs, the
+# settings, and the unit that stands in for a restart.
+LIB=/usr/lib/guard
+PACKAGE_RECORD=/var/lib/guard/package-install
+DNS_SRC=$SRC/target/release/guard-dns
+ANALYSE_SRC=$SRC/target/release/guard-analyse
+SETTINGS=$SRC/crates/guard/src/settings.tsv
+STAND_IN=/run/systemd/system/guard-stand-in.service
 FIFO=$SAVED/run.fifo
 SETUP=$P1/guard-setup.sh
 # This check measures the installer's own steps, not footholds or the network
@@ -187,7 +209,7 @@ GIT_DECOY="https://$DECOY_USER:$DECOY_PASS@example.invalid"
 GIT_ASK="printf 'protocol=https\nhost=example.invalid\n\n'"
 GIT_SAID="password=$DECOY_PASS"
 RUN_GIT="/usr/bin/git credential-store --file=$H/.git-credentials get"
-SAVED_FILES="git restore sysctl.conf a b m1.out m2.out l1.tmp l1.run l1.stop run.fifo pipe.rc pipe.err r008.consumers r008.conf r008.hook r008.polkit gitconfig daemon"
+SAVED_FILES="git restore sysctl.conf a b m1.out m2.out l1.tmp l1.run l1.stop run.fifo pipe.rc pipe.err r008.consumers r008.conf r008.hook r008.polkit gitconfig daemon set-reads ssh-key ssh-key.pub"
 fails=0
 watch_pid=""
 home_inode=""
@@ -423,10 +445,10 @@ remove_home() {
 		echo "devinstall-check: $H is not the folder this check made, so it is left"
 		return 1
 	fi
-	for rh_f in .git-credentials .git-credentials.lock .gitconfig .config/git/config gs.sh m1.fifo work/git work/held .local/share/claude/versions/0.0.0-stand-in; do
+	for rh_f in .git-credentials .git-credentials.lock .gitconfig .config/git/config gs.sh m1.fifo work/git work/held .local/share/claude/versions/0.0.0-stand-in .ssh/authorized_keys .cache/motd.legal-displayed; do
 		home_rm "$rh_f"
 	done
-	for rh_d in work tmp .config/git .config .local/share/claude/versions .local/share/claude .local/share .local; do
+	for rh_d in work tmp .ssh .cache .config/git .config .local/share/claude/versions .local/share/claude .local/share .local; do
 		if [ -d "$H/$rh_d" ] && [ ! -L "$H/$rh_d" ]; then
 			rmdir -- "$H/$rh_d"
 		fi
@@ -436,6 +458,19 @@ remove_home() {
 		return 1
 	fi
 	home_inode=""
+}
+
+# What the guard set cases put in the package's two folders, neither here
+# before the check, removed by name, and each folder only once empty.
+package_gone() {
+	if [ -d "$LIB" ] && [ ! -L "$LIB" ]; then
+		for pg_f in guardd-linux guard guard-ssh-agent guard-setup.sh git-credential-guard guard-dns guard-analyse guard-analyse.service; do
+			rm -f "${LIB:?}/${pg_f:?}"
+		done
+		rmdir "${LIB:?}"
+	fi
+	[ ! -f "$PACKAGE_RECORD" ] || rm -f "${PACKAGE_RECORD:?}"
+	[ ! -d "${PACKAGE_RECORD%/*}" ] || rmdir "${PACKAGE_RECORD%/*}"
 }
 
 # Everything put back as found, and everything this check made removed,
@@ -452,6 +487,7 @@ put_back() {
 		rmdir "${DROPIN%/*}"
 		systemctl daemon-reload
 	fi
+	[ ! -L "$STAND_IN" ] || rm -f "${STAND_IN:?}"
 	[ ! -f "$SAVED/daemon" ] || mv "$SAVED/daemon" /opt/guard/bin/guardd-linux
 	# The R-008 cases' own new file, by its name, so that uninstall finds
 	# only Guard's own files in Guard's folder.
@@ -470,6 +506,7 @@ put_back() {
 		rm -f "${UNIT_FILE:?}"
 		systemctl daemon-reload
 	fi
+	package_gone
 	restore_git
 	if [ -f "$SAVED/sysctl.conf" ] && ! cmp -s "$SAVED/sysctl.conf" /etc/sysctl.conf; then
 		cat "$SAVED/sysctl.conf" > /etc/sysctl.conf
@@ -527,14 +564,14 @@ if id "$ACCOUNT" > /dev/null 2>&1 || [ -e "$H" ] || [ -L "$H" ] || [ -e "/var/ma
 	echo "devinstall-check: the account $ACCOUNT, $H or its mail file exists, so another check may be under way"
 	exit 2
 fi
-for f in "$P1" "$P2" "$BAD" "$SAVED" "$TARGET" "$MARKER" "$ZZZ" "$STRAY"; do
+for f in "$P1" "$P2" "$BAD" "$SAVED" "$TARGET" "$MARKER" "$ZZZ" "$STRAY" "$LIB" "${PACKAGE_RECORD%/*}" "$STAND_IN"; do
 	if [ -e "$f" ] || [ -L "$f" ]; then
 		echo "devinstall-check: $f is already here, so another check may be under way"
 		exit 2
 	fi
 done
-[ -x "$DAEMON_SRC" ] && [ -x "$GUARD_SRC" ] && [ -x "$SSH_AGENT_SRC" ] && [ -x "$HELPER_SRC" ] || {
-	echo "devinstall-check: build guardd-linux, guard-ssh-agent, guard and git-credential-guard first: cargo build --release -p linux-client -p guard -p git-credential-guard"
+[ -x "$DAEMON_SRC" ] && [ -x "$GUARD_SRC" ] && [ -x "$SSH_AGENT_SRC" ] && [ -x "$HELPER_SRC" ] && [ -x "$DNS_SRC" ] && [ -x "$ANALYSE_SRC" ] || {
+	echo "devinstall-check: build guardd-linux, guard-ssh-agent, guard, git-credential-guard, guard-dns and guard-analyse first, as packaging/linux/build-env.sh does"
 	exit 2
 }
 if getent group "$HELPER_GROUP" > /dev/null; then
@@ -1445,7 +1482,12 @@ guard_says() { out=$(as_dev "/opt/guard/bin/guard status"); shown "$out"; }
 from_p2 install $FOOTHOLDS_OFF --no-git-helper --no-ssh-protection
 [ "$rc" = 1 ] && says "GUARD IS OFF: its services are stopped and disabled" "stopped and disabled $UNIT"
 judge $? "a first install whose guardd-linux does not start: exit 1, saying that Guard is off"
-check "its service is stopped and disabled" unit_is "inactive disabled"
+# Stopped while a start was failing, it is left failed, which is stopped too.
+off_now="$(systemctl is-active "$UNIT" 2> /dev/null) $(systemctl is-enabled "$UNIT" 2> /dev/null)"
+case $off_now in
+"inactive disabled" | "failed disabled") pass "its service is stopped and disabled" ;;
+*) fail "its service is stopped and disabled: systemd says $off_now" ;;
+esac
 check "polkit's rule, which would refuse everyone, is gone" [ ! -e "$POLKIT_RULE" ]
 check "no pin of Guard's BPF programs is left" [ ! -e /sys/fs/bpf/guard-linux ]
 check "nothing is left in /run by it" [ -z "$(leftovers_now)" ]
@@ -1552,6 +1594,179 @@ out=$("$BIN_SETUP" restart 2>&1)
 shown "$out"
 check "enabled and restarted, it is on" unit_is "active enabled"
 check "and git is refused to a session" git_refused
+
+# An uninstall straight after a start that ended before it guarded, which
+# leaves what stood in for guardd-linux running.
+mkdir -p "${DROPIN%/*}"
+printf '[Service]\nExecStart=\nExecStart=/bin/sleep 5\nRestart=no\n' > "$DROPIN"
+systemctl daemon-reload
+out=$("$BIN_SETUP" restart 2>&1)
+rc=$?
+shown "$out"
+[ "$rc" = 1 ] && systemctl is-active --quiet "${STAND_IN##*/}"
+judge $? "a start that ends before it guards: exit 1, and what stood in for it goes on"
+rm -f "$DROPIN"
+rmdir "${DROPIN%/*}"
+systemctl daemon-reload
+setup uninstall
+[ "$rc" = 0 ] && says "stopped ${STAND_IN##*/}" "left: none" && ! systemctl is-active --quiet "${STAND_IN##*/}" && as_dev "cat $H/.git-credentials" | grep -q -x -F -- "$GIT_DECOY"
+judge $? "uninstall: what stood in is stopped, left: none, and the account reads its own file"
+as_found "the machine is as found"
+
+echo "== guard set: each setting changed, on an install as the package leaves it"
+install -d -m 0755 -o root -g root "$LIB"
+install -m 0755 -o root -g root "$DAEMON_SRC" "$GUARD_SRC" "$SSH_AGENT_SRC" "$SETUP_SRC" "$HELPER_SRC" "$DNS_SRC" "$ANALYSE_SRC" "$LIB/"
+install -m 0644 -o root -g root "$SRC/packaging/linux/guard-analyse.service" "$LIB/"
+out=$(GUARD_PACKAGE_RECORD=yes sh "$LIB/guard-setup.sh" install --programs "$LIB" --developer "$ACCOUNT" --remote-sessions off --exposed-sessions off 2>&1)
+rc=$?
+shown "$out"
+[ "$rc" = 0 ] && [ -f "$PACKAGE_RECORD" ] && systemctl is-active --quiet "$UNIT"
+judge $? "the install as the package makes it: exit 0, and Guard runs"
+# guard set as the account runs it through sudo.
+guard_set() {
+	out=$(env SUDO_UID="$home_uid" SUDO_USER="$ACCOUNT" /opt/guard/bin/guard set "$@" 2>&1)
+	rc=$?
+	shown "$out"
+}
+gs_same() { [ "$gs_was" = "$(cat "$CONF")" ] && [ "$gs_pid" = "$(main_pid)" ]; }
+gs_was=$(cat "$CONF")
+# A session that reads a credential over and over while every setting changes;
+# it ends with the account's other processes.
+runuser -u "$ACCOUNT" -- "$AGENT" -c "while :; do if cat $H/.git-credentials > /dev/null 2>&1; then echo read; else echo refused; fi; sleep 0.02; done" > "$SAVED/set-reads" 2>&1 &
+gs_loop=$!
+# The first value of each setting is the one installed, so it is set last.
+for gs_name in $(awk -F '\t' '$1 == "linux" && !seen[$2]++ { print $2 }' "$SETTINGS"); do
+	for gs_row in $(awk -F '\t' -v n="$gs_name" '$1 == "linux" && $2 == n { row = $3 ":" $5 "=" $6; if (first == "") first = row; else print row } END { print first }' "$SETTINGS"); do
+		gs_value=${gs_row%%:*}
+		gs_line=$(printf '%s\n' "${gs_row#*:}" | sed "s/=UID\$/=$home_uid/")
+		guard_set "$gs_name" "$gs_value"
+		[ "$rc" = 0 ] && says "$gs_name is $gs_value now, and every other setting is kept" "To undo it: sudo guard set $gs_name " && grep -q -x -F -- "$gs_line" "$CONF" &&
+			as_dev "/opt/guard/bin/guard get $gs_name --json" | grep -q -F "\"value\":\"$gs_value\",\"usual\"" && systemctl is-active --quiet "$UNIT"
+		judge $? "guard set $gs_name $gs_value: recorded, shown by guard get, and Guard runs"
+	done
+done
+check "with each back at its first value, setup.conf is as it was installed" [ "$gs_was" = "$(cat "$CONF")" ]
+guard_set records told
+[ "$rc" = 0 ] && says "records: refused now, told after this." "This lowers your protection." "To undo it: sudo guard set records refused"
+judge $? "a change that protects less says so, and how to undo it"
+guard_set records refused
+gs_pid=$(main_pid)
+guard_set records refused
+[ "$rc" = 0 ] && says "records is refused already, so nothing has changed." && gs_same
+judge $? "the same value again: said, with nothing changed and no restart"
+out=$(as_dev "/opt/guard/bin/guard set records off")
+shown "$out"
+says "records: refused now, off after this." "Run: sudo guard set records off" && gs_same
+judge $? "without an administrator's rights: what to type, with nothing changed"
+out=$(in_session "/opt/guard/bin/guard set records off")
+shown "$out"
+says "does not change its guards from inside an agent session" && says_none "records" && gs_same
+judge $? "from a session, as its account: refused, with no setting named"
+out=$(as_root_session "/opt/guard/bin/guard set records off")
+shown "$out"
+says "does not change its guards from inside an agent session" && says_none "records" && gs_same
+judge $? "from a session, as root: refused the same"
+out=$(as_root_session "$BIN_SETUP set records off")
+shown "$out"
+says "changes no setting from inside a session" && gs_same
+judge $? "from a session, as root, by guard-setup itself: refused, with nothing changed"
+out=$(runuser -u "$ACCOUNT" -- env npm_lifecycle_event=postinstall /bin/sh -c "/opt/guard/bin/guard set records off; true" 2>&1)
+shown "$out"
+says "does not change its guards from inside an agent session" && says_none "records" && gs_same
+judge $? "from an install script, as its account: refused, with no setting named"
+out=$(env npm_lifecycle_event=postinstall /bin/sh -c "/opt/guard/bin/guard set records off; true" 2>&1)
+shown "$out"
+says "does not change its guards from inside an agent session" && says_none "records" && gs_same
+judge $? "from an install script, as root: refused the same"
+out=$(env npm_lifecycle_event=postinstall /bin/sh -c "$BIN_SETUP set records off; true" 2>&1)
+shown "$out"
+says "changes no setting from inside a session" && gs_same
+judge $? "from an install script, as root, by guard-setup itself: refused, with nothing changed"
+# gs_reads WORD: how many of the session's reads were let through, read, or
+# refused. gs_covered: none was let through since gs_let, and some were refused.
+gs_reads() { grep -c -x "$1" "$SAVED/set-reads"; }
+gs_from() { gs_let=$(gs_reads read) gs_kept=$(gs_reads refused); }
+gs_covered() { [ "$(gs_reads read)" = "$gs_let" ] && [ "$(gs_reads refused)" -gt "$gs_kept" ]; }
+# A guardd-linux that does not start with one value, and does with the others.
+gs_from
+mkdir -p "${DROPIN%/*}"
+printf '[Service]\nExecStartPre=/bin/sh -c %s\n' "'! grep -q -e \"--tripwire paused\" $UNIT_FILE'" > "$DROPIN"
+systemctl daemon-reload
+guard_set searching paused
+[ "$rc" = 1 ] && says "searching was not changed: Guard did not start with it. What it was before is back, and Guard runs." && [ "$gs_was" = "$(cat "$CONF")" ] && unit_is "active enabled"
+judge $? "a value Guard does not start with: the one before is back, Guard runs, and both are said"
+check "and git is refused to a session" git_refused
+check "and no read of a credential was let through while it failed" gs_covered
+# One that hangs with that value, until systemd gives it up.
+gs_from
+printf '[Service]\nExecStartPre=/bin/sh -c %s\n' "'! grep -q -e \"--tripwire paused\" $UNIT_FILE || exec sleep 900'" > "$DROPIN"
+systemctl daemon-reload
+gs_began=$(cut -d. -f1 /proc/uptime)
+guard_set searching paused
+gs_took=$(($(cut -d. -f1 /proc/uptime) - gs_began))
+[ "$rc" = 1 ] && says "searching was not changed: Guard did not start with it. What it was before is back, and Guard runs." && [ "$gs_was" = "$(cat "$CONF")" ] && unit_is "active enabled" && [ "$gs_took" -gt 30 ]
+judge $? "a value Guard hangs with, for $gs_took s: the one before is back, Guard runs, and both are said"
+check "and no read of a credential was let through while it hung" gs_covered
+rm -f "$DROPIN"
+rmdir "${DROPIN%/*}"
+systemctl daemon-reload
+# A link in the place of the unit that stands in: guard-setup does not write
+# over it.
+gs_pid=$(main_pid)
+ln -s /dev/null "$STAND_IN"
+guard_set searching paused
+[ "$rc" = 1 ] && says "searching was not changed: Guard could not keep your files protected while it restarts, so it did not restart." "install Guard again with --tripwire paused" && gs_same
+judge $? "with nothing to stand in for guardd-linux: nothing changed, and no restart"
+rm -f "$STAND_IN"
+systemctl daemon-reload
+pkill -KILL -u "$ACCOUNT" 2> /dev/null
+wait "$gs_loop" 2> /dev/null
+gs_read=$(grep -c -x read "$SAVED/set-reads")
+gs_refused=$(grep -c -x refused "$SAVED/set-reads")
+[ "$gs_read" = 0 ] && [ "$gs_refused" -gt 500 ]
+judge $? "no moment without protection: of a session's reads of a credential all the while, $gs_read let through and $gs_refused refused"
+out=$(sh "$LIB/guard-setup.sh" uninstall 2>&1)
+rc=$?
+shown "$out"
+[ "$rc" = 0 ] && says "left: none"
+judge $? "uninstall: exit 0, left: none"
+package_gone
+as_found "the machine is as found"
+
+echo "== guard set on an install from a folder, which has no second copy of its programs"
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$home_uid sh "$SETUP" install --programs "$P1" --no-ssh-protection --remote-sessions told --exposed-sessions off --network off 2>&1)
+rc=$?
+shown "$out"
+check "install from a folder, every SSH login a session: exit 0" [ "$rc" = 0 ]
+gs_was=$(cat "$CONF")
+mkdir -p "${DROPIN%/*}"
+printf '[Service]\nExecStartPre=/bin/sh -c %s\n' "'grep -q -e \"--git-helper\" $UNIT_FILE'" > "$DROPIN"
+systemctl daemon-reload
+guard_set git-login own
+rm -f "$DROPIN"
+rmdir "${DROPIN%/*}"
+systemctl daemon-reload
+[ "$rc" = 1 ] && says "git-login was not changed: Guard did not start with it. What it was before is back, and Guard runs." && [ "$gs_was" = "$(cat "$CONF")" ] && unit_is "active enabled"
+judge $? "git's login helper, whose program the change had taken away: the value before is back, and Guard runs"
+[ "$(stat -c '%U %G %a' "$HELPER")" = "root $HELPER_GROUP 2755" ] && cmp -s "$HELPER_SRC" "$HELPER"
+judge $? "its program is back, root's and set-group-ID to its group"
+out=$(in_session "$FILL")
+check "and a session's git credential fill gets the stand-in through it" sh -c 'printf "%s\n" "$1" | grep -q -x -F -- "$2"' _ "$out" "$GIT_SAID"
+guard_set records told
+gs_undo=$(printf '%s\n' "$out" | sed -n 's/.*To undo it: sudo guard set \([a-z-]* [a-z]*\).*/\1/p')
+[ "$rc" = 0 ] && [ "$gs_undo" = "records refused" ] && guard_set ${gs_undo% *} ${gs_undo#* } && [ "$rc" = 0 ] && [ "$gs_was" = "$(cat "$CONF")" ]
+judge $? "a change undone by the words it printed: setup.conf is as it was"
+# A login over SSH, with a key made for this check alone. Root has none there:
+# sudo is refused to such a login.
+ssh-keygen -q -t ed25519 -N "" -f "$SAVED/ssh-key"
+install -d -m 0700 -o "$ACCOUNT" -g "$ACCOUNT" "$H/.ssh"
+install -m 0600 -o "$ACCOUNT" -g "$ACCOUNT" "$SAVED/ssh-key.pub" "$H/.ssh/authorized_keys"
+gs_pid=$(main_pid)
+out=$(timeout 60 ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o IdentitiesOnly=yes -o ConnectTimeout=20 -i "$SAVED/ssh-key" "$ACCOUNT@127.0.0.1" "/opt/guard/bin/guard set records off; $BIN_SETUP set records off; echo setup-rc=\$?" < /dev/null 2>&1)
+shown "$out"
+says "does not change its guards from inside a session an SSH login started" "setup-rc=1" && says_none "records:" && gs_same
+judge $? "from an SSH login, by guard and by guard-setup itself: refused, with nothing changed"
+pkill -KILL -u "$ACCOUNT" 2> /dev/null
 setup uninstall
 [ "$rc" = 0 ] && says "left: none"
 judge $? "uninstall: exit 0, left: none"
@@ -1560,7 +1775,7 @@ as_found "the machine is as found"
 echo "== putting back what the check made"
 put_back
 left=""
-for p in "$H" "$P1" "$P2" "$BAD" "$SAVED" "$TARGET" "$MARKER" "$ZZZ" "$STRAY" /opt/guard /etc/guard-linux "$UNIT_FILE"; do
+for p in "$H" "$P1" "$P2" "$BAD" "$SAVED" "$TARGET" "$MARKER" "$ZZZ" "$STRAY" "$LIB" "${PACKAGE_RECORD%/*}" "$STAND_IN" /opt/guard /etc/guard-linux "$UNIT_FILE"; do
 	if [ -e "$p" ] || [ -L "$p" ]; then left="$left $p"; fi
 done
 ! id "$ACCOUNT" > /dev/null 2>&1 && [ -z "$left" ]

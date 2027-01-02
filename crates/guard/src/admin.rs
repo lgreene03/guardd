@@ -58,9 +58,9 @@ pub fn status_at(slot: model::Slot) -> Result<Status, String> {
     }
 }
 
-/// The installed `guard`, checked as `guardd` checks its own files.
-fn installed() -> Result<&'static Path, String> {
-    let path = Path::new(paths::GUARD);
+/// The installed program at `path`, checked as `guardd` checks its own files.
+pub fn installed(path: &str) -> Result<&Path, String> {
+    let path = Path::new(path);
     let (real, folders) = trust::real_folders(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let m = fs::symlink_metadata(&real).map_err(|e| format!("{}: {e}", real.display()))?;
     if !m.is_file() {
@@ -75,7 +75,7 @@ fn installed() -> Result<&'static Path, String> {
 /// developer's password, or on macOS possibly Touch ID. Returns only if
 /// it could not start.
 pub fn as_root(args: &[String]) -> String {
-    let guard = match installed() {
+    let guard = match installed(paths::GUARD) {
         Ok(g) => g,
         Err(e) => return e,
     };
