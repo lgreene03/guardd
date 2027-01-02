@@ -16,6 +16,11 @@
 #     its own; root shown every account's, with each session's start read
 #     from the decision log, a file of root's alone, and the journal holding
 #     no record and naming no decoy; --findings saying no analyser runs;
+#   - guard why: just after the install root is not told that nothing was
+#     refused, and ten quiet minutes later it is, while an account of its own
+#     is sent to sudo guard why; an account shown its agent's refusal, with the
+#     path and a guard allow line, which run as printed lets that session read,
+#     until guard revoke; a session shown its own refusals alone;
 #   - guard allow, revoke, pause and resume: one session let read one file
 #     and no more, by its own second stage as root, and nothing let write,
 #     nor a script or an SSH key read; both over when they should be;
@@ -297,6 +302,26 @@ journal_wait start_said
 expect "guardd-linux says it serves the report socket" "$OUT/daemon-start.log" "report socket at $SOCKET"
 expect "guardd-linux says its records go to the decision log alone" "$OUT/daemon-start.log" "decision log at $DLOG: each record is written there, root's alone, and none to the journal"
 
+# ---- guard why, with nothing refused ----
+echo "== guard why with nothing refused, after ten quiet minutes"
+CLEARED="Guard refused nothing in the last 10 minutes."
+"$GUARD" why > "$OUT/why-start.txt" 2>&1
+if has "$OUT/why-start.txt" "Guard started at " && ! has "$OUT/why-start.txt" "$CLEARED"; then
+	ok "just started, guard why does not tell root that nothing was refused, and says why"
+else
+	bad "guard why, just started, as root: $(cat "$OUT/why-start.txt")"
+fi
+sleep 610
+"$GUARD" why > "$OUT/why-quiet-root.txt" 2>&1
+if has "$OUT/why-quiet-root.txt" "$CLEARED If what you ran failed in that time, no refusal of Guard's caused it."; then
+	ok "after ten minutes guard why tells root that Guard refused nothing in them"
+else
+	bad "guard why, nothing refused, as root: $(cat "$OUT/why-quiet-root.txt")"
+fi
+as_user gcli1 "$GUARD" why > "$OUT/why-quiet.txt" 2>&1
+expect "guard why tells gcli1 how to look further" "$OUT/why-quiet.txt" "To check everything: sudo guard why"
+expect_not "and does not tell it that nothing was refused" "$OUT/why-quiet.txt" "$CLEARED"
+
 # ---- blocks ----
 echo "== blocks, as each account"
 as_user gcli1 "$(agent_of gcli1)" -c 'cat ~/.aws/credentials' > "$OUT/agent1.out" 2>&1
@@ -372,6 +397,22 @@ if [ -n "$S_IN" ] && [ "$S_IN" != "$S1" ] && ! grep -o '"session":"[^"]*"' "$OUT
 	ok "inside a session, guard is shown that session's blocks alone ($S_IN)"
 else
 	bad "inside a session: $(head -c 600 "$OUT/inside.txt")"
+fi
+as_user gcli1 "$GUARD" why > "$OUT/why1.txt" 2>&1
+expect "gcli1's guard why shows its agent's refusal, with the path" "$OUT/why1.txt" "Stopped “cat” from reading “~/.aws/credentials” (AWS credentials, rule R-001). Started by Claude Code, session "
+expect_not "and none of gcli2's" "$OUT/why1.txt" "/home/gcli2"
+as_user gcli1 "$(agent_of gcli1)" -c 'cat ~/.aws/credentials 2> /dev/null; guard why --json; guard status' > "$OUT/why-inside.txt" 2>&1
+S_WHY=$(sed -n 's/^This command runs inside a session started by Claude Code (\(.*\)), so it is shown only.*/\1/p' "$OUT/why-inside.txt")
+if [ -n "$S_WHY" ] && has "$OUT/why-inside.txt" "\"session\":\"$S_WHY\"" && ! grep -o '"session":"[^"]*"' "$OUT/why-inside.txt" | grep -v -F "\"session\":\"$S_WHY\"" | grep -q .; then
+	ok "inside a session, guard why shows that session's refusals alone ($S_WHY)"
+else
+	bad "guard why inside a session: $(head -c 600 "$OUT/why-inside.txt")"
+fi
+as_user gcli1 "$(agent_of gcli1)" -c 'guard why' > "$OUT/why-none.txt" 2>&1
+if has "$OUT/why-none.txt" "Guard shows this session no refusal in the last 10 minutes" && ! has "$OUT/why-none.txt" "Stopped"; then
+	ok "a session refused nothing is shown nothing of the others'"
+else
+	bad "guard why in a session refused nothing: $(head -c 600 "$OUT/why-none.txt")"
 fi
 "$GUARD" log --sessions > "$OUT/sessions-root.txt" 2>&1
 expect "root's listing holds gcli1's session" "$OUT/sessions-root.txt" "$S1  Claude Code"
@@ -703,6 +744,17 @@ does 0 "guard allow covers the new one once asked" "Done." allow "$AWS" --tool c
 reads "and the session reads it" "$AWS"
 does 0 "guard revoke ends both" "for $AWS." revoke "$AWS"
 refused "and the session is refused again" "cat $AWS"
+# The line guard why prints for gcli1, run as printed with gcli1's home, as
+# root, since gcli1 has no sudo.
+as_user gcli1 "$GUARD" why > "$OUT/why-allow.txt" 2>&1
+why_line=$(sed -n 's/^To let it through for [^:]*: \(guard allow [A-Za-z0-9~/._ -]*\)$/\1/p' "$OUT/why-allow.txt" | head -n 1)
+if [ -n "$why_line" ]; then ok "guard why prints the command that lets it through: $why_line"; else bad "guard why prints no command: $(cat "$OUT/why-allow.txt")"; fi
+HOME=/home/gcli1 sh -c "${why_line:-false}" > "$OUT/cmd.txt" 2>&1
+rc=$?
+if [ "$rc" = 0 ] && has "$OUT/cmd.txt" "Done. Any program in the Claude Code session "; then ok "and that line, run as printed, is granted"; else bad "the line guard why printed: exit $rc: $(cat "$OUT/cmd.txt")"; fi
+reads "and the session then reads it" "$AWS"
+does 0 "guard revoke ends it" "for $AWS." revoke "$AWS"
+refused "and it is refused once more" "cat $AWS"
 
 does 0 "guard pause pauses" "Paused until " pause 5m
 reads "the session reads its AWS decoy while Guard is paused" "$AWS"

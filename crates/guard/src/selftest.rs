@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use control::paths;
 use control::protocol::{self, Block, Op, Reply, Request};
-use model::{AgentKind, Slot};
+use model::{AgentKind, Outer, Slot};
 use serde::{Deserialize, Serialize};
 
 use crate::admin;
@@ -25,6 +25,20 @@ use crate::words::tilde;
 
 /// The gaps the self-test does not test, said with every result.
 pub const GAPS: &str = "Known gaps, not tested here: an agent can still run a credential's own tool (ssh, git push, gh, aws, npm), browser stores are not probed, and Keychain items are covered only where security is asked for them.";
+
+/// Whether a refusal is of an open the self-test made, by what `guardd`
+/// recorded of it: `program` is the installed probe, and is itself the root of
+/// a session of `kind` that is in no other.
+///
+/// Its kind, or its program's path, is not enough: a package's script has the
+/// same kind, and it or an agent can run the probe. That one is then not its
+/// session's root. On macOS the probe is signed so that no other code can be
+/// loaded into it, and it reads nothing it opens. On Linux the probe is
+/// `guard` itself, which a script can load its own code into, so nothing
+/// there is taken for the self-test's.
+pub(crate) fn probes_own(kind: AgentKind, outer: Option<&Outer>, root_actor: bool, program: &str) -> bool {
+    !LINUX && matches!(kind, AgentKind::SelfTest | AgentKind::InstallScript) && outer.is_none() && root_actor && program == paths::PROBE
+}
 
 /// On Linux no program is an agent by a name of Guard's own, so `guard` runs
 /// itself as an npm install script alone, by npm's own variable, and only

@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use control::paths;
 use control::protocol::{Block, CallError, Connection, HEARTBEAT, Login, Op, Outcome, Reply, Request, Touch, WATCHERS_FULL};
-use model::{AgentKind, Notified};
+use model::Notified;
 use policy::Platform;
 
 use crate::saying;
@@ -176,7 +176,7 @@ impl Grouper {
         // child keeps exactly that shape. `root_actor` closes it: only the
         // genuine run, where the probe is the session's own root, carries it
         // true.
-        let laundered_probe = b.kind == AgentKind::InstallScript && b.outer.is_none() && b.root_actor && b.process == paths::PROBE;
+        let laundered_probe = crate::selftest::probes_own(b.kind, b.outer.as_ref(), b.root_actor, &b.process);
         if notified == Notified::Never || laundered_probe || !told || words::agents_login(b) {
             return Action::Skip;
         }
@@ -887,6 +887,7 @@ fn watch(home: Option<String>, platform: Platform, post: &dyn Fn(&str, &str) -> 
 mod tests {
     use super::*;
     use crate::words::tests::block;
+    use model::AgentKind;
 
     fn touch() -> Touch {
         Touch {
