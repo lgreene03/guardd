@@ -56,6 +56,7 @@ For a long run, start the scripts from a copy of the repository, so that an edit
 | `sshagent`, `signin` | Signing in through the SSH agent, and a session’s first sign-in to each host |
 | `breadth` | The other agents, and cloud and container credentials |
 | `privacy`, `diagnose` | What another account sees, and what a bug report holds |
+| `timeline` | Session timelines, the analyser’s findings and `guard exposure` |
 | `canary`, `tripwire` | Decoy credentials, and a session that probes |
 | `mutes`, `reach` | Apple’s tools that write or read for others, and other processes’ memory |
 | `elevate`, `settings` | Becoming root, and the Mac’s own settings |
@@ -69,7 +70,7 @@ For a long run, start the scripts from a copy of the repository, so that an edit
 |---|---|
 | `soak.sh VM OUT HOURS` | Hours of ordinary work beside decoy reads, with memory and log size sampled |
 | `gap-check.sh VM OUT` | Whether anything goes unenforced during an upgrade |
-| `app-check.sh`, `ide-check.sh`, `timeline-check.sh` | The menu bar app, agents started from an editor, and session timelines |
+| `app-check.sh`, `ide-check.sh` | The menu bar app, and agents started from an editor |
 | `footholds-check.sh`, `remote-check.sh`, `exposed-check.sh`, `content-check.sh` | Code from outside: listeners, logins and content handlers |
 | `analyse-check.sh` | The analyser, against a live log |
 | `broker-answer-check.sh`, `broker-check.sh`, `broker-serve-check.sh` | The credential broker, with a stand-in provider |

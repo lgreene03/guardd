@@ -101,6 +101,10 @@
 #            refused (R-044), each beside the developer's own, let through and
 #            told with the setting told, and not judged with it off; at least
 #            75 cases (records-check.sh)
+#   Timeline guard log's session timelines and findings, and what guard
+#            exposure says of listeners and the agents' settings, each to
+#            root, the developer, another account and a session
+#            (timeline-check.sh)
 #   Connections a session's connections told from its sockets, with no filter
 #            (R-023), each beside the developer's own, and none with the
 #            setting off; at least 40 cases (connections-check.sh)
@@ -164,7 +168,7 @@ set -u
 
 # Every check, in the order a full run takes them; each has a run line below
 # with the same name.
-CHECKS="service realwork notices cycle tamper reports upgrade nettrace tokens codex history restart channel reboot boundary pm terminal sshagent breadth privacy diagnose canary mutes tripwire signin elevate phrase filter volume input programs disguise records connections settings attackcred attackpersist reach"
+CHECKS="service realwork notices cycle tamper reports upgrade nettrace tokens codex history restart channel reboot boundary pm terminal sshagent breadth privacy diagnose canary mutes tripwire signin elevate phrase filter volume input programs disguise records timeline connections settings attackcred attackpersist reach"
 # The checks outside that list, taken only when named; each has an optin line
 # below with the same name.
 OPT_IN="handover netfilter"
@@ -373,6 +377,7 @@ run input sh scripts/vm/input-check.sh "$vm" "$out/input"
 run programs sh scripts/vm/programs-check.sh "$vm" "$out/programs"
 run disguise sh scripts/vm/disguise-check.sh "$vm" "$out/disguise"
 run records sh scripts/vm/records-check.sh "$vm" "$out/records"
+run timeline sh scripts/vm/timeline-check.sh "$vm" "$out/timeline"
 run connections sh scripts/vm/connections-check.sh "$vm" "$out/connections"
 run settings sh scripts/vm/system-settings-check.sh "$vm" "$out/settings"
 run attackcred sh scripts/vm/attack-check.sh "$vm" "$out/attack-cred" cred

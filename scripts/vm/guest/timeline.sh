@@ -349,8 +349,8 @@ root)
 	q root-timeline root-session-json "$base/root-session.json" "$s1" "$program" "$agent" 1
 	says root-sessions.out "$s1  Claude Code; started "
 	says root-sessions.out "1 stopped, 1 allowed, "
-	says root-session.out "Started: Claude Code, $agent (pid "
-	says root-session.out "Ran $program (pid "
+	says root-session.out "Started: Claude Code, “${agent}” (pid "
+	says root-session.out "Ran “${program}” (pid "
 	says root-session.out "Stopped “cat” from reading “${decoy}” (AWS credentials, rule R-001)."
 	lacks root-session.out "No program it ran is recorded"
 	lacks root-session.out "in logs only root reads"
@@ -384,7 +384,7 @@ findings)
 	s1="$(cat "$base/s1" 2> /dev/null)"
 	[ -n "$s1" ] || { say "findings: FAILED: no session; run session1 first"; exit 1; }
 	summary="$(/usr/bin/python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["summary"])' "$example")"
-	line="$(py make-finding "$example" "$s1")"
+	line="$(py make-finding "$example" "$s1" "$base/root-session.json")"
 	if [ -z "$summary" ] || [ -z "$line" ]; then
 		say "findings: FAILED: no finding could be made from $example"
 		exit 1
@@ -473,8 +473,8 @@ rotation)
 	shot rotated-session.json yes log --session "$s1" --json
 	shot rotated-session.out yes log --session "$s1"
 	q root-timeline rotated-session-json "$base/rotated-session.json" "$s1" "$program" "$agent" 3
-	says rotated-session.out "Started: Claude Code, $agent (pid "
-	says rotated-session.out "Ran $program (pid "
+	says rotated-session.out "Started: Claude Code, “${agent}” (pid "
+	says rotated-session.out "Ran “${program}” (pid "
 	exit "$status"
 	;;
 plant)
