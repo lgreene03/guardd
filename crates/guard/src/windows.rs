@@ -448,7 +448,7 @@ pub fn block_of(rec: &Record, unix_ms: u64) -> Option<Block> {
         Target::Socket { path, .. } => (if rec.event == EventKind::NotifyWinPipe { "pipe" } else { "connect" }, path.clone()),
         Target::Signal { process, .. } => ("handle", process.path.clone()),
         Target::Process(p) => ("run", p.path.clone()),
-        Target::Move { .. } | Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } => return None,
+        Target::Move { .. } | Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } | Target::GuardChange { .. } => return None,
     };
     let hole = rec.args.iter().any(|a| a == "hole");
     let detail = if hole { Some("hole".to_owned()) } else { arg(rec, "detail").map(text) };
@@ -1148,6 +1148,7 @@ mod tests {
             tripwire: Vec::new(),
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
         };

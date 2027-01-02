@@ -157,7 +157,8 @@ fn event_name(e: EventKind) -> Option<&'static str> {
         | EventKind::AuthDeleteextattr
         | EventKind::AuthSetacl
         | EventKind::AuthSetattrlist => "change",
-        // A login belongs to no session, so it is never a block.
+        // A login belongs to no session, so it is never a block, and nor does
+        // a pause or an exception.
         EventKind::NotifyExec
         | EventKind::NotifyFork
         | EventKind::NotifyBulkChange
@@ -169,6 +170,8 @@ fn event_name(e: EventKind) -> Option<&'static str> {
         | EventKind::NotifyIokitOpen
         | EventKind::NotifyBtmLaunchItemAdd
         | EventKind::NotifyBtmLaunchItemRemove
+        | EventKind::NotifyGuardChange
+        | EventKind::NotifySessionEnd
         | EventKind::NotifyWinFile
         | EventKind::NotifyWinRegistry
         | EventKind::NotifyWinPipe
@@ -581,7 +584,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         }
         // The program that reached it, since the service is no file.
         Target::Service { .. } if rule == policy::input::RULE || rule == policy::outside::OTHER_APP_RULE => (rec.actor.path.clone(), None),
-        Target::Signal { .. } | Target::Process(_) | Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } | Target::WinRegistry { .. } | Target::WinService { .. } => return None,
+        Target::Signal { .. } | Target::Process(_) | Target::Login { .. } | Target::Service { .. } | Target::LaunchItem { .. } | Target::WinRegistry { .. } | Target::WinService { .. } | Target::GuardChange { .. } => return None,
     };
     // R-006's on a snapshot: tmutil's run, or a mount at a point that
     // covers nothing protected, which R-006 refuses for a snapshot alone.
@@ -1054,6 +1057,7 @@ pub(crate) mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,
@@ -2041,6 +2045,7 @@ pub(crate) mod tests {
             late: false,
             mach_time: None,
             project: None,
+            claimed_package: None,
             wrote: false,
             trunc: false,
             schema: model::SCHEMA,

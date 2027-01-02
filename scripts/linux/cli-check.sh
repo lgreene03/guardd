@@ -386,6 +386,7 @@ expect "--words gives the notification's words" "$OUT/log1-words.jsonl" '"title"
 expect "--words offers the agent's block an exception" "$OUT/log1-words.jsonl" '"allow_hint":"guard allow ~/.aws/credentials --tool cat"'
 expect "--words offers the script's none, saying why" "$OUT/log1-words.jsonl" "Guard never offers an exception to a package's install or build script"
 S1=$(first_session "$OUT/log1.jsonl")
+if [ -n "$S1" ] && grep -F '"event":"notify_session_end"' "$DLOG" | grep -q -F "\"agent\":{\"kind\":\"claude_code\",\"session\":\"$S1\""; then ok "the decision log says that its agent's session ended"; else bad "no record of the end of ${S1:-the session} in $DLOG"; fi
 as_user gcli1 "$GUARD" log --sessions > "$OUT/sessions1.txt" 2>&1
 expect "gcli1's guard log --sessions lists its agent's session" "$OUT/sessions1.txt" "$S1  Claude Code"
 expect "gcli1's listing says the journal adds the rest, to root" "$OUT/sessions1.txt" "sudo guard log --sessions adds them"
@@ -694,6 +695,15 @@ wait "$hold_pid"
 if all_one_share "$OUT/hold.txt"; then ok "the scripts were counted with their agent, and refused as one session"; else bad "the holders were refused: $(grep '^refused' "$OUT/hold.txt" | sort | uniq -c | tr '\n' ' ')"; fi
 rm -f /tmp/guard-cli-hold.py
 
+# ---- the package a script claims ----
+echo "== the package a script claims"
+as_user gcli1 env npm_lifecycle_event=postinstall npm_package_name=guard-left-pad npm_package_version=1.3.1 /bin/sh -c 'sleep 2; true'
+sleep 1
+claimed=$(grep -F '"claimed_package":{"name":"guard-left-pad","version":"1.3.1"}' "$DLOG" | sed -n 's/.*"kind":"install_script","session":"\([^"]*\)".*/\1/p' | head -n 1)
+if [ -n "$claimed" ]; then ok "the decision log names the package a script's environment gives"; else bad "no record of the package a script claims in $DLOG"; fi
+"$GUARD" log --session "${claimed:-0.0}" > "$OUT/log-claimed.txt" 2>&1
+expect "and guard log says so as the script's own word" "$OUT/log-claimed.txt" "It says its package is “guard-left-pad 1.3.1”, which Guard does not check."
+
 # ---- exceptions and the pause ----
 # One session that lasts, a stand-in agent of gcli1's that runs each line it
 # is asked, so that the same session is judged before, while and after a
@@ -795,6 +805,14 @@ chmod 0600 "$GUARDS"
 does 0 "guard pause again" "Paused until " pause 5m
 does 0 "guard resume ends it" "Guard is enforcing again." resume
 refused "and the session is refused again" "cat $AWS"
+wait_for "$DLOG" '"type":"guard_change","act":"ended","guard":"pause"' 5
+if has "$DLOG" "\"type\":\"guard_change\",\"act\":\"given\",\"guard\":\"exception\",\"path\":\"$AWS\"" && has "$DLOG" "\"type\":\"guard_change\",\"act\":\"ended\",\"guard\":\"exception\",\"path\":\"$AWS\""; then ok "the decision log has the exception given and ended"; else bad "the decision log's exceptions: $(grep -F '"guard_change"' "$DLOG" | head -n 2 | cut -c 1-400)"; fi
+if has "$DLOG" '"type":"guard_change","act":"given","guard":"pause"' && has "$DLOG" '"type":"guard_change","act":"ended","guard":"pause"'; then ok "and the pause"; else bad "the decision log's pauses: $(grep -F '"guard":"pause"' "$DLOG" | tail -n 2 | cut -c 1-400)"; fi
+"$GUARD" log -n 400 > "$OUT/log-changes.txt" 2>&1
+if has "$OUT/log-changes.txt" "Guard was paused until " && has "$OUT/log-changes.txt" "An exception was given"; then ok "root's guard log shows both"; else bad "root's guard log: $(tail -n 3 "$OUT/log-changes.txt")"; fi
+"$(agent_of gcli1)" -c "$GUARD log -n 400; echo done" > "$OUT/log-changes-session.txt" 2>&1
+as_user gcli1 "$GUARD" log -n 400 >> "$OUT/log-changes-session.txt" 2>&1
+if has "$OUT/log-changes-session.txt" "done" && ! grep -q -e 'was paused until ' -e 'exception was given' "$OUT/log-changes-session.txt"; then ok "a session that is root's and gcli1 are shown neither"; else bad "a session or gcli1 is shown: $(grep -e 'was paused until ' -e 'exception was given' "$OUT/log-changes-session.txt" | head -n 2)"; fi
 
 does 0 "guard allow once more" "Done." allow "$AWS" --tool cat --for 5m
 reads "the session reads it" "$AWS"

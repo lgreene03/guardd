@@ -1522,8 +1522,9 @@ pub fn run(config: Config) -> i32 {
         let index = Arc::clone(&index);
         move |dev, ino| index.lock().unwrap_or_else(PoisonError::into_inner).lookup(dev, ino).map(|(p, _)| p)
     };
-    let _guards_reloader = ::control::guards::spawn(::control::paths::GUARDS.into(), policy::Platform::Linux, life, Arc::clone(&guard_state), noted)
+    let guards_reloader = ::control::guards::spawn(::control::paths::GUARDS.into(), policy::Platform::Linux, life, Arc::clone(&guard_state), noted)
         .map_err(|e| log.warning(format!("cannot start the guards thread, so no exception and no pause applies: {e}")));
+    let guard_changes = guards_reloader.as_ref().map(::control::guards::Reloader::changes).unwrap_or_default();
     let shared = Arc::new(report::Shared {
         guards: Arc::clone(&guard_state),
         fixed: report::Fixed {
@@ -2631,6 +2632,7 @@ pub fn run(config: Config) -> i32 {
     watchdog.doing(Part::Rest);
     no_cores(&mut procs, &log);
     procs.started.clear();
+    procs.sessions_ended.clear();
     // The probing tripwire: its blocks to the report socket's feed, the
     // sessions it holds kept beside the decision log, and those held
     // before this start held again.
@@ -3055,7 +3057,7 @@ pub fn run(config: Config) -> i32 {
     // One bounded drain, for the open it is given or for none.
     macro_rules! drain_once {
         ($open:expr) => {
-            drain(&connector, &mut procs, &mut membership, &mut projects, &mut notes, &counters, &log, &run_id, &mut seq, config.mode, &mut steps, $open, &shared)
+            drain(&connector, &mut procs, &mut membership, &mut projects, &mut notes, &counters, &log, &run_id, &mut seq, config.mode, &mut steps, $open, &shared, &mut programs)
         };
     }
     macro_rules! step_over {
@@ -3080,6 +3082,11 @@ pub fn run(config: Config) -> i32 {
         } else if procs.tripwire.is_some() && crate::tripwire::paused_dirty() {
             // Nothing held: the paused map emptied, once.
             crate::tripwire::worker::sweep(&mut procs);
+        }
+        for change in ::control::guards::take(&guard_changes) {
+            seq += 1;
+            let (own, exe) = (procs.token_of(self_pid as u32), opener::program(std::fs::read_link("/proc/self/exe").ok().map(Into::into)));
+            log.record(decide::guard_change(&run_id, seq, config.mode, change, own, exe));
         }
         if let Some(n) = asides.borrow_mut().untold.said(Instant::now()) {
             log.info(logging::not_told_line(n));
@@ -4964,6 +4971,7 @@ fn drain(
     steps: &mut Steps,
     open: Option<crate::watchdog::Key>,
     shared: &crate::report::Shared,
+    programs: &mut decide::ProgramBudget,
 ) -> (bool, u64) {
     let mut going = std::mem::take(&mut membership.drain);
     let crate::step::Went { done, more, last } = going.go_on(&mut Working { connector, procs: &mut *procs, membership: &mut *membership, counters, log }, steps);
@@ -4992,7 +5000,7 @@ fn drain(
     // (`Procs::started_root`), the decision log keeping no reason.
     procs.started_root.clear();
     let started = std::mem::take(&mut procs.started);
-    for (pid, tag, path, at) in started {
+    for (pid, tag, path, at, claimed) in started {
         note_project(projects, pid, &tag, at);
         if let Some(users) = Some(tag.kind).filter(|k| ::control::hooks::has_hook(*k)).and_then(|_| opener::Facts::read(&opener::ProcFs, pid, pid, true).users) {
             lock(&shared.feed).asked.started(users.euid, tag.kind, &tag.session);
@@ -5000,6 +5008,9 @@ fn drain(
         if let Some(n) = notes {
             n.folders.started(&tag, procs.parent_token(pid).map(|t| t.key));
             note_top(projects, n, &tag);
+        }
+        if !programs.admit_session(&tag, Instant::now()) {
+            continue;
         }
         let project = projects.of(&tag.session).map(str::to_owned);
         *seq += 1;
@@ -5014,7 +5025,13 @@ fn drain(
             decision: policy::Decision { would: Verdict::Log, rule: None, reason: "a session starts" },
             latency_us: 0,
         };
-        log.record(decide::started(run, *seq, mode, asked, project.as_deref()));
+        log.record(decide::started(run, *seq, mode, asked, project.as_deref(), claimed));
+    }
+    for (last, session) in std::mem::take(&mut procs.sessions_ended) {
+        if programs.admit_session(&session, Instant::now()) {
+            *seq += 1;
+            log.record(decide::ended(run, *seq, mode, last, session));
+        }
     }
     // Again, for the sessions noted above, which may have started before it.
     if std::mem::take(&mut membership.missed)

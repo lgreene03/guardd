@@ -13,6 +13,9 @@
 #   - a file of the same name in a project, one beside a history and a read of
 #     one let through, an agent's read of a shell's history told once (R-022)
 #     and a shell's own not, and the words of guard log and guard status;
+#   - a session's end in the decision log, the package a script claims there
+#     and in guard log, and a pause and its end there and in guard log for
+#     root alone;
 #   - with --traces told, let through and told once; with --traces off, not
 #     judged;
 # then Guard is uninstalled and nothing is left. The audit log, the record of
@@ -26,10 +29,10 @@ set -eu
 
 # The passing cases a whole run has, counted from guest/records.sh by
 # test-records-check.sh (two for each of 15 cases, three let through, a
-# mount, a shell's saving, two of a history's reads, two of words, one told, two off, and two for each of
+# mount, a shell's saving, two of a history's reads, two of words, a session's end, two of a claimed package, three of a pause, one told, two off, and two for each of
 # 9 secrets and start-up places) and here (the daemon runs and holds the rule,
 # 1; the uninstall left nothing, 1).
-FLOOR=69
+FLOOR=75
 
 # shellcheck disable=SC1091 # beside this script.
 . "$(dirname "$0")/check-lib.sh"

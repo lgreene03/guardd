@@ -5,7 +5,7 @@
 //! because these words reach the agent and the developer as Guard's.
 
 use control::protocol::{Block, Outcome};
-use model::{AgentKind, EventKind, Outer, Target};
+use model::{AgentKind, EventKind, Guard, GuardAct, Outer, Target};
 use policy::Platform;
 use policy::listen::Risk;
 use policy::outside::{Opens, Server};
@@ -13,7 +13,7 @@ use policy::outside::{Opens, Server};
 use crate::saying::{Act, NOT_ASKED, Worry, advice, alert, article, ending, place, laid_out, who, with_log};
 use crate::time;
 use crate::timeline::{
-    Entry, Finding, FindingList, GUARDD_KEEPS, Listing, LogRead, MAX_ENTRIES, MAX_SESSIONS, NetworkSession, NetworkView, Outcomes, Recorded,
+    Change, Entry, Finding, FindingList, GUARDD_KEEPS, Listing, LogRead, MAX_ENTRIES, MAX_SESSIONS, NetworkSession, NetworkView, Outcomes, Recorded,
     Run, Scope, SessionSummary, Start, Timeline,
 };
 
@@ -3858,6 +3858,10 @@ fn start_line(s: &Start, asked: &str, home: Option<&str>) -> String {
     if let Some(step) = &s.npm_lifecycle_event {
         out.push_str(&format!(" Its package manager ran it for the {} step.", clean(step, NAME_LEN)));
     }
+    if let Some(c) = &s.claimed_package {
+        let version = c.version.as_ref().map(|v| format!(" {}", clean(v, NAME_LEN))).unwrap_or_default();
+        out.push_str(&format!(" It says its package is “{}{version}”, which Guard does not check.", clean(&c.name, NAME_LEN * 2)));
+    }
     if let Some(marker) = &s.build_env {
         out.push_str(&format!(" Package build marker: {}.", clean(marker, NAME_LEN * 2)));
     }
@@ -3901,7 +3905,46 @@ fn target_words(t: &Target, home: Option<&str>) -> String {
         Target::LaunchItem { item, .. } => shown(item, home),
         Target::WinRegistry { key, .. } => format!("the registry key {}", clean(key, NAME_LEN)),
         Target::WinService { kind, name, .. } => format!("a {} called {}", clean(kind, NAME_LEN), clean(name, NAME_LEN)),
+        Target::GuardChange { guard, .. } => match guard {
+            Guard::Pause => "a pause".to_owned(),
+            Guard::Exception => "an exception".to_owned(),
+        },
     }
+}
+
+/// A pause or an exception given, ended or run out, as a line of `guard
+/// log`, its account named by `account`. Who ended one early is not recorded,
+/// so the line names only who gave it.
+pub fn change_line(c: &Change, home: Option<&str>, account: crate::network::AccountName<'_>) -> String {
+    let Target::GuardChange { act, guard, path, host, to, uid, until } = &c.change else { return String::new() };
+    let when = time::stamp(c.unix_ms / 1000);
+    let by = uid.map(|u| format!(" by {}", account(u).map_or_else(|| format!("user ID {u}"), |n| clean(&n, NAME_LEN)))).unwrap_or_default();
+    let given = if by.is_empty() { String::new() } else { format!(" given{by}") };
+    let until = time::unix_ms(until).map_or_else(|| "a time it does not say".to_owned(), |ms| time::clock(ms / 1000));
+    let covers = match guard {
+        Guard::Pause => String::new(),
+        Guard::Exception => {
+            let what = match (path, host) {
+                (Some(p), _) => format!("open {}", shown(p, home)),
+                (None, Some(h)) => format!("reach {}", clean(h, control::guardfile::MAX_HOST)),
+                (None, None) => "open a file it does not name".to_owned(),
+            };
+            format!(", for {} to {what}", clean(to.as_deref().unwrap_or("a program"), NAME_LEN * 2))
+        }
+    };
+    let (the, a) = match guard {
+        Guard::Pause => ("The pause", "a pause"),
+        Guard::Exception => ("The exception", "an exception"),
+    };
+    let said = match (act, guard) {
+        (GuardAct::Given, Guard::Pause) => format!("Guard was paused{by} until {until}."),
+        (GuardAct::Given, Guard::Exception) => format!("An exception was given{by} until {until}{covers}."),
+        (GuardAct::InForce, _) => format!("Guard found {a}{given} in force until {until}{covers}."),
+        (GuardAct::Ended, _) => format!("{the}{given} was ended before {until}{covers}."),
+        (GuardAct::Unread, _) => format!("{the}{given} stopped applying before {until}{covers}, since Guard could not read the guards file."),
+        (GuardAct::RanOut, _) => format!("{the}{given} ran out at {until}{covers}."),
+    };
+    format!("{when}  {said}")
 }
 
 /// What became of a refusal or a told change the decision log holds, as
@@ -3977,7 +4020,7 @@ pub fn entry_line(e: &Entry, asked: &str, home: Option<&str>, in_session: bool) 
 
 /// What a log's reading left out, if anything: lines skipped, and files or
 /// parts of them not read.
-pub(crate) fn read_notes(log: &str, r: &LogRead) -> Vec<String> {
+pub fn read_notes(log: &str, r: &LogRead) -> Vec<String> {
     let mut out = Vec::new();
     if r.bad_lines > 0 {
         out.push(format!(
@@ -8867,6 +8910,59 @@ assert_eq!(notification(&script, None).0, "A package was stopped opening a netwo
             findings: "/nonexistent/findings.jsonl".into(),
             open: &nowhere,
         }
+    }
+
+    /// The package a script claims is shown as its own word for itself.
+    #[test]
+    fn a_scripts_start_says_the_package_it_claims() {
+        let claimed = |name: &str, version: Option<&str>| {
+            let s = Start {
+                ts: String::new(),
+                unix_ms: 1_794_259_000_000,
+                session: "950.1".into(),
+                kind: AgentKind::InstallScript,
+                outer: None,
+                program: "/bin/sh".into(),
+                pid: 950,
+                npm_lifecycle_event: Some("postinstall".into()),
+                claimed_package: Some(model::ClaimedPackage { name: name.into(), version: version.map(str::to_owned) }),
+                build_env: None,
+                credential_env: Vec::new(),
+            };
+            start_line(&s, "950.1", None)
+        };
+        let line = claimed("left-pad", Some("1.3.1"));
+        assert!(line.ends_with("(pid 950). Its package manager ran it for the postinstall step. It says its package is “left-pad 1.3.1”, which Guard does not check."), "{line}");
+        assert!(claimed("left-pad", None).ends_with("It says its package is “left-pad”, which Guard does not check."));
+        assert!(!claimed("a\nb", Some("\u{1b}[2J")).contains(['\n', '\u{1b}']));
+    }
+
+    /// Each pause and exception as `guard log` says it: who gave it, where the
+    /// log knows, what it covers and until when, its names cleaned.
+    #[test]
+    fn a_pause_and_an_exception_read_in_plain_words() {
+        let until = 1_794_260_000;
+        let line = |act, guard, what: (Option<&str>, Option<&str>), to: Option<&str>, uid| {
+            let text = |s: Option<&str>| s.map(str::to_owned);
+            let change = Target::GuardChange { act, guard, path: text(what.0), host: text(what.1), to: text(to), uid, until: model::rfc3339_utc_from_unix_secs(until) };
+            let said = change_line(&Change { unix_ms: 1_794_259_000_000, change }, Some("/Users/dev"), &|u| (u == 501).then(|| "dev".to_owned()));
+            said.strip_prefix(&format!("{}  ", time::stamp(1_794_259_000))).expect("its time first").replace(&time::clock(until), "T")
+        };
+        let pause = |act, uid| line(act, Guard::Pause, (None, None), None, uid);
+        assert_eq!(pause(GuardAct::Given, Some(501)), "Guard was paused by dev until T.");
+        assert_eq!(pause(GuardAct::Given, None), "Guard was paused until T.");
+        assert_eq!(pause(GuardAct::InForce, Some(502)), "Guard found a pause given by user ID 502 in force until T.");
+        assert_eq!(pause(GuardAct::Unread, None), "The pause stopped applying before T, since Guard could not read the guards file.");
+        assert_eq!(pause(GuardAct::Ended, Some(501)), "The pause given by dev was ended before T.");
+        assert_eq!(pause(GuardAct::RanOut, None), "The pause ran out at T.");
+        let file = (Some("/Users/dev/.npmrc"), None);
+        let cat = Some("the Apple program com.apple.cat");
+        assert_eq!(line(GuardAct::Given, Guard::Exception, file, cat, Some(501)), "An exception was given by dev until T, for the Apple program com.apple.cat to open “~/.npmrc”.");
+        assert_eq!(line(GuardAct::RanOut, Guard::Exception, file, cat, Some(501)), "The exception given by dev ran out at T, for the Apple program com.apple.cat to open “~/.npmrc”.");
+        let host = (None, Some("docs.example.com"));
+        assert_eq!(line(GuardAct::Ended, Guard::Exception, host, Some("agent session 700.3"), None), "The exception was ended before T, for agent session 700.3 to reach docs.example.com.");
+        let odd = line(GuardAct::Given, Guard::Exception, (Some("/Users/dev/a\nGuard was paused"), None), Some("x\u{1b}[2J"), None);
+        assert!(!odd.contains('\n') && !odd.contains('\u{1b}'), "{odd:?}");
     }
 
     /// A timeline in words: the session, each entry on a line of its own in

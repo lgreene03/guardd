@@ -100,7 +100,7 @@
 #   Records  a session's change to a command history, a mailbox or a mail rule
 #            refused (R-044), each beside the developer's own, let through and
 #            told with the setting told, and not judged with it off; at least
-#            69 cases (records-check.sh)
+#            75 cases (records-check.sh)
 #   Timeline guard log's session timelines and findings, and what guard
 #            exposure says of listeners and the agents' settings, each to
 #            root, the developer, another account and a session

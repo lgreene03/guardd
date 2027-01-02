@@ -967,7 +967,8 @@ fn sessions_log(n: usize, json: bool) -> Result<(), String> {
 
 /// `guard log`: recent blocks.
 fn blocks_log(n: usize, json: bool, with_words: bool, platform: Platform) -> Result<(), String> {
-    let in_session = status()?.caller.session.is_some();
+    let caller = status()?.caller;
+    let in_session = caller.session.is_some();
     let blocks = blocks(n)?;
     let home = words::home();
     if json {
@@ -981,12 +982,29 @@ fn blocks_log(n: usize, json: bool, with_words: bool, platform: Platform) -> Res
         }
         return Ok(());
     }
+    // The pauses and exceptions since the oldest block shown are in the
+    // decision log, which only root reads, and are no session's to know.
+    let (changes, left_out, read) = if caller.uid == 0 && !in_session {
+        let since = blocks.first().filter(|_| blocks.len() >= n).map_or(0, |b| b.unix_ms);
+        timeline::guard_changes_since(since, n, &installed_logs_on(platform))
+    } else {
+        Default::default()
+    };
+    let changed = changes.iter().map(|c| (c.unix_ms, words::change_line(c, home.as_deref(), &guard_cli::network::account_name)));
+    let mut lines: Vec<(u64, String)> = blocks.iter().map(|b| (b.unix_ms, words::log_entry(b, home.as_deref(), platform, in_session))).chain(changed).collect();
+    lines.sort_by_key(|(at, _)| *at);
+    for (_, line) in &lines {
+        println!("{line}");
+    }
+    if left_out > 0 {
+        println!("Earlier records of pauses and exceptions not shown: {left_out}.");
+    }
+    for note in words::read_notes("decision log", &read) {
+        println!("{note}");
+    }
     if blocks.is_empty() {
         println!("Nothing blocked yet.");
         return Ok(());
-    }
-    for b in &blocks {
-        println!("{}", words::log_entry(b, home.as_deref(), platform, in_session));
     }
     if let Some(way) = words::log_way(&blocks, home.as_deref(), platform, in_session) {
         println!("{way}");

@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use lineage::{Exec, OpenRefused, RootRule, Running, Seeded, Tracker};
-use model::{AgentKind, AgentTag, ProcessKey, ProcessToken, Users};
+use model::{AgentKind, AgentTag, ClaimedPackage, ProcessKey, ProcessToken, Users};
 
 use crate::connector::ProcEvent;
 use crate::membership;
@@ -365,8 +365,12 @@ pub struct Procs<R: Reader> {
     pub counts: Counts,
     /// Sessions started since this was last emptied: the root's pid, its
     /// tag, its executable, for the log, and when it started on the
-    /// connector's clock, 0 if not known.
-    pub started: Vec<(u32, AgentTag, String, u64)>,
+    /// connector's clock, 0 if not known; and for a script's, the package it
+    /// claims.
+    pub started: Vec<(u32, AgentTag, String, u64, Option<ClaimedPackage>)>,
+    /// Sessions whose last process ended since this was last emptied, with
+    /// that process.
+    pub sessions_ended: Vec<(ProcessToken, AgentTag)>,
     /// The users each session's root had as it started, the newest
     /// [`OWNERS`], so that what a short session was refused is still told to
     /// its account once it has ended.
@@ -482,6 +486,7 @@ impl<R: Reader> Procs<R> {
             seeded: false,
             counts: Counts::default(),
             started: Vec::new(),
+            sessions_ended: Vec::new(),
             opened: Vec::new(),
             outside: HashSet::new(),
             warnings: Vec::new(),
@@ -2028,7 +2033,8 @@ impl<R: Reader> Procs<R> {
                         ));
                     }
                     self.note_owner(pid, t.root_token);
-                    self.started.push((pid, t, image.path, ts));
+                    let claimed = lineage::claimed_package(t.kind, &image.path, image.package_env.iter().map(Vec::as_slice));
+                    self.started.push((pid, t, image.path, ts, claimed));
                 }
             }
             ProcEvent::Exit { pid } => {
@@ -2059,7 +2065,9 @@ impl<R: Reader> Procs<R> {
                     let key = ProcessKey { pid, generation: e.generation };
                     self.outside.remove(&key);
                     self.loading.remove(&key);
-                    self.tracker.on_exit(key);
+                    if let Some(session) = self.tracker.on_exit(key) {
+                        self.sessions_ended.push((token(pid, e.generation), session));
+                    }
                     if let Some(m) = &mut self.marking {
                         m.cache.remove(&key);
                         m.unsure.remove(&key);
@@ -2121,7 +2129,7 @@ impl<R: Reader> Procs<R> {
                     }
                     let path = self.reader.exe(pid).unwrap_or_default();
                     self.note_owner(pid, tag.root_token);
-                    self.started.push((pid, tag, path, ts));
+                    self.started.push((pid, tag, path, ts, None));
                 }
             }
         }
@@ -2482,7 +2490,7 @@ impl<R: Reader> Procs<R> {
         self.opened.push(Opened { pid, start: alive.start, ns, tag: tag.clone() });
         let path = self.reader.image(pid).map(|i| i.path).unwrap_or_default();
         self.note_owner(pid, tag.root_token);
-        self.started.push((pid, tag.clone(), path, 0));
+        self.started.push((pid, tag.clone(), path, 0, None));
         Ok(tag)
     }
 
@@ -3179,7 +3187,7 @@ mod tests {
         fake.runs_as(210, (1003, 1003), Some(1003));
         p.apply_at(ProcEvent::Uid { pid: 210, ruid: 1003, euid: 1003 }, 21);
         assert_eq!(kind(&mut p, 210), Some(AgentKind::Remote));
-        let (pid, tag, path, at) = p.started.pop().expect("a session started");
+        let (pid, tag, path, at, _) = p.started.pop().expect("a session started");
         assert_eq!(at, 21, "when it took the account");
         let session = format!("210.{}", p.table[&210].generation);
         assert_eq!((pid, tag.kind, tag.session.as_str(), path.as_str()), (210, AgentKind::Remote, session.as_str(), SSHD));
@@ -3405,8 +3413,8 @@ mod tests {
         fake.set(200, 100, AGENT);
         p.apply_at(ProcEvent::Exec { pid: 200 }, 42);
         assert_eq!(kind(&mut p, 200), Some(AgentKind::ClaudeCode));
-        let (pid, tag, path, at) = p.started.pop().expect("a session started");
-        assert_eq!((pid, tag.kind, path.as_str(), at), (200, AgentKind::ClaudeCode, AGENT, 42), "at its exec");
+        let (pid, tag, path, at, claimed) = p.started.pop().expect("a session started");
+        assert_eq!((pid, tag.kind, path.as_str(), at, claimed), (200, AgentKind::ClaudeCode, AGENT, 42, None), "at its exec");
         p.apply(ProcEvent::Fork { parent: 200, child: 300 });
         // Before its exec, the child is a copy of the agent: in the session.
         assert_eq!(kind(&mut p, 300), Some(AgentKind::ClaudeCode));
@@ -3418,7 +3426,10 @@ mod tests {
         // The agent ends; its child, still running, keeps the session.
         p.apply(ProcEvent::Exit { pid: 200 });
         assert_eq!(kind(&mut p, 300), Some(AgentKind::ClaudeCode));
+        assert!(p.sessions_ended.is_empty());
         p.apply(ProcEvent::Exit { pid: 300 });
+        let (last, ended) = p.sessions_ended.pop().expect("the session ended with its last process");
+        assert_eq!((last.key.pid, ended, p.sessions_ended.len()), (300, tag, 0));
         assert_eq!(p.len(), 2);
         assert_eq!((p.counts.forks, p.counts.execs, p.counts.exits, p.counts.adopted), (2, 2, 2, 0));
     }
@@ -4655,7 +4666,8 @@ mod tests {
         assert_eq!(p.open_session(1001, 1002, AgentKind::CiStep), Err("the process is in a session already"));
         start(&mut p, &fake, 1002, 1003, script("/usr/bin/bash", "/home/runner/work/_temp/0c5e.sh"));
         start(&mut p, &fake, 1003, 1004, script("/usr/bin/node", "/usr/lib/node_modules/npm/bin/npm-cli.js"));
-        start(&mut p, &fake, 1004, 1005, Image { npm_lifecycle_event: Some("postinstall".into()), ..image("/usr/bin/dash") });
+        start(&mut p, &fake, 1004, 1005, Image { npm_lifecycle_event: Some("postinstall".into()), package_env: vec![b"npm_package_name=left-pad".to_vec()], ..image("/usr/bin/dash") });
+        assert_eq!(p.started.last().and_then(|s| s.4.as_ref()).map(|c| c.name.as_str()), Some("left-pad"), "the package the script claims");
         for (pid, who) in [(900, "the runner"), (1000, "sudo"), (1001, "guard-session as root")] {
             assert_eq!(kind(&mut p, pid), None, "{who}");
         }

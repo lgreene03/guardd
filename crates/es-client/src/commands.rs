@@ -199,6 +199,7 @@ pub fn told_beside(exec: &Record, rule: &str) -> Record {
         canary: None,
         marker: None,
         project: None,
+        claimed_package: None,
         credential_env: Vec::new(),
         tripwire: Vec::new(),
         npm_lifecycle_event: None,
@@ -283,6 +284,15 @@ mod tests {
 
     fn kinds(told: &[Record]) -> Vec<(&str, &str, u32)> {
         told.iter().map(|r| (r.args[0].as_str(), r.agent.as_ref().unwrap().session.as_str(), r.actor.pid)).collect()
+    }
+
+    /// What is told beside a script's start does not repeat the package it
+    /// claims.
+    #[test]
+    fn a_record_beside_a_scripts_start_claims_no_package() {
+        let mut start = exec("a", 7, "/bin/sh");
+        start.claimed_package = Some(model::ClaimedPackage { name: "left-pad".into(), version: None });
+        assert_eq!(told_beside(&start, tools::RULE).claimed_package, None);
     }
 
     /// A program of a named kind, by its file, and nothing for any other.

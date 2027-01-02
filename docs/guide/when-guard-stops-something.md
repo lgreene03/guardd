@@ -114,7 +114,7 @@ For that long, at most four hours, agents may read most of your credentials, and
 guard resume
 ```
 
-`guard status` shows what is allowed or paused at the moment.
+`guard status` shows what is allowed or paused at the moment. `sudo guard log` shows each pause and exception given before and when it ended, and who gave an exception.
 
 ## The password prompt
 
