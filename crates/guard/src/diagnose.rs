@@ -974,7 +974,8 @@ mod tests {
         let files = linux_bundle(&sources(src.decisions, setup), &ran);
         assert_clean(&files, &log);
         for (name, text) in &files {
-            let low = text.to_lowercase();
+            // The folder's own name ends in this process's number, which can hold 1000.
+            let low = text.replace(&*d.to_string_lossy(), "").to_lowercase();
             for word in ["mary", "example.test", "canar", "decoy", "r-030", "1000", "1001", "execstart"] {
                 assert!(!low.contains(word), "{name} holds {word}:\n{text}");
             }
