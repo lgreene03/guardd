@@ -1,0 +1,61 @@
+# The settings an ordinary developer may want to change: one line for each
+# system, name and value, in the order they are shown, tabs between. `guard
+# get` is built with this file, and tests hold the installers, the daemons and
+# the guide to it.
+#
+# usual   usual for what an install with no options gives; with:NAME=VALUE for
+#         what it gives where that other setting has that value; - otherwise
+# key     where the installer records it: a key of /etc/guard-linux/setup.conf
+#         on Linux, a place in guardd.json on macOS, or FILE?, a file beside
+#         guardd.json that is there or not
+# stored  what is recorded there. For the SSH agent, UID is the user ID of the
+#         account Guard's agent is for, and accounts a list of such
+# option  the option of the installer's that gives it
+# says    what the value means. Whoever changes what a rule covers reads
+#         these again, since no test can hold them to it
+#
+#system	name	value	usual	key	stored	option	says
+linux	ssh-agent	guard	usual	ssh_agent	UID	--ssh-agent	Guard runs an SSH agent for you, and limits how a coding agent can use the keys you add to it. Keys in any other SSH agent are not covered.
+linux	ssh-agent	own	-	ssh_agent	no	--no-ssh-agent	Your SSH keys are held by your own SSH agent. Guard does not limit how a coding agent uses them.
+linux	git-login	guard	usual	git_helper	yes	--git-helper	Guard lets git, for the account it was set up for, use a login stored in a file, so a coding agent can push. The agent still cannot read the login itself.
+linux	git-login	own	-	git_helper	no	--no-git-helper	Your git settings are left alone. A coding agent cannot use a login stored in a file, so its push to an https address can fail.
+linux	connections	told	usual	network	told	--network told	You are told when a coding agent or an install script connects to a server that is not one of the usual ones. Nothing is refused.
+linux	connections	scripts	-	network	on	--network on	An install or build script can reach only the package servers it needs. You are told when a coding agent connects to a server that is not one of the usual ones.
+linux	connections	off	-	network	off	--network off	Guard does not look at connections.
+linux	docker	told	usual	root_sockets	told	--root-sockets told	A coding agent or an install script can use Docker, Podman and the like, which can make it the administrator of this machine. You are told when it does.
+linux	docker	scripts	-	root_sockets	scripts	--root-sockets scripts	An install or build script cannot use Docker, Podman and the like. A coding agent can, which can make it the administrator of this machine, and you are told when it does.
+linux	docker	all	-	root_sockets	all	--root-sockets all	Neither a coding agent nor an install script can use Docker, Podman and the like, which could make it the administrator of this machine.
+linux	drives	told	usual	volumes	told	--volumes told	You are told when a coding agent or an install script first reads or writes a USB drive or a shared folder outside its project. Nothing is refused.
+linux	drives	off	-	volumes	off	--volumes off	Guard does not look at USB drives or shared folders.
+linux	records	refused	usual	traces	refused	--traces refused	A coding agent or an install script cannot change your shell history, the system's logs or other records of what was done. You are told if it deletes one.
+linux	records	told	-	traces	told	--traces told	A coding agent or an install script can change or delete your shell history, the system's logs and other records of what was done. You are told when it does.
+linux	records	off	-	traces	off	--traces off	A coding agent or an install script can change or delete the system's logs and other records of what was done, and you are not told.
+linux	searching	told	usual	tripwire	told	--tripwire told	You are told when a coding agent or an install script is refused many different things in a short time, as if it were looking for a way past Guard.
+linux	searching	paused	-	tripwire	paused	--tripwire paused	Guard pauses a coding agent or an install script that is refused many different things in a short time, as if it were looking for a way past Guard. You are told, and can let it go on.
+linux	searching	stopped	-	tripwire	stopped	--tripwire stopped	Guard ends a coding agent or an install script that is refused many different things in a short time, as if it were looking for a way past Guard, and tells you.
+linux	searching	off	-	tripwire	off	--tripwire off	Guard does not notice a coding agent or an install script that seems to be looking for a way past it.
+linux	analyser	on	usual	analyse	on	--analyse on	A second program of Guard's looks through its log for signs of an attack. It notes them for an administrator, and can tell you of some.
+linux	analyser	off	-	analyse	off	--analyse off	Guard's log is not looked through for signs of an attack.
+linux	log-detail	sessions	usual	log_level	sessions	--log-level sessions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran.
+linux	log-detail	decisions	with:analyser=off	log_level	decisions	--log-level decisions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps when each coding agent or install script started.
+linux	log-detail	all	-	log_level	all	--log-level all	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran, and the files it opened in a home folder or made.
+macos	ssh-agent	guard	usual	/ssh_agent	accounts	--ssh-agent	Guard stands in front of the program that holds your SSH keys, and limits how a coding agent can use them.
+macos	ssh-agent	own	-	/ssh_agent	off	--no-ssh-agent	Your SSH keys are held by your own SSH agent. Guard does not limit how a coding agent uses them.
+macos	connections	told	usual	/network/network	told	--network told	You are told when a coding agent or an install script connects to a server that is not one of the usual ones. Nothing is refused.
+macos	connections	on	-	/network/network	on	--network on	The same as told: on macOS, Guard refuses no connection.
+macos	connections	off	-	/network/network	off	--network off	Guard does not look at connections.
+macos	drives	told	usual	/volumes/setting	told	--volumes told	You are told when a coding agent or an install script first uses a USB drive or a shared folder outside its project, or writes to a folder that syncs to a cloud. Nothing is refused.
+macos	drives	refused	-	/volumes/setting	refused	--volumes refused	An install or build script cannot write to a USB drive, a shared folder or a folder that syncs to a cloud, outside its project. A coding agent can, and you are told when it first does.
+macos	drives	off	-	/volumes/setting	off	--volumes off	Guard does not look at USB drives, shared folders or folders that sync to a cloud.
+macos	records	refused	usual	/traces	refused	--traces refused	A coding agent or an install script cannot change or delete your shell history, the audit log, your mail or other records of what was done.
+macos	records	told	-	/traces	told	--traces told	A coding agent or an install script can change or delete your shell history and other records of what was done. You are told when it does.
+macos	records	off	-	/traces	off	--traces off	A coding agent or an install script can change or delete your shell history and other records of what was done, and you are not told.
+macos	searching	told	usual	/tripwire/setting	told	--tripwire told	You are told when a coding agent or an install script is refused many different things in a short time, as if it were looking for a way past Guard.
+macos	searching	paused	-	/tripwire/setting	paused	--tripwire paused	Guard pauses a coding agent or an install script that is refused many different things in a short time, as if it were looking for a way past Guard. You are told, and can let it go on.
+macos	searching	stopped	-	/tripwire/setting	stopped	--tripwire stopped	Guard ends a coding agent or an install script that is refused many different things in a short time, as if it were looking for a way past Guard, and tells you.
+macos	searching	off	-	/tripwire/setting	off	--tripwire off	Guard does not notice a coding agent or an install script that seems to be looking for a way past it.
+macos	analyser	off	usual	analyse.json?	missing	--no-analyse	Guard's log is not looked through for signs of an attack.
+macos	analyser	on	-	analyse.json?	there	--analyse	A second program of Guard's looks through its log for signs of an attack, and notes them for an administrator.
+macos	log-detail	decisions	usual	/log_level	decisions	--log-level decisions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of.
+macos	log-detail	sessions	-	/log_level	sessions	--log-level sessions	The log keeps each use of a credential file, your own too, and what Guard refused or told you of. It also keeps each program a coding agent or an install script ran.
+macos	log-detail	all	with:analyser=on	/log_level	all	--log-level all	The log keeps everything Guard sees. That includes every program started on this Mac, yours too.
