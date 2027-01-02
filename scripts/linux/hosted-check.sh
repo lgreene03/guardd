@@ -65,7 +65,7 @@ outside 4: a user manager here does not come back from a restart, with no Guard 
 "
 
 # What the checks' virtual machine has and the image may not.
-PACKAGES="bind9-dnsutils cron dbus-bin dbus-user-session gpg-agent libglib2.0-bin libnotify-bin lsof openssh-server pkexec python3-dbus python3-gi screen strace tmux"
+PACKAGES="at bind9-dnsutils cron dbus-bin dbus-user-session gpg-agent libglib2.0-bin libnotify-bin lsof openssh-server pkexec python3-dbus python3-gi screen strace tmux"
 
 die() {
 	echo "hosted-check: $*" >&2
