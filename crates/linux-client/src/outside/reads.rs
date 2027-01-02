@@ -106,6 +106,10 @@ pub const SESSION_ROOT_SOCKETS: u32 = 1 << 3;
 /// programs are the developer's own as those at the console are: none is
 /// judged by its stamp once the daemon is gone (`progs.rs`).
 pub const SESSION_LOGIN: u32 = 1 << 4;
+/// Having the kernel load a module is judged for the session (R-047), by the
+/// profile it is held by (`model::Profile::module_loads_judged`), or it is a
+/// session no profile is known for, the strict way.
+pub const SESSION_MODULES: u32 = 1 << 5;
 /// The most sessions the map holds; one past it is judged the strict way.
 pub const SESSIONS_MAX: usize = 16_384;
 
@@ -369,8 +373,9 @@ pub fn session_entry_with(path: &str, outer: Option<u64>, python: &dyn Fn(&str) 
     let tag = crate::membership::tag_of(path);
     let reads = tag.as_ref().is_none_or(|t| t.root_token.key.pid == 0 || t.profile().secret_reads_refused);
     let root = tag.as_ref().is_none_or(|t| t.root_token.key.pid == 0 || t.profile().root_sockets_refused);
+    let modules = tag.as_ref().is_none_or(|t| t.root_token.key.pid == 0 || t.profile().module_loads_judged);
     let mut e = [0u8; SESSION_SIZE];
-    e[..4].copy_from_slice(&flags(reads, root, tag.as_ref()).to_le_bytes());
+    e[..4].copy_from_slice(&flags(reads, root, modules, tag.as_ref()).to_le_bytes());
     e[8..16].copy_from_slice(&outer.unwrap_or(0).to_le_bytes());
     e[ENTRY_PROFILE..ENTRY_PROFILE + 4].copy_from_slice(&u32::from(net_index(tag.as_ref(), python, vouched)).to_le_bytes());
     e[ENTRY_VERSION..ENTRY_VERSION + 4].copy_from_slice(&LAYOUT.to_le_bytes());
@@ -443,20 +448,24 @@ pub fn window_entry_with(start: u64, session: Option<u64>, tag: Option<&AgentTag
     let depth: u32 = tag.map_or(1, |t| 1 + u32::from(t.outer.is_some()));
     let reads = tag.is_none_or(|t| t.profile().secret_reads_refused);
     let root = tag.is_none_or(|t| t.profile().root_sockets_refused);
+    let modules = tag.is_none_or(|t| t.profile().module_loads_judged);
     let mut e = [0u8; WINDOW_SIZE];
     e[..8].copy_from_slice(&start.to_le_bytes());
     e[8..16].copy_from_slice(&session.unwrap_or(0).to_le_bytes());
     e[16..20].copy_from_slice(&depth.to_le_bytes());
-    let w = flags(reads, root, tag) | (u32::from(net_index(tag, python, vouched)) << WINDOW_PROFILE_SHIFT);
+    let w = flags(reads, root, modules, tag) | (u32::from(net_index(tag, python, vouched)) << WINDOW_PROFILE_SHIFT);
     e[20..].copy_from_slice(&w.to_le_bytes());
     e
 }
 
-/// A session's flags: R-022's, the sockets as good as root refused, and a
-/// login.
-fn flags(reads: bool, root: bool, tag: Option<&AgentTag>) -> u32 {
+/// A session's flags: R-022's, the sockets as good as root refused, a login,
+/// and a module the kernel loads judged.
+fn flags(reads: bool, root: bool, modules: bool, tag: Option<&AgentTag>) -> u32 {
     let login = tag.is_some_and(|t| t.kind == model::AgentKind::Remote);
-    (if reads { SESSION_READS } else { 0 }) | (if root { SESSION_ROOT_SOCKETS } else { 0 }) | (if login { SESSION_LOGIN } else { 0 })
+    (if reads { SESSION_READS } else { 0 })
+        | (if root { SESSION_ROOT_SOCKETS } else { 0 })
+        | (if login { SESSION_LOGIN } else { 0 })
+        | (if modules { SESSION_MODULES } else { 0 })
 }
 
 /// The homes the programs know: root's, each folder in `/home`, by its
@@ -479,7 +488,7 @@ pub fn homes_of(passwd: &str, given: &[String], in_home: &[String]) -> Vec<Strin
 /// such a session is judged the strict way.
 pub const SESSIONS_FULL: &str = "THE SESSIONS MAP IS FULL OR REFUSED AN ENTRY: a session's cgroup it does not hold is judged by Guard's BPF programs as a script's, \
      so an agent's renames and links there of the files R-022 names are refused too, and, with the exposed or the content switch on, its connections to the sockets \
-     as good as root and to rootless Docker's and Podman's";
+     as good as root and to rootless Docker's and Podman's, and, with --module-loads refused, its requests for a kernel module";
 
 /// What the log says when the homes map cannot take every home.
 pub const HOMES_FULL: &str = "THE HOMES MAP IS FULL: the homes past it are not known to Guard's BPF programs, so a script's renames of the files a home keeps at fixed places there are not refused";
@@ -830,7 +839,7 @@ pub mod tests {
     fn a_sessions_entry_says_whether_r022_applies_and_its_outer_session() {
         let flags = |e: [u8; SESSION_SIZE]| u32::from_le_bytes(e[..4].try_into().unwrap());
         let outer = |e: [u8; SESSION_SIZE]| u64::from_le_bytes(e[8..16].try_into().unwrap());
-        let script = SESSION_READS | SESSION_ROOT_SOCKETS;
+        let script = SESSION_READS | SESSION_ROOT_SOCKETS | SESSION_MODULES;
         assert_eq!(flags(session_entry("/install_script.300.9", None)), script);
         assert_eq!(flags(session_entry("/build_script.300.9", None)), script);
         assert_eq!(flags(session_entry("/claude_code.200.5", None)), 0, "an agent's");
@@ -838,14 +847,19 @@ pub mod tests {
         let nested = session_entry("/claude_code.200.5/install_script.300.9", Some(0x51));
         assert_eq!((flags(nested), outer(nested)), (script, 0x51));
         // By the profile the session is held by, never by its depth: an
-        // agent's inside a remote login is an agent's, as at the console; a
+        // agent's inside a remote login is an agent's, as at the console, but
+        // for a module the kernel loads, judged as the login's is; a
         // script's beside it is a script's; the cgroup shared past the bound,
         // named for no root, the strict way.
-        assert_eq!(flags(session_entry("/remote.100.1", None)), SESSION_LOGIN, "a login's");
-        assert_eq!(flags(session_entry("/remote.100.1/claude_code.200.5", Some(0x50))), 0, "an agent's inside a login");
-        assert_eq!(flags(session_entry("/remote.100.1/codex.200.5", Some(0x50))), 0);
+        assert_eq!(flags(session_entry("/remote.100.1", None)), SESSION_LOGIN | SESSION_MODULES, "a login's");
+        assert_eq!(flags(session_entry("/remote.100.1/claude_code.200.5", Some(0x50))), SESSION_MODULES, "an agent's inside a login");
+        assert_eq!(flags(session_entry("/remote.100.1/codex.200.5", Some(0x50))), SESSION_MODULES);
+        for path in ["/self_test.100.1", "/ci_step.100.1"] {
+            assert_eq!(flags(session_entry(path, None)) & SESSION_MODULES, 0, "{path}");
+        }
         assert_eq!(flags(session_entry("/remote.100.1/install_script.300.9", Some(0x50))), script, "a script's inside a login");
         assert_eq!(flags(session_entry("/remote.100.1/claude_code.0.0", Some(0x50))), script, "shared past the bound");
+        assert_eq!(flags(session_entry("/claude_code.0.0", None)), script, "shared past the bound, in no login");
         assert_eq!(flags(session_entry("/claude_code.200.5/junk", Some(0x51))), script, "no kind inside: the strict way");
         assert_eq!(flags(session_entry("/junk", None)), script, "no kind: the strict way");
         assert_eq!(outer(session_entry("/claude_code.200.5", None)), 0);
@@ -862,14 +876,14 @@ pub mod tests {
     #[test]
     fn an_exposed_sessions_entry_says_the_sockets_as_good_as_root_are_refused() {
         let flags = |e: [u8; SESSION_SIZE]| u32::from_le_bytes(e[..4].try_into().unwrap());
-        assert_eq!(flags(session_entry("/exposed.900.5", None)), SESSION_ROOT_SOCKETS, "an exposed listener's child: R-022 not applied, root's sockets refused");
-        assert_eq!(flags(session_entry("/content.900.5", None)), SESSION_READS | SESSION_ROOT_SOCKETS);
+        assert_eq!(flags(session_entry("/exposed.900.5", None)), SESSION_ROOT_SOCKETS | SESSION_MODULES, "an exposed listener's child: R-022 not applied, root's sockets refused");
+        assert_eq!(flags(session_entry("/content.900.5", None)), SESSION_READS | SESSION_ROOT_SOCKETS | SESSION_MODULES);
         // A script's session inside either is held by the stricter of both:
         // R-022 as a script's, and the sockets as good as root refused as the
         // session's, so a session cannot start a script's to reach them. A
         // script's session carries both wherever it is, inside a login or an
         // agent's among them, being refused them in its own right.
-        let both = SESSION_READS | SESSION_ROOT_SOCKETS;
+        let both = SESSION_READS | SESSION_ROOT_SOCKETS | SESSION_MODULES;
         assert_eq!(flags(session_entry("/exposed.900.5/install_script.300.9", Some(0x51))), both, "a script inside a listener's child");
         assert_eq!(flags(session_entry("/exposed.900.5/build_script.300.9", Some(0x51))), both);
         assert_eq!(flags(session_entry("/content.900.5/install_script.300.9", Some(0x51))), both, "a script inside a handler's child");
@@ -882,7 +896,7 @@ pub mod tests {
             assert_eq!(flags(session_entry(path, None)) & SESSION_ROOT_SOCKETS, SESSION_ROOT_SOCKETS, "{path}");
         }
         let w = window_entry(7, None, Some(&tag(AgentKind::Exposed, None)));
-        assert_eq!((u32::from_le_bytes(w[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS), SESSION_ROOT_SOCKETS);
+        assert_eq!((u32::from_le_bytes(w[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS), SESSION_ROOT_SOCKETS | SESSION_MODULES);
         let w = window_entry(7, None, Some(&tag(AgentKind::InstallScript, Some(AgentKind::Exposed))));
         assert_eq!((u32::from_le_bytes(w[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS), both, "a nested script's window too");
         let none = window_entry(7, None, None);
@@ -899,15 +913,15 @@ pub mod tests {
         assert_eq!(u64::from_le_bytes(e[..8].try_into().unwrap()), 500);
         assert_eq!(u64::from_le_bytes(e[8..16].try_into().unwrap()), 0x52);
         assert_eq!(u32::from_le_bytes(e[16..20].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(e[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS, SESSION_READS | SESSION_ROOT_SOCKETS);
+        assert_eq!(u32::from_le_bytes(e[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS, SESSION_READS | SESSION_ROOT_SOCKETS | SESSION_MODULES);
         let agent = window_entry(7, None, Some(&tag(AgentKind::ClaudeCode, None)));
         assert_eq!((u64::from_le_bytes(agent[8..16].try_into().unwrap()), u32::from_le_bytes(agent[16..20].try_into().unwrap()), u32::from_le_bytes(agent[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS), (0, 1, 0));
         let none = window_entry(7, None, None);
-        assert_eq!((u32::from_le_bytes(none[16..20].try_into().unwrap()), u32::from_le_bytes(none[20..24].try_into().unwrap())), (1, SESSION_READS | SESSION_ROOT_SOCKETS), "no session lineage names: the strict way");
+        assert_eq!((u32::from_le_bytes(none[16..20].try_into().unwrap()), u32::from_le_bytes(none[20..24].try_into().unwrap())), (1, SESSION_READS | SESSION_ROOT_SOCKETS | SESSION_MODULES), "no session lineage names: the strict way");
         // Two deep by its held profile alone: an agent's root inside a remote
-        // login, an agent's flags.
+        // login, an agent's flags but for the login's on modules.
         let in_login = window_entry(7, Some(0x53), Some(&tag(AgentKind::ClaudeCode, Some(AgentKind::Remote))));
-        assert_eq!((u32::from_le_bytes(in_login[16..20].try_into().unwrap()), u32::from_le_bytes(in_login[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS), (2, 0), "an agent's inside a login");
+        assert_eq!((u32::from_le_bytes(in_login[16..20].try_into().unwrap()), u32::from_le_bytes(in_login[20..24].try_into().unwrap()) & WINDOW_FLAG_BITS), (2, SESSION_MODULES), "an agent's inside a login");
     }
 
     /// The network layer's profile index: in the sessions map's entry
@@ -938,9 +952,9 @@ pub mod tests {
         assert!(!this_layout(&old), "an entry of no version is another layout's");
         let w = window_entry_with(7, None, Some(&tag(AgentKind::InstallScript, Some(AgentKind::Exposed))), &unread, &|_| true);
         let flags = u32::from_le_bytes(w[20..24].try_into().unwrap());
-        assert_eq!(flags & WINDOW_FLAG_BITS, SESSION_READS | SESSION_ROOT_SOCKETS);
+        assert_eq!(flags & WINDOW_FLAG_BITS, SESSION_READS | SESSION_ROOT_SOCKETS | SESSION_MODULES);
         assert_eq!((flags >> WINDOW_PROFILE_SHIFT) & 0xff, u32::from(policy::net::Held { kind: policy::net::NetKind::InstallScript, by: policy::net::HeldBy::Exposed, outside_remote: false }.index()));
-        for f in [SESSION_READS, SESSION_ROOT_SOCKETS, crate::outside::bulk::SESSION_COUNTED, crate::outside::bulk::SESSION_EVERY] {
+        for f in [SESSION_READS, SESSION_ROOT_SOCKETS, SESSION_MODULES, crate::outside::bulk::SESSION_COUNTED, crate::outside::bulk::SESSION_EVERY] {
             assert_eq!(f & !WINDOW_FLAG_BITS, 0, "flag {f:#x} within the flag bits");
             assert_eq!(f & (0xff << WINDOW_PROFILE_SHIFT), 0);
         }

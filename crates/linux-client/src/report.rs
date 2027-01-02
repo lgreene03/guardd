@@ -342,6 +342,15 @@ pub fn devices_status(status: &mut LinuxOutside, capture: policy::footholds::Set
     }
 }
 
+/// R-047's setting as the status says it, by its name, and its group named
+/// beside the others' where it is on and did not fail.
+pub fn module_status(status: &mut LinuxOutside, setting: policy::footholds::Setting, failed: &[Group]) {
+    status.module_loads = setting.name().to_owned();
+    if setting.on() && !failed.contains(&Group::Modules) {
+        status.groups.push(Group::Modules.name().to_owned());
+    }
+}
+
 /// The word for the marks placed, as the status gives it.
 pub fn marks_word(marks: crate::config::Marks) -> &'static str {
     match marks {
@@ -2421,6 +2430,21 @@ mod tests {
                 _ => assert_eq!(Ok(got), parse_reply(reply_line(expected).trim_end())),
             }
         });
+    }
+
+    /// R-047's setting in the status, its group named only where it is on and
+    /// did not fail; an older daemon's field is empty.
+    #[test]
+    fn the_status_says_the_module_program_by_its_setting() {
+        use ::control::protocol::OUTSIDE_MODULES;
+        use policy::footholds::Setting::{Off, Refused, Told};
+        let base = || outside_status(Ok((&[], true)), BusVerdict::Told, None, false);
+        assert_eq!(base().module_loads, "");
+        for (setting, failed, loaded) in [(Off, &[][..], false), (Told, &[], true), (Refused, &[Group::Evade], true), (Refused, &[Group::Modules], false)] {
+            let mut s = base();
+            module_status(&mut s, setting, failed);
+            assert_eq!((s.module_loads.as_str(), s.loaded(OUTSIDE_MODULES)), (setting.name(), loaded), "{failed:?}");
+        }
     }
 
     /// R-046's settings in the status: each program's field from its setting,

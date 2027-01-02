@@ -1,6 +1,6 @@
 # On each push to main and each pull request while the repository is public,
 # where the minutes are free. In a private one, only when started by hand: a
-# push or pull request then skips both jobs, which spends nothing.
+# push or pull request then skips every job, which spends nothing.
 name: Host tests
 
 on:
@@ -63,11 +63,28 @@ jobs:
       - name: The action's and its harness's tests
         run: sh action/test.sh
 
-      - name: The installer's tests
-        run: sh packaging/test-setup.sh
-
       - name: The payload build's tests
         run: sh packaging/test-make-payload.sh
+
+  # Apart from the other host tests, since it takes longer than all of them.
+  installer:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # It builds the command guard, to check an update as it does.
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo --version
+
+      - name: The installer's tests
+        run: sh packaging/test-setup.sh
 
   linux:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private

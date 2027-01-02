@@ -136,6 +136,7 @@ pub fn not_running(g: load::Group) -> &'static str {
         load::Group::GuardSignals => GUARD_SIGNALS_NOT_JUDGED,
         load::Group::Evade => EVADE_NOT_JUDGED,
         load::Group::Devices => DEVICES_NOT_JUDGED,
+        load::Group::Modules => MODULES_NOT_JUDGED,
         load::Group::Proxy | load::Group::Core => PROXY_NOT_IN_PLACE,
     }
 }
@@ -188,6 +189,11 @@ pub const TRACE_NOT_JUDGED: &str = "A SESSION'S CHANGE TO A RECORD OF WHAT HAPPE
 /// memory is judged.
 pub const DEVICES_NOT_JUDGED: &str = "A SESSION'S OPEN OF A DEVICE NODE IS NOT JUDGED: it is neither told nor refused, so a session can open an input, video, sound or framebuffer device, \
      or write a disk or the machine's memory, and only the developer's own care stops it (R-102)";
+
+/// What the log says when R-047's program is not loaded although
+/// `--module-loads` asked for it, with why after it.
+pub const MODULES_NOT_JUDGED: &str = "A REQUEST BY CODE FROM OUTSIDE THAT THE KERNEL LOAD A MODULE IS NOT JUDGED: it is neither told nor refused, so a remote login, a listener's or \
+     content handler's child or a package script can have the kernel load a module the machine was not using (R-047)";
 
 /// What the log says when the tripwire's hold program is not loaded, with
 /// why after it.
@@ -408,6 +414,9 @@ pub fn start(
     let devices = load::device_plan(config.device_capture, config.device_raw, config.mode == Mode::Observe);
     devices.apply(&mut prepared.kernel);
     prepared.kernel.dev_raw_majors = load::raw_majors_now();
+    // R-047's program, by its setting.
+    let modules = load::reach_verdict(config.module_loads, config.mode == Mode::Observe);
+    prepared.kernel.module_loads = modules.unwrap_or(Verdict::Told);
     // `--root-sockets all`: the sockets as good as root refused to every
     // session, read from no entry.
     prepared.kernel.root_all = crate::exposed::root_all(config);
@@ -559,7 +568,8 @@ pub fn start(
         None => None,
     };
     let hold = config.tripwire.setting == policy::tripwire::Setting::Paused;
-    let attached = prepared.attach(config.bus_proxy.is_some(), names, bulk_ready, config.test_tracing, devices.switched(trace.switched(evade.switched(guard.switched(reach.switched(hold))))))?;
+    let switched = devices.switched(trace.switched(evade.switched(guard.switched(reach.switched(hold))))).with_modules(modules);
+    let attached = prepared.attach(config.bus_proxy.is_some(), names, bulk_ready, config.test_tracing, switched)?;
     // The tripwire's hold, where its program runs: the paused map, for the
     // worker to write as it stops and continues a session's processes.
     if hold && attached.done.contains(&load::HOLD_PROG.name) {
@@ -1695,14 +1705,16 @@ impl Telling {
     /// Tell R-046's record, a session's run of a program from an open file
     /// refused or told: the name the kernel gave the program, by what the
     /// program read of it; its lines, its step's record and its decision log
-    /// record, an exec of that name.
+    /// record, an exec of that name. And R-047's, a request for a kernel module,
+    /// by the module's name.
     #[allow(clippy::too_many_arguments)]
     fn tell_evade(&mut self, e: &Event, procs: &mut Procs<Proc>, cgroup: &dyn Fn(u64) -> Option<String>, sessions: &mut Sessions, seq: &mut u64, run: &str, mode: Mode, log: &Log, now: Instant) -> Verdict {
         let (token, tag, exe) = self.caller(e, procs, cgroup);
-        let d = tell::decision(e, tell::evade_reason(e));
+        let module = matches!(e.target, record::Target::Module { .. });
+        let d = tell::decision(e, if module { policy::modules::REASON } else { tell::evade_reason(e) });
         let text = tell::target_text(e);
         let program = model::ProcessInfo { pid: e.pid, token: crate::procs::token(e.pid, 0), path: text.clone(), signing_id: None, team_id: None, code: None };
-        let (event, target) = tell::evade_record(e, program);
+        let (event, target) = if module { tell::module_record(e) } else { tell::evade_record(e, program) };
         if let (Some(t), Some(rule)) = (&tag, d.rule)
             && e.verdict != Verdict::Told
         {
@@ -1714,7 +1726,7 @@ impl Telling {
             return e.verdict;
         }
         if e.verdict != Verdict::Told || self.limiter.allow(&session, &text, now) {
-            let (full, plain) = tell::evade_lines(e, tag.as_ref(), &exe);
+            let (full, plain) = if module { tell::module_lines(e, tag.as_ref(), &exe) } else { tell::evade_lines(e, tag.as_ref(), &exe) };
             log.session_line(full, plain);
         }
         *seq += 1;
@@ -1847,7 +1859,7 @@ impl Telling {
         if let record::Target::Guard { dev, ino, .. } = e.target {
             return self.tell_guard(e, dev, ino, procs, cgroup, sessions, seq, run, mode, log, now);
         }
-        if let record::Target::Evade { .. } = e.target {
+        if let record::Target::Module { .. } | record::Target::Evade { .. } = e.target {
             return self.tell_evade(e, procs, cgroup, sessions, seq, run, mode, log, now);
         }
         if let record::Target::Device { .. } = e.target {
@@ -1863,6 +1875,7 @@ impl Telling {
             | record::Target::Guard { .. }
             | record::Target::Evade { .. }
             | record::Target::Device { .. }
+            | record::Target::Module { .. }
             | record::Target::Bulk { .. }
             | record::Target::Ask { .. }
             | record::Target::Net { .. } => None,

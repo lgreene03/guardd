@@ -43,6 +43,7 @@ pub mod listen;
 pub mod lookalike;
 pub mod apps;
 pub mod logins;
+pub mod modules;
 pub mod mount;
 pub mod net;
 pub mod often;

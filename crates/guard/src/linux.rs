@@ -422,6 +422,9 @@ pub fn status_text_with(st: &Status, setup_conf: Option<&str>, agents: Option<&[
     if let Some(line) = evade_line(st) {
         out.push(line);
     }
+    if let Some(line) = modules_line(st) {
+        out.push(line);
+    }
     if let Some(line) = trace_line(st) {
         out.push(line);
     }
@@ -806,6 +809,12 @@ pub fn coverage_view(
         Some(st) => evade_state(st),
     };
     rows.push(row("hidden runs and attributes", policy::evade::RULE, None, evade, none()));
+    // R-047's, from the setting guardd-linux says and whether its program loaded.
+    let modules = match st {
+        None => off("Off"),
+        Some(st) => modules_state(st),
+    };
+    rows.push(row("modules the kernel loads", policy::modules::RULE, None, modules, none()));
     // R-044's kernel half, from the setting guardd-linux says.
     let traced = match st {
         None => off("Off"),
@@ -1564,6 +1573,57 @@ fn evade_line(st: &Status) -> Option<String> {
     let observe = st.mode != "enforce";
     let items = evade_items(o, observe);
     Some(if observe { format!("{head} observed only, so nothing is refused: a session's {}.", items.join("; ")) } else { format!("{head} a session's {}.", items.join("; ")) })
+}
+
+/// What R-047 judges.
+const MODULES_JUDGED: &str = "a request that the kernel load a module, from a remote login, a listener's or content handler's child or a package script,";
+
+/// What R-047's row and line say after how it is judged.
+fn modules_left(o: &control::protocol::LinuxOutside) -> String {
+    let skips = skips_part(o, &[control::protocol::OUTSIDE_MODULES]).map(|s| format!("; {s}")).unwrap_or_default();
+    format!("a coding agent's session, and what runs outside every session, you among it, are never judged; {}{skips}", policy::modules::LIMITS)
+}
+
+/// R-047's row: a request by code from outside that the kernel load a module,
+/// told, or refused and so enforced in part, by `--module-loads`; off, with
+/// why, where it is off, as by default, or not loaded; observed in observe
+/// mode; not known from an older daemon.
+fn modules_state(st: &Status) -> (crate::coverage::State, String) {
+    use crate::coverage::State;
+    let rule = policy::modules::RULE;
+    let Some(o) = st.linux.as_ref().and_then(|l| l.outside.as_deref()) else {
+        return not_known(rule, "how it judges a module the kernel loads");
+    };
+    match reach_program(o, &o.module_loads, control::protocol::OUTSIDE_MODULES) {
+        Program::NotSaid => not_known(rule, "how it judges a module the kernel loads"),
+        Program::Off => (State::Off, format!("Off ({rule}): Guard's BPF program for it is off, as by default, so {MODULES_JUDGED} is not judged; guardd-linux's --module-loads turns it on")),
+        _ if !o.loaded(OUTSIDE_CORE) => match o.not_loaded.as_str() {
+            "" => (State::Off, format!("Off ({rule}): Guard's BPF programs are not loaded")),
+            why => (State::Off, format!("Off ({rule}): Guard's BPF programs are not loaded: {why}")),
+        },
+        Program::NotLoaded => (State::Off, format!("Off ({rule}): the kernel took no BPF program for it, so {MODULES_JUDGED} is not judged, and guardd-linux's log says why")),
+        _ if st.mode != "enforce" => observed(rule),
+        Program::Refused => (State::Bypassable, format!("Enforced in part ({rule}): {MODULES_JUDGED} is refused; {}", modules_left(o))),
+        Program::Told => (State::Bypassable, format!("Told, not refused ({rule}): {MODULES_JUDGED} is let through and told; {}", modules_left(o))),
+    }
+}
+
+/// `guard status`'s line on R-047; none from an older daemon, or where Guard's
+/// BPF programs are not loaded at all, which another line says.
+fn modules_line(st: &Status) -> Option<String> {
+    let o = st.linux.as_ref()?.outside.as_deref()?;
+    if !o.loaded(OUTSIDE_CORE) {
+        return None;
+    }
+    let how = match reach_program(o, &o.module_loads, control::protocol::OUTSIDE_MODULES) {
+        Program::NotSaid => return None,
+        Program::Off => return Some(format!("Kernel modules (R-047): {MODULES_JUDGED} is not judged, since Guard's BPF program for it is off, as by default; guardd-linux's --module-loads turns it on.")),
+        Program::NotLoaded => return Some(format!("Kernel modules (R-047): {MODULES_JUDGED} is NOT judged, since Guard's BPF program for it is not loaded, and guardd-linux's log says why.")),
+        Program::Refused if st.mode != "enforce" => "would be refused, and in observe mode is let through and told",
+        Program::Refused => "is refused",
+        Program::Told => "is let through and told, not refused",
+    };
+    Some(format!("Kernel modules (R-047): {MODULES_JUDGED} {how}; {}.", modules_left(o)))
 }
 
 /// What Guard's programs do with a session's change to a record of what
@@ -2675,7 +2735,7 @@ const READS_GAP: &str = "What install and build scripts read (R-022) is refused 
      has.";
 
 /// The gaps Guard on Linux knows of, whatever its state.
-const LINUX_GAPS: [&str; 24] = [
+const LINUX_GAPS: [&str; 25] = [
     "Guard itself (R-008) is not protected on Linux yet: a session that gains root, as through sudo, could stop guardd-linux or \
      change its files.",
     "SSH agents (R-007) are not guarded: Linux tells Guard of no connect to a socket, so any session process can ask your SSH \
@@ -2789,6 +2849,12 @@ const LINUX_GAPS: [&str; 24] = [
      process by its number, and every run by name; an attribute under 256 bytes, which can carry less, and one in security., \
      system. or trusted., and the file an attribute was set on, which the hook does not give cheaply; what runs outside every \
      session is never judged.",
+    "Modules the kernel loads (R-047): a request by a remote login, a listener's or content handler's child or a package script that the \
+     kernel load a module is judged by Guard's BPF program only if guardd-linux is given --module-loads told or refused, which it is not by \
+     default. A module already loaded, or built into the kernel, is not covered, nor is one that something outside the session asks for, \
+     a listener's own process among it, nor one the kernel asks for in a thread of its own, as its crypto layer does, so a module may load \
+     although Guard refused a request. Refused also stops ordinary work in a remote login, such as ss, which then shows less than there is. A session that is root can load a module by other ways, and a remote login, a listener's child and a \
+     content handler's are sessions only where their own settings say so. The program that asked may find the feature missing, with no word of Guard; guard log says why.",
     "Changes to records of what happened (R-044, kernel half): a session's change of the times of a history file in a home, or of \
      a login or system log, that names a time, as touch -d does, and of its mode, owner or size, is judged by Guard's BPF programs \
      only if guardd-linux is given --trace-programs told or refused, which it is not by default, since the programs have not yet \
@@ -5419,6 +5485,44 @@ pub(crate) mod tests {
         let mut st = status();
         st.linux = None;
         assert!(!status_text(&st, None).contains("Decision log level:"));
+    }
+
+    /// R-047's row, status line and gap: told, enforced in part where refused
+    /// and never whole, off by default, not loaded, observed, and not known
+    /// from an older daemon.
+    #[test]
+    fn the_row_of_modules_the_kernel_loads_follows_its_setting() {
+        use crate::coverage::State;
+        use control::protocol::OUTSIDE_MODULES;
+        let with = |setting: &str, loaded: bool, f: &dyn Fn(&mut Status)| {
+            let mut st = status();
+            let o = st.linux.as_mut().unwrap().outside.as_mut().unwrap();
+            o.module_loads = setting.into();
+            if loaded {
+                o.groups.push(OUTSIDE_MODULES.into());
+            }
+            f(&mut st);
+            let v = coverage_view(Some(&st), None, None);
+            assert!(v.gaps.iter().any(|g| g.starts_with("Modules the kernel loads (R-047)") && g.contains("a thread of its own") && g.contains("such as ss")));
+            let r = row(&v, "modules the kernel loads");
+            let line = status_text(&st, None).lines().find(|l| l.starts_with("Kernel modules (R-047): ")).unwrap_or_default().to_owned();
+            (r.read_state, r.read.clone(), line)
+        };
+        for (setting, head, said) in [("told", "Told, not refused (R-047): ", "is let through and told"), ("refused", "Enforced in part (R-047): ", "is refused")] {
+            let (state, read, line) = with(setting, true, &|_| {});
+            assert!(state == State::Bypassable && read.starts_with(head) && read.contains(said) && read.contains(policy::modules::LIMITS) && read.contains("never judged"), "{read}");
+            assert!(line.contains(said) && line.ends_with('.'), "{line}");
+        }
+        let (state, read, line) = with("off", false, &|_| {});
+        assert!(state == State::Off && read.starts_with("Off (R-047): ") && read.contains("off, as by default") && line.contains("off, as by default"), "{read}");
+        let (state, read, line) = with("refused", false, &|_| {});
+        assert!(state == State::Off && read.contains("took no BPF program") && line.contains("is NOT judged"), "{read}");
+        let (state, _, line) = with("refused", true, &|st| st.mode = "observe".into());
+        assert!(state == State::Observe && line.contains("would be refused"), "{line}");
+        let (state, read, line) = with("", false, &|_| {});
+        assert!(state == State::Unknown && read.starts_with("Not known (R-047)") && line.is_empty(), "{read}");
+        let (state, _, line) = with("refused", false, &|st| st.linux.as_mut().unwrap().outside.as_mut().unwrap().groups.clear());
+        assert!(state == State::Off && line.is_empty());
     }
 
     /// A status of the machine's own, as `guardd-linux` says R-046's two

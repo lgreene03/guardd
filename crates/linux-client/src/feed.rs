@@ -159,7 +159,8 @@ pub fn told_block(tag: Option<&model::AgentTag>, before: Verdict, after: Verdict
 /// block told, which no foothold switch made: an agent's reach beyond its
 /// lists (R-023) and its sign-in over SSH (R-039), a record of what
 /// happened (R-044), a disguised name or program (R-045), a program run from an
-/// open file or a hidden attribute (R-046), a write to a history file (R-100),
+/// open file or a hidden attribute (R-046), a module the kernel was asked for
+/// (R-047), a write to a history file (R-100),
 /// a read of a system secret (R-101), a device node (R-102) and a program a
 /// table names (R-103), an agent's read of a shell's history (R-022), and many files changed slowly (R-014). The worker asks it too, since such a block needs its
 /// opener's users, read before the answer.
@@ -175,6 +176,7 @@ pub fn told_alone(rule: &str, event: EventKind) -> bool {
         policy::devices::RULE,
         policy::bulk::RULE,
         policy::reads::RULE,
+        policy::modules::RULE,
     ]
     .contains(&rule)
         || (rule == policy::evade::RULE && matches!(event, EventKind::AuthExec | EventKind::AuthSetextattr))
@@ -341,6 +343,9 @@ pub fn block_shaped(rec: &Record, users: Users, file_id: Option<(u64, u64)>, uni
         // And its set of a large attribute, named by the attribute: the hook
         // gives no path.
         (EventKind::AuthSetextattr, Target::File { path, .. }) if rule == policy::evade::RULE => ("setxattr", path.clone(), None, Some(policy::evade::EVADE)),
+        // A module a session from outside asked the kernel for (R-047), by the
+        // name the kernel was asked for.
+        (EventKind::AuthModuleRequest, Target::File { path, .. }) if rule == policy::modules::RULE => ("module", path.clone(), None, Some(policy::modules::MODULE)),
         _ => return None,
     };
     // The network layer's record (R-023) carries the class its destination
@@ -1307,7 +1312,7 @@ mod tests {
     /// same table, and not for one of another rule.
     #[test]
     fn the_worker_reads_the_users_for_every_notice_that_is_a_block() {
-        for rule in ["R-023", "R-039", "R-044", "R-045", "R-100", "R-101", "R-102", "R-103"] {
+        for rule in ["R-023", "R-039", "R-044", "R-045", "R-047", "R-100", "R-101", "R-102", "R-103"] {
             assert!(told_alone(rule, EventKind::AuthOpen) && told_alone(rule, EventKind::AuthExec), "{rule}");
         }
         assert!(told_alone(policy::evade::RULE, EventKind::AuthExec) && !told_alone(policy::evade::RULE, EventKind::AuthOpen));
@@ -1785,6 +1790,22 @@ mod tests {
         assert!(block_of(&exec(Some("800.1"), Answer::Allow, Verdict::Log, "R-013"), ME, None, 1).is_none(), "another rule's told decision is no block");
         assert!(block_of(&exec(None, Answer::Allow, Verdict::Log, rule), ME, None, 1).is_none(), "outside every session");
         assert!(block_of(&open(Some("800.1"), "/dev/fd/5", None, Answer::Allow, Verdict::Log, Some(rule)), ME, None, 1).is_none(), "an open is none of the rule's events");
+    }
+
+    /// R-047: a module a session from outside asked for is a block named by the
+    /// module, told or refused; with no session it is none.
+    #[test]
+    fn a_module_a_session_asked_for_is_a_block() {
+        let made = |answer, verdict, session: Option<&str>| {
+            let mut rec = open(session, "net-pf-29", None, answer, verdict, Some(policy::modules::RULE));
+            rec.event = EventKind::AuthModuleRequest;
+            block_of(&rec, ME, None, 1)
+        };
+        for (answer, verdict, outcome) in [(Answer::Deny, Verdict::Deny, Outcome::Denied), (Answer::Allow, Verdict::Log, Outcome::Told)] {
+            let b = made(answer, verdict, Some("900.1")).expect("a block");
+            assert_eq!((b.event.as_str(), b.outcome, b.rule.as_str(), b.what.as_str(), b.file.as_str(), b.detail), ("module", outcome, "R-047", "a kernel module", "net-pf-29", None));
+        }
+        assert!(made(Answer::Allow, Verdict::Log, None).is_none());
     }
 
     /// R-046's set of a large attribute is a block told, named by the

@@ -42,6 +42,7 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
                     [--traces off|told|refused]
                     [--exec-by-fd off|told|refused]
                     [--hidden-attributes off|told]
+                    [--module-loads off|told|refused]
                     [--trace-programs off|told|refused]
                     [--system-secrets off|told|refused]
                     [--session-tools off|told]
@@ -405,6 +406,17 @@ usage: guardd-linux (--enforce|--observe) [--marks filesystem|inodes]
   attributes. security., system. and trusted. attributes are never judged, nor
   a process outside every session. Off by default for the same reason as
   --exec-by-fd; not with --outside off.
+  --module-loads sets Guard's BPF program for R-047, a request by code from
+  outside that the kernel load a module: a remote login's session, a
+  listener's or content handler's child's and a package script's. Told lets
+  it through and tells it, refused refuses it, so the program that asked may
+  find the feature missing, off, which is the default, judges none. In a
+  remote login refused also stops ordinary work, such as ss, which then shows
+  less than there is, so run told first. A coding agent's session outside
+  those, a CI step's and a process outside every session, root's among them,
+  are never judged. A module already loaded, or built into the kernel, is not
+  covered, nor is one the kernel asks for in a thread of its own, as its
+  crypto layer does. Not with --outside off.
   --trace-programs sets what Guard's BPF programs for R-008 do with a
   session's change to a record of what happened: its times named, as touch
   -d and cp -p name them, its mode, its owner and its size, of the shells'
@@ -836,6 +848,9 @@ pub struct Config {
     /// How R-046's program for a session's set of a large `user.` attribute
     /// is set, off or told, off unless given.
     pub hidden_attributes: policy::footholds::Setting,
+    /// How R-047's program for a request by code from outside that the kernel
+    /// load a module is set, off unless given.
+    pub module_loads: policy::footholds::Setting,
     /// How Guard's BPF programs for R-008 treat a session's change to a record
     /// of what happened, off unless given, and the files a check names as such.
     pub trace_programs: policy::footholds::Setting,
@@ -1171,6 +1186,7 @@ pub fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, 
     let (mut volumes, mut volume_list, mut volume_own): (Option<crate::volumes::Setting>, Vec<String>, Vec<String>) = (None, Vec::new(), Vec::new());
     let (mut guard_files, mut guard_signals) = (None, None);
     let (mut exec_by_fd, mut hidden_attributes) = (None, None);
+    let mut module_loads = None;
     let mut trace_programs = None;
     let mut test_trace_places: Vec<String> = Vec::new();
     let mut session_tools = None;
@@ -1470,6 +1486,11 @@ pub fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, 
                 let v = value(&mut it, "--exec-by-fd")?;
                 let s = policy::footholds::Setting::parse(&v).ok_or_else(|| format!("--exec-by-fd is off, told or refused, not {:?}", v.chars().take(24).collect::<String>()))?;
                 set_once(&mut exec_by_fd, "--exec-by-fd", s)?;
+            }
+            "--module-loads" => {
+                let v = value(&mut it, "--module-loads")?;
+                let s = policy::footholds::Setting::parse(&v).ok_or_else(|| format!("--module-loads is off, told or refused, not {:?}", v.chars().take(24).collect::<String>()))?;
+                set_once(&mut module_loads, "--module-loads", s)?;
             }
             "--hidden-attributes" => {
                 let v = value(&mut it, "--hidden-attributes")?;
@@ -1850,6 +1871,9 @@ pub fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, 
     if outside == Some(false) && (exec_by_fd.is_some_and(|s| s.on()) || hidden_attributes.is_some_and(|s| s.on())) {
         return Err("--exec-by-fd and --hidden-attributes set BPF programs of Guard's, which --outside off does not load".into());
     }
+    if outside == Some(false) && module_loads.is_some_and(|s| s.on()) {
+        return Err("--module-loads sets a BPF program of Guard's, which --outside off does not load".into());
+    }
     if !test_system_places.is_empty() && system_secrets == Some(policy::footholds::Setting::Off) {
         return Err("--test-system-place names a decoy R-101 judges, which --system-secrets off does not".into());
     }
@@ -1933,6 +1957,7 @@ pub fn parse_args<I: IntoIterator<Item = OsString>>(args: I) -> Result<Command, 
         guard_signals: guard_signals.unwrap_or_default(),
         exec_by_fd: exec_by_fd.unwrap_or_default(),
         hidden_attributes: hidden_attributes.unwrap_or_default(),
+        module_loads: module_loads.unwrap_or_default(),
         trace_programs: trace_programs.unwrap_or_default(),
         test_trace_places,
         session_tools: session_tools.unwrap_or(policy::footholds::Setting::Told),
@@ -3664,6 +3689,26 @@ mod tests {
         for bad in ["ssh:platform:com.apple.ssh", &cdhash, &relative, "--default-roots"] {
             assert!(parse(&["--enforce", "--default-roots", "--consumer", bad]).is_err(), "{bad}");
         }
+    }
+
+    /// `--module-loads` is off, told or refused, off by default, given once,
+    /// and not with `--outside off`; the usage and the help name it.
+    #[test]
+    fn module_loads_is_off_told_or_refused_and_off_by_default() {
+        use policy::footholds::Setting::{Off, Refused, Told};
+        assert_eq!(config(&["--enforce", "--default-roots"]).module_loads, Off, "absent means off");
+        for (word, s) in [("off", Off), ("told", Told), ("refused", Refused)] {
+            let c = config(&["--enforce", "--default-roots", "--module-loads", word]);
+            assert_eq!((c.module_loads, c.exec_by_fd, c.attach), (s, Off, Off), "{word}: its own setting alone");
+        }
+        for bad in [&["--module-loads"][..], &["--module-loads", "on"], &["--module-loads", "told", "--module-loads", "told"], &["--outside", "off", "--module-loads", "refused"]] {
+            let args: Vec<OsString> = ["--enforce", "--default-roots"].iter().chain(bad).map(OsString::from).collect();
+            assert!(parse_args(args).is_err(), "{bad:?}");
+        }
+        assert_eq!(config(&["--enforce", "--default-roots", "--outside", "off", "--module-loads", "off"]).module_loads, Off);
+        let help: String = USAGE.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(help.contains("[--module-loads off|told|refused]") && help.contains("--module-loads sets Guard's BPF program for R-047"));
+        assert!(help.contains("In a remote login refused also stops ordinary work, such as ss, which then shows less than there is"), "the everyday work it stops");
     }
 
     /// `--exec-by-fd` is off, told or refused, off by default, given once, and

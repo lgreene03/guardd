@@ -178,7 +178,8 @@ fn event_name(e: EventKind) -> Option<&'static str> {
         | EventKind::NotifyWinService
         | EventKind::NotifyWinHandle
         | EventKind::NotifyWinConnect
-        | EventKind::AuthWinAccess => {
+        | EventKind::AuthWinAccess
+        | EventKind::AuthModuleRequest => {
             return None;
         }
     })

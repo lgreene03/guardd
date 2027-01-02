@@ -1998,6 +1998,25 @@ mod tests {
         assert_eq!(keep_count(fresh, &not_counted)[ENTRY_SLOT..ENTRY_SLOT + 4], 3u32.to_le_bytes(), "its slot, counted or not");
     }
 
+    /// A session an older daemon made, whose entry says nothing of modules, is
+    /// judged for them once the start has written its entry afresh, its count
+    /// kept; and an agent's is not, whatever its old entry says.
+    #[test]
+    fn a_session_from_before_r047_is_judged_once_its_entry_is_rewritten() {
+        use crate::outside::reads::{SESSION_MODULES, keep_index, session_entry, this_layout};
+        let word = |e: &[u8]| u32::from_le_bytes(e[..4].try_into().unwrap());
+        for (path, judged) in [("/remote.100.1", true), ("/exposed.900.5", true), ("/content.900.5", true), ("/install_script.300.9", true), ("/claude_code.200.5", false)] {
+            let fresh = session_entry(path, None);
+            let mut old = with_count(fresh, 9, Some((1_700_000_000_000_000_000, true)));
+            let other = if judged { word(&old) & !SESSION_MODULES } else { word(&old) | SESSION_MODULES };
+            old[..4].copy_from_slice(&other.to_le_bytes());
+            assert!(this_layout(&old), "an older daemon's entry is of this layout");
+            let e = keep_index(keep_count(fresh, &old), &old);
+            assert_eq!(word(&e) & SESSION_MODULES != 0, judged, "{path}");
+            assert_eq!((word(&e) & SESSION_COUNTED, &e[ENTRY_SLOT..ENTRY_SLOT + 4]), (SESSION_COUNTED, &9u32.to_le_bytes()[..]), "{path}");
+        }
+    }
+
     /// At a start a session that held no slot is never given one a kept
     /// session holds, whatever the order the cgroups come in; the projects
     /// map is listed once.
