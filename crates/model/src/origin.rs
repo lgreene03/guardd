@@ -40,6 +40,10 @@
 //! changes of its session started in a home folder are refused (R-014),
 //! where an agent's, a CI step's and the probe's are told.
 //!
+//! On Linux, `module_loads_judged` is true for `package`, `remote`, `content`
+//! and `exposed`, whose having the kernel load a module is told or refused
+//! (R-047) as the daemon's setting says.
+//!
 //! Nothing here is serialised. A record names its session's kind and the
 //! class follows from it, so a recorded log reads as it always has.
 
@@ -182,6 +186,9 @@ pub struct Profile {
     /// project are, rather than told. Asked only of a class whose sessions
     /// have a project (`counted_without_project`).
     pub wide_refused: bool,
+    /// On Linux, its having the kernel load a module is judged (R-047), as the
+    /// daemon's setting says: told or refused.
+    pub module_loads_judged: bool,
 }
 
 /// A coding agent: trusted as far as the developer chose to trust it.
@@ -205,6 +212,7 @@ const AGENT: Profile = Profile {
     capture_refused: false,
     volume_refused: false,
     wide_refused: false,
+    module_loads_judged: false,
 };
 
 /// A package's code: never routine to read a credential, so never covered
@@ -230,6 +238,7 @@ const PACKAGE: Profile = Profile {
     capture_refused: true,
     volume_refused: true,
     wide_refused: true,
+    module_loads_judged: true,
 };
 
 /// The probe meets the credential boundary as an agent does, so a guard
@@ -256,9 +265,10 @@ const PROBE: Profile = Profile {
     capture_refused: false,
     volume_refused: false,
     wide_refused: false,
+    module_loads_judged: false,
 };
 
-/// A CI job's step: a package's profile with four differences. It may
+/// A CI job's step: a package's profile with these differences. It may
 /// start a coding agent if its workflow allows it,
 /// since a review job may run one; what scripts may read
 /// (R-022) is refused to the scripts found inside it, not to the step's
@@ -266,8 +276,9 @@ const PROBE: Profile = Profile {
 /// it starts a script session of its own, which keeps the step's as its
 /// outer one and is refused what scripts are refused, an agent's start
 /// among them, whatever the workflow allows; and the step's own commands
-/// are not refused the sockets as good as root, which a script inside it is,
-/// being held by a package's profile.
+/// are not refused the sockets as good as root, nor judged for a module the
+/// kernel loads (R-047), as a script inside it is, being held by a package's
+/// profile.
 ///
 /// On Linux, where only `guardd-linux` opens such sessions, the scripts'
 /// sessions inside one are held to R-022 as on macOS, so the second
@@ -298,15 +309,17 @@ const PIPELINE: Profile = Profile {
     capture_refused: true,
     volume_refused: true,
     wide_refused: false,
+    module_loads_judged: false,
 };
 
-/// A remote login's session, held as an agent's but for five differences. No
+/// A remote login's session, held as an agent's but for these differences. No
 /// exception or pause covers it, and none is offered, since the developer
 /// cannot be told from someone with a stolen key. It has no
 /// project, so its changes count against the bulk limit wherever they fall
 /// (R-014). Its asking another application to act is refused (R-018), and
 /// so is its watching the screen or the clipboard (R-035), since a login has
-/// no display. And
+/// no display. On Linux its having the kernel load a module is judged (R-047).
+/// And
 /// it may start a coding agent (R-012 is not applied), since the developer's
 /// remote work may start one; the agent's session is its own, with the
 /// login as its outer session, held by the stricter of the two profiles
@@ -331,6 +344,7 @@ const REMOTE: Profile = Profile {
     capture_refused: true,
     volume_refused: false,
     wide_refused: false,
+    module_loads_judged: true,
 };
 
 /// What a content handler starts: held as a package's code is.
@@ -362,6 +376,7 @@ const CONTENT: Profile = Profile {
     capture_refused: true,
     volume_refused: true,
     wide_refused: true,
+    module_loads_judged: true,
 };
 
 /// What a listener beyond loopback starts: a content handler's child's
@@ -469,6 +484,7 @@ impl Profile {
             capture_refused: self.capture_refused || other.capture_refused,
             volume_refused: self.volume_refused || other.volume_refused,
             wide_refused: self.wide_refused || other.wide_refused,
+            module_loads_judged: self.module_loads_judged || other.module_loads_judged,
         }
     }
 }
@@ -650,6 +666,7 @@ mod tests {
                 counted_without_project: true,
                 asking_refused: true,
                 capture_refused: true,
+                module_loads_judged: true,
                 ..agent
             }
         );
@@ -672,7 +689,7 @@ mod tests {
         let held = tag(AgentKind::ClaudeCode, Some(remote.clone())).profile();
         assert_eq!(
             held,
-            Profile { exception: false, exception_offered: false, pause: false, counted_without_project: true, asking_refused: true, capture_refused: true, ..agent }
+            Profile { exception: false, exception_offered: false, pause: false, counted_without_project: true, asking_refused: true, capture_refused: true, module_loads_judged: true, ..agent }
         );
         let probe = tag(AgentKind::SelfTest, Some(remote.clone())).profile();
         assert_eq!(
@@ -685,6 +702,7 @@ mod tests {
                 counted_without_project: true,
                 asking_refused: true,
                 capture_refused: true,
+                module_loads_judged: true,
                 ..AgentKind::SelfTest.profile()
             }
         );
@@ -929,6 +947,27 @@ mod tests {
         }
     }
 
+    /// On Linux, having the kernel load a module is judged (R-047) for the
+    /// four classes of code from outside, and for no agent, step or probe; an
+    /// agent's session inside a login's is judged as the login is.
+    #[test]
+    fn a_module_load_is_judged_for_code_from_outside_and_for_no_agent() {
+        for (class, judged) in [
+            (OriginClass::Agent, false),
+            (OriginClass::Package, true),
+            (OriginClass::Probe, false),
+            (OriginClass::Pipeline, false),
+            (OriginClass::Remote, true),
+            (OriginClass::Content, true),
+            (OriginClass::Exposed, true),
+        ] {
+            assert_eq!(class.profile().module_loads_judged, judged, "{class:?}");
+        }
+        assert!(held_by(AgentKind::ClaudeCode, Some(AgentKind::Remote)).module_loads_judged, "an agent inside a login");
+        assert!(held_by(AgentKind::InstallScript, Some(AgentKind::ClaudeCode)).module_loads_judged, "a script inside an agent's");
+        assert!(!held_by(AgentKind::ClaudeCode, Some(AgentKind::CiStep)).module_loads_judged);
+    }
+
     /// A script's session inside an agent's, a CI step's, the probe's or a
     /// login's is refused the sockets as good as root, held by its own
     /// kind's profile or the stricter of both, while the agent, the step, the
@@ -964,7 +1003,7 @@ mod tests {
     fn a_ci_step_is_a_package_but_may_start_an_agent_if_allowed_reads_freely_and_does_not_nest() {
         let (step, package) = (AgentKind::CiStep.profile(), AgentKind::InstallScript.profile());
         assert_eq!(AgentKind::CiStep.class(), OriginClass::Pipeline);
-        assert_eq!(step, Profile { may_start_agent: StartsAgent::IfAllowed, secret_reads_refused: false, nests: false, root_sockets_refused: false, wide_refused: false, ..package });
+        assert_eq!(step, Profile { may_start_agent: StartsAgent::IfAllowed, secret_reads_refused: false, nests: false, root_sockets_refused: false, wide_refused: false, module_loads_judged: false, ..package });
         assert!(!step.may_start_agent.lets(false) && step.may_start_agent.lets(true));
         assert!(!package.may_start_agent.lets(true));
         assert_eq!(serde_json::to_value(AgentKind::CiStep).unwrap(), "ci_step");

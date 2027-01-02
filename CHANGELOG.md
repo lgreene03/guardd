@@ -94,6 +94,7 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 
 - Decoy credentials, and pausing or stopping a session that probes.
 - Refusing connections, on Linux alone. The macOS content filter is not installed.
+- On Linux, telling of or refusing a request that the kernel load a module, from a remote login, what an open program or a content handler starts, or an install script. Refusing also stops some ordinary commands in a remote login, such as `ss`. `guardd-linux --module-loads told` or `refused` turns it on; the installer has no option for it yet. Coding agents are left alone.
 - The analyser, off on macOS and on in the Linux package. It only tells.
 - A credential broker on macOS, with a stand-in provider.
 - A GitHub Action for CI, not yet run on GitHub’s runners.

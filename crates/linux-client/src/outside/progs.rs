@@ -28,6 +28,9 @@
 //!   folders, and the end of an inode taking its entry away (R-008); and
 //!   [`Prog::GSig`], on `security_task_kill`, its signal to a program of
 //!   Guard's. Each told or refused by its own switch, off by default.
+//! - [`Prog::ModReq`]: modify-return on `security_kernel_module_request`, a
+//!   request by a session from outside that the kernel load a module (R-047),
+//!   told or refused by its own switch, off by default.
 //!
 //! The caller is a session's when its cgroup in Guard's own version 1
 //! hierarchy is below that hierarchy's root, or when the daemon's window map
@@ -138,6 +141,8 @@ pub const R_NET: u32 = 23;
 /// A session's run of a program from an open file, or its set of a file
 /// attribute large enough to carry a payload (`policy::evade`).
 pub const R_EVADE: u32 = 46;
+/// A request by code from outside that the kernel load a module.
+pub const R_MODULES: u32 = 47;
 
 /// The helpers' numbers (`enum bpf_func_id`).
 #[derive(Clone, Debug)]
@@ -321,6 +326,10 @@ pub struct Kernel {
     /// What the program on `security_inode_setxattr` needs, read apart too
     /// (R-046): it only ever tells, so it reads no verdict.
     pub xattr: Result<XattrNums, Vec<String>>,
+    /// What the program on `security_kernel_module_request` needs, read apart
+    /// too (R-047), and what it does with a request it judges.
+    pub module: Result<ModuleNums, Vec<String>>,
+    pub module_loads: Verdict,
     /// What the Guard programs do with a session's change to a record of what
     /// happened (`--trace-programs`): told, refused, or in observe mode a
     /// would-be refusal; with it off the guard map holds no such record.
@@ -386,6 +395,28 @@ impl XattrNums {
         };
         let s = XattrNums { name: arg("name"), size: arg("size") };
         if n.missing.is_empty() { Ok(s) } else { Err(n.missing) }
+    }
+}
+
+/// Where `security_kernel_module_request(kmod_name)` has the module's name.
+#[derive(Clone, Debug)]
+pub struct ModuleNums {
+    pub name: i16,
+}
+
+impl ModuleNums {
+    /// Each, by name from `btf`; every name it lacks, listed.
+    pub fn from_btf(btf: &Btf) -> Result<ModuleNums, Vec<String>> {
+        let mut n = Need { btf, missing: Vec::new() };
+        n.func("security_kernel_module_request");
+        let name = match btf.params("security_kernel_module_request").and_then(|ps| ps.iter().position(|x| x == "kmod_name")) {
+            Some(i) => 8 * i as i16,
+            None => {
+                n.missing.push("the parameter kmod_name of security_kernel_module_request".into());
+                0
+            }
+        };
+        if n.missing.is_empty() { Ok(ModuleNums { name }) } else { Err(n.missing) }
     }
 }
 
@@ -936,6 +967,8 @@ impl Kernel {
                 fd_exec: FdExecNums::from_btf(btf),
                 exec_by_fd: Verdict::Told,
                 xattr: XattrNums::from_btf(btf),
+                module: ModuleNums::from_btf(btf),
+                module_loads: Verdict::Told,
                 trace_files: Verdict::Told,
                 dev: DevNums::from_btf(btf),
                 device_capture: None,
@@ -1811,7 +1844,9 @@ pub fn place_words(kind: Kind) -> PlaceWords {
     match kind {
         Kind::Stream | Kind::Datagram | Kind::Net | Kind::ReceivedUnix => PlaceWords::Name,
         Kind::Tcp => PlaceWords::Port,
-        Kind::Proc | Kind::Reach | Kind::Guard | Kind::Evade | Kind::Device => PlaceWords::Process,
+        // Every module refused in a session is one place: one honest `ss` asks
+        // for several.
+        Kind::Proc | Kind::Reach | Kind::Guard | Kind::Evade | Kind::Device | Kind::Module => PlaceWords::Process,
         Kind::Unlink | Kind::Rename | Kind::Make | Kind::ReadsMove | Kind::ReadsLink | Kind::BulkUnlink | Kind::BulkRename | Kind::BulkTrunc | Kind::BulkAsk | Kind::BulkLink => PlaceWords::Refused,
     }
 }
@@ -2684,6 +2719,10 @@ pub enum Prog {
     /// node that injects input, told or refused; a block device or kernel
     /// memory told, and refused for a write.
     DevOpen,
+    /// Modify-return on `security_kernel_module_request`: a request by a
+    /// session from outside that the kernel load a module, told or refused
+    /// (R-047).
+    ModReq,
 }
 
 /// The entry of the proxies map: the account's bus at its usual path, a
@@ -2822,6 +2861,10 @@ pub fn build(p: Prog, k: &Kernel, f: &Fds) -> Result<Vec<Insn>, String> {
         Prog::XAttr => {
             let x = k.xattr.as_ref().map_err(|m| format!("this kernel's BTF lacks {}", m.join(", ")))?;
             xattr(&mut a, k, x, f);
+        }
+        Prog::ModReq => {
+            let m = k.module.as_ref().map_err(|m| format!("this kernel's BTF lacks {}", m.join(", ")))?;
+            module_request(&mut a, k, m, f);
         }
         Prog::SigDump | Prog::Attach => {
             let sn = k.signal.as_ref().map_err(|m| format!("this kernel's BTF lacks {}", m.join(", ")))?;
@@ -5172,6 +5215,44 @@ fn xattr(a: &mut Asm, k: &Kernel, x: &XattrNums, f: &Fds) {
     tell(a, k, f, Kind::Evade);
 }
 
+/// On `security_kernel_module_request(kmod_name)`, which the kernel calls in
+/// the asking program's own process before it runs its module loader, and
+/// whose error that program sees as the feature not being there: a request by
+/// a session whose entry, or the window holding its process, carries
+/// `reads::SESSION_MODULES`, told or refused (R-047). A session with no entry,
+/// or with one of another layout, is judged. The name only names the module in
+/// the record, so one that cannot be read is judged all the same.
+fn module_request(a: &mut Asm, k: &Kernel, m: &ModuleNums, f: &Fds) {
+    a.op(mov(R6, R1));
+    zero(a);
+    who(a, k, f, "allow");
+    a.op(load(W, R1, R10, rec(record::WINDOW)))
+        .jump_imm(Cond::Eq, R1, 0, "mr_by_map")
+        .op(load(W, R1, R10, WFLAGS))
+        .goto("mr_flags")
+        .label("mr_by_map")
+        .op(load(DW, R1, R10, rec(record::CGID)))
+        .op(store(DW, R10, K8, R1))
+        .ops(&map(R1, f.sessions));
+    at(a, R2, K8);
+    a.op(call(k.helper.map_lookup_elem))
+        .jump_imm(Cond::Eq, R0, 0, "mr_judged")
+        .op(load(W, R1, R0, reads::ENTRY_VERSION as i16))
+        .jump_imm(Cond::Ne, R1, reads::LAYOUT as i32, "mr_judged")
+        .op(load(W, R1, R0, 0))
+        .label("mr_flags")
+        .op(alu_imm(Alu::And, R1, reads::SESSION_MODULES as i32))
+        .jump_imm(Cond::Eq, R1, 0, "allow")
+        .label("mr_judged")
+        .op(load(DW, R3, R6, m.name));
+    at(a, R1, rec(record::NAME));
+    a.op(mov_imm(R2, record::MODULE_TEXT as i32))
+        .op(call(k.helper.probe_read_kernel))
+        .op(store_imm(W, R10, rec(record::CODE), code(R_MODULES, k.module_loads)))
+        .goto("tell");
+    tell(a, k, f, Kind::Module);
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -5375,6 +5456,8 @@ pub mod tests {
             // `security_bprm_check(bprm)`, and `linux_binprm`'s `filename`.
             fd_exec: Ok(FdExecNums { bprm: 0, filename: 88 }),
             exec_by_fd: Verdict::Refused,
+            module: Ok(ModuleNums { name: 0 }),
+            module_loads: Verdict::Refused,
             // `security_inode_setxattr(idmap, dentry, name, value, size, flags)`.
             xattr: Ok(XattrNums { name: 16, size: 32 }),
             trace_files: Verdict::Refused,
@@ -5505,6 +5588,8 @@ pub mod tests {
         pub guard_signals: policy::footholds::Setting,
         /// R-046's program for a run from an open file.
         pub exec_by_fd: policy::footholds::Setting,
+        /// R-047's program.
+        pub module_loads: policy::footholds::Setting,
         /// `--trace-programs`: what the Guard programs stamp a change to a
         /// record of what happened with.
         pub trace_programs: policy::footholds::Setting,
@@ -5618,6 +5703,7 @@ pub mod tests {
                 guard_files: policy::footholds::Setting::Refused,
                 guard_signals: policy::footholds::Setting::Refused,
                 exec_by_fd: policy::footholds::Setting::Refused,
+                module_loads: policy::footholds::Setting::Refused,
                 trace_programs: policy::footholds::Setting::Refused,
                 device_capture: policy::footholds::Setting::Told,
                 device_raw: policy::footholds::Setting::Refused,
@@ -5847,6 +5933,7 @@ pub mod tests {
             k.guard_files = crate::outside::load::reach_verdict(self.guard_files, self.observe).unwrap_or(Verdict::Told);
             k.guard_signals = crate::outside::load::reach_verdict(self.guard_signals, self.observe).unwrap_or(Verdict::Told);
             crate::outside::load::evade_plan(self.exec_by_fd, policy::footholds::Setting::Told, self.observe).apply(&mut k);
+            k.module_loads = crate::outside::load::reach_verdict(self.module_loads, self.observe).unwrap_or(Verdict::Told);
             crate::outside::load::trace_plan(self.trace_programs, self.observe).apply(&mut k);
             crate::outside::load::device_plan(self.device_capture, self.device_raw, self.observe).apply(&mut k);
             k.dev_raw_majors.clone_from(&self.dev_raw_majors);
@@ -7457,8 +7544,8 @@ pub mod tests {
     #[test]
     fn a_sessions_counting_and_its_sockets_as_good_as_root_are_flags_apart() {
         use crate::outside::bulk::{SESSION_COUNTED, SESSION_EVERY, with_count};
-        use crate::outside::reads::{SESSION_READS, SESSION_ROOT_SOCKETS, session_entry};
-        let all = [SESSION_READS, SESSION_ROOT_SOCKETS, SESSION_COUNTED, SESSION_EVERY];
+        use crate::outside::reads::{SESSION_LOGIN, SESSION_MODULES, SESSION_READS, SESSION_ROOT_SOCKETS, session_entry};
+        let all = [SESSION_READS, SESSION_ROOT_SOCKETS, SESSION_COUNTED, SESSION_EVERY, SESSION_LOGIN, SESSION_MODULES];
         for (i, a) in all.iter().enumerate() {
             assert_eq!(a.count_ones(), 1, "flag {a:#x}");
             for b in &all[i + 1..] {
@@ -7480,13 +7567,13 @@ pub mod tests {
         let refused = (-i64::from(EPERM), Some((R_ROOT, Verdict::Refused)));
         let told = (0, Some((R_ROOT, Verdict::Told)));
         let script = session_entry("/install_script.501.2", None);
-        assert_eq!(script[..4], (SESSION_READS | SESSION_ROOT_SOCKETS).to_le_bytes(), "a script's entry says so by the flag, not by its counting");
+        assert_eq!(script[..4], (SESSION_READS | SESSION_ROOT_SOCKETS | SESSION_MODULES).to_le_bytes(), "a script's entry says so by the flag, not by its counting");
         assert_eq!(connect(with_count(script, 3, Some((1_000, false)))), refused, "a script's counted in its project");
         let agent = session_entry("/claude_code.501.2", None);
         assert_eq!(connect(with_count(agent, 4, Some((1_000, false)))), told, "an agent's counted in its project");
         assert_eq!(connect(with_count(agent, 4, Some((1_000, true)))), told, "an agent's counted wherever its changes fall");
         let exposed = session_entry("/exposed.501.2", None);
-        assert_eq!(exposed[..4], SESSION_ROOT_SOCKETS.to_le_bytes(), "an exposed session's entry: R-014 not counting it before it settles");
+        assert_eq!(exposed[..4], (SESSION_ROOT_SOCKETS | SESSION_MODULES).to_le_bytes(), "an exposed session's entry: R-014 not counting it before it settles");
         assert_eq!(connect(exposed), refused, "an exposed session's, as made");
         assert_eq!(connect(with_count(exposed, 5, None)), refused, "an exposed session's, R-014 not settled");
         assert_eq!(connect(with_count(exposed, 5, Some((1_000, true)))), refused, "an exposed session's, counted wherever its changes fall");
@@ -10238,7 +10325,7 @@ pub mod tests {
         let hooks: BTreeSet<&str> = asking.iter().map(|p| p.target.unwrap_or(p.name)).collect();
         let known = [
             "inet6_bind", "inet_bind", "inet_csk_listen_start", "security_bprm_check", "security_file_open", "security_file_receive", "security_inode_link", "security_inode_mknod",
-            "security_inode_rename", "security_inode_rmdir", "security_inode_setattr", "security_inode_setxattr", "security_inode_symlink", "security_inode_unlink", "security_path_truncate",
+            "security_inode_rename", "security_inode_rmdir", "security_inode_setattr", "security_inode_setxattr", "security_inode_symlink", "security_inode_unlink", "security_kernel_module_request", "security_path_truncate",
             "security_sctp_bind_connect", "security_socket_connect", "security_socket_listen", "security_socket_post_create", "security_socket_sendmsg", "security_socket_setsockopt",
             "security_unix_may_send", "security_unix_stream_connect", "vfs_mknod",
         ];
@@ -10833,6 +10920,156 @@ pub mod tests {
         assert_eq!(format!("R-{R_EVADE:03}"), policy::evade::RULE);
     }
 
+    // ---- R-047's program for a module the kernel loads ----
+
+    /// `security_kernel_module_request(kmod_name)`, as `modreq` is run on it,
+    /// by a caller in the session cgroup named `path`, if one.
+    fn module_asked(w: &mut World, path: Option<&str>, name: &[u8]) -> i64 {
+        match path {
+            Some(path) => {
+                let depth = path.matches('/').count() as u32;
+                let cg = w.cgroup(depth, 0x51, None);
+                w.caller_in(cg);
+                w.m.insert(fds().sessions, &0x51u64.to_le_bytes(), &crate::outside::reads::session_entry(path, None));
+            }
+            None => w.caller_out(),
+        }
+        // What lies after the name's zero is the kernel's own, other at each call.
+        let at = w.m.alloc(name.len() + 1 + record::MODULE_TEXT);
+        w.m.write(at, &[name, &[0], &[(at >> 4) as u8 | 1; record::MODULE_TEXT]].concat());
+        let ctx = w.args(&[at]);
+        w.run(Prog::ModReq, ctx)
+    }
+
+    const FROM_OUTSIDE: [&str; 6] = ["/remote.100.1", "/exposed.900.5", "/content.900.5", "/install_script.300.9", "/build_script.300.9", "/claude_code.200.5/install_script.300.9"];
+
+    /// Each kind of session from outside is told, refused, or in observe mode
+    /// told of a would-be refusal, as the setting says, by a record that names
+    /// the module; an agent's session inside a remote login with them.
+    #[test]
+    fn a_module_asked_for_from_outside_is_told_or_refused_as_the_setting_says() {
+        use policy::footholds::Setting;
+        for (setting, observe, result, verdict) in [
+            (Setting::Refused, false, -i64::from(EPERM), Verdict::Refused),
+            (Setting::Told, false, 0, Verdict::Told),
+            (Setting::Refused, true, 0, Verdict::WouldRefuse),
+        ] {
+            for path in FROM_OUTSIDE.into_iter().chain(["/remote.100.1/claude_code.200.5"]) {
+                let mut w = World::new();
+                (w.module_loads, w.observe) = (setting, observe);
+                assert_eq!(module_asked(&mut w, Some(path), b"net-pf-16-proto-4-type-2"), result, "{path} {setting:?}");
+                let r = w.records();
+                assert_eq!(r.len(), 1, "{path}");
+                let depth = path.matches('/').count() as u32;
+                assert_eq!((r[0].kind, r[0].rule, r[0].verdict, r[0].pid, r[0].level, r[0].cgid), (Kind::Module, R_MODULES, verdict, 4242, depth, 0x51), "{path}");
+                assert_eq!(r[0].target, record::Target::Module { name: b"net-pf-16-proto-4-type-2".to_vec() }, "{path}");
+            }
+        }
+    }
+
+    /// Six different modules refused in one session, which one honest `ss` can
+    /// ask for, are one refusal to the tripwire, recorded and past the budget
+    /// alike, and each is recorded with its own name.
+    #[test]
+    fn six_different_modules_refused_in_one_session_count_once() {
+        let mut w = World::new();
+        let places: Vec<u64> = (30..36)
+            .map(|n| {
+                let name = format!("net-pf-{n}");
+                assert_eq!(module_asked(&mut w, Some("/remote.100.1"), name.as_bytes()), -i64::from(EPERM));
+                let raw = w.raw_records();
+                assert_eq!(record::parse(&raw[0]).unwrap().target, record::Target::Module { name: name.into_bytes() });
+                place_fold(&raw[0], PLACE_KEY).expect("a record's place")
+            })
+            .collect();
+        assert_eq!(places, vec![places[0]; 6], "recorded");
+        let mut w = World::new();
+        for n in 0..RECORDS_PER_SECOND + 6 {
+            module_asked(&mut w, Some("/remote.100.1"), format!("net-pf-{n}").as_bytes());
+        }
+        assert_eq!(held_places(&mut w, 0x51, R_MODULES), vec![places[0]], "past the budget");
+    }
+
+    /// The developer, root outside every session, a coding agent's session and
+    /// a CI step's have their modules loaded as ever, with no record.
+    #[test]
+    fn the_developer_and_an_agent_have_their_modules_loaded_untold() {
+        for path in [None, Some("/claude_code.200.5"), Some("/codex.200.5"), Some("/ci_step.100.1")] {
+            for uid in [0, 1000] {
+                let mut w = World::new();
+                w.uid = uid;
+                for name in [&b"net-pf-16-proto-4-type-2"[..], b"fs-nfs", b"ip_tables"] {
+                    assert_eq!(module_asked(&mut w, path, name), 0, "{path:?}");
+                }
+                assert!(w.records().is_empty(), "{path:?}");
+            }
+        }
+    }
+
+    /// A process a window holds before its move is judged by the window's own
+    /// flags, root's or not.
+    #[test]
+    fn a_process_a_window_holds_is_judged_by_its_windows_flags() {
+        for (flags, result) in [(crate::outside::reads::SESSION_MODULES, -i64::from(EPERM)), (0, 0)] {
+            let mut w = World::new();
+            w.window_in(4242, 500, 0, 1, flags);
+            w.uid = 0;
+            assert_eq!(module_asked(&mut w, None, b"net-pf-29"), result);
+            assert_eq!(w.records().len(), usize::from(result != 0));
+        }
+    }
+
+    /// A session the map has no entry for, one past its bound, and an entry of
+    /// another layout are judged the strict way.
+    #[test]
+    fn a_session_not_known_or_of_another_layout_is_judged_strictly() {
+        let mut w = session_world();
+        let at = w.m.alloc(record::MODULE_TEXT);
+        w.m.write(at, b"net-pf-29");
+        let ctx = w.args(&[at]);
+        assert_eq!(w.run(Prog::ModReq, ctx), -i64::from(EPERM), "no entry");
+        let mut old = crate::outside::reads::session_entry("/claude_code.200.5", None);
+        old[crate::outside::reads::ENTRY_VERSION..].copy_from_slice(&0u32.to_le_bytes());
+        w.m.insert(fds().sessions, &0x51u64.to_le_bytes(), &old);
+        assert_eq!(w.run(Prog::ModReq, ctx), -i64::from(EPERM), "another layout's");
+    }
+
+    /// A name that cannot be read is judged all the same, with no name in the
+    /// record, and one longer than a module's is cut.
+    #[test]
+    fn a_module_name_not_read_is_judged_and_a_long_one_is_cut() {
+        let mut w = World::new();
+        assert_eq!(module_asked(&mut w, Some("/exposed.900.5"), &[b'm'; 200]), -i64::from(EPERM));
+        assert_eq!(w.records()[0].target, record::Target::Module { name: vec![b'm'; record::MODULE_TEXT] });
+        let ctx = w.args(&[0xdead_0000_0000]);
+        assert_eq!(w.run(Prog::ModReq, ctx), -i64::from(EPERM));
+        assert_eq!(w.records()[0].target, record::Target::Module { name: Vec::new() });
+    }
+
+    /// The program is built for either form, and a kernel whose BTF lacks what
+    /// it reads builds none of it, says which name, and keeps every other.
+    #[test]
+    fn a_kernel_whose_btf_lacks_a_name_builds_no_modreq_and_says_which() {
+        let read = |omit: &str| Kernel::from_btf(&Btf::parse(&kernel_blob(omit)).unwrap(), 61, 10_000_000).expect("the other programs' numbers");
+        let mut k = read("");
+        assert_eq!(k.module.clone().expect("every name there").name, 0);
+        for lsm in [false, true] {
+            k.lsm_form = lsm;
+            assert!(build(Prog::ModReq, &k, &fds()).is_ok());
+        }
+        for (omit, said) in [
+            ("security_kernel_module_request", "the kernel function security_kernel_module_request"),
+            ("param kmod_name", "the parameter kmod_name of security_kernel_module_request"),
+        ] {
+            let k = read(omit);
+            let why = build(Prog::ModReq, &k, &fds()).expect_err("not built");
+            assert!(why.contains("this kernel's BTF lacks") && why.contains(said), "{why}");
+            assert!(build(Prog::Stream, &k, &fds()).is_ok() && build(Prog::FdExec, &k, &fds()).is_ok(), "{omit}: the others stand");
+        }
+        assert_eq!(format!("R-{R_MODULES:03}"), policy::modules::RULE);
+        assert_eq!(crate::outside::tell::rule_name(R_MODULES), Some(policy::modules::RULE));
+    }
+
     // ---- R-046's program for a hidden attribute ----
 
     /// `security_inode_setxattr(idmap, dentry, name, value, size, flags)`, as
@@ -11070,12 +11307,12 @@ pub mod tests {
                 tests += found.len();
             }
         }
-        assert_eq!((specs.len(), tests), (68, NULL_TESTS), "the programs or their tests changed: each new test is to be one that leaves early");
+        assert_eq!((specs.len(), tests), (69, NULL_TESTS), "the programs or their tests changed: each new test is to be one that leaves early");
     }
 
     /// The tests of a trusted pointer for NULL that the programs hold now, over
-    /// the 68 programs in both forms.
-    const NULL_TESTS: usize = 4485;
+    /// the 69 programs in both forms.
+    const NULL_TESTS: usize = 4489;
 
     /// The interpreter's `bpf_get_func_arg` answers as the kernel's does, which
     /// the signal program's tests rest on: each argument of the function out of
@@ -11986,6 +12223,7 @@ pub mod tests {
             ("security_file_open", &["file"]),
             ("security_path_truncate", &["path"]),
             ("security_bprm_check", &["bprm"]),
+            ("security_kernel_module_request", &["kmod_name"]),
             ("security_inode_setxattr", &["idmap", "dentry", "name", "value", "size", "flags"]),
             // The network layer's exits and its free.
             ("inet_bind", &["sock", "uaddr", "addr_len"]),
@@ -12273,6 +12511,7 @@ pub mod tests {
             Prog::GSig,
             Prog::FdExec,
             Prog::XAttr,
+            Prog::ModReq,
         ];
         // Every program of R-008's two groups is among them.
         for spec in crate::outside::load::GUARD_PROGS.iter().chain([&crate::outside::load::GSIG_PROG]) {
@@ -12366,6 +12605,7 @@ pub mod tests {
             Prog::GSig,
             Prog::FdExec,
             Prog::XAttr,
+            Prog::ModReq,
         ] {
             let code = build(p, &k, &f).unwrap_or_else(|e| panic!("{p:?}: {e}"));
             // A wide immediate load (`LD | BPF_IMM | DW`, 0x18) whose

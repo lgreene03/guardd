@@ -314,6 +314,10 @@
 #               through npm's update and a restart of the daemon; it stops
 #               unless the guest holds the contained marker; a disposable
 #               account
+#   kernelparts kernel-parts-check.sh, R-047: a module the kernel is asked
+#               to load for a session from outside, off as by default, told
+#               and refused, by a guardd-linux of its own; it stops unless
+#               the guest holds the contained marker; a disposable account
 #   deb         the package for Ubuntu 24.04 built by
 #               packaging/linux/build-deb.sh into a new target folder, and
 #               built again into another, then deb-check.sh inspect: what
@@ -336,7 +340,7 @@
 #               runs cut short leave, each as the sync recorded it before the
 #               first check; and what signin, netdefault, volume, input,
 #               rootsock, guardfiles, phrase, traces, disguise, credplaces,
-#               foldermoves, sysplaces, evasion, traceprogs, programs, devices, behave and agentsfound
+#               foldermoves, sysplaces, evasion, traceprogs, programs, devices, behave, agentsfound and kernelparts
 #               make: their programs and work folders, accounts, stand-in
 #               sockets, transient unit, namespace and link, the record of
 #               signed-in hosts, mount folder, loop devices and the
@@ -407,9 +411,10 @@ programs:117
 devices:60
 behave:50
 agentsfound:110
+kernelparts:50
 deb:35
 deb-life:117
-left:228
+left:231
 "
 # In the guest: the tree, in the admin account's home, which no other
 # account can write; and where the checks
@@ -1237,6 +1242,15 @@ check_agentsfound() {
 	judge "$ran" "$n_pass" "$n_fail"
 }
 
+# A module the kernel is asked to load for a session from outside (R-047),
+# which needs the guest started contained; what it keeps, in the check's folder.
+check_kernelparts() {
+	[ -f scripts/linux/kernel-parts-check.sh ] || result FAIL "there is no scripts/linux/kernel-parts-check.sh in this tree"
+	run_logged "$art/kernel-parts-check.log" root env SRC="$SRC" OUT="$art/kept" sh scripts/linux/kernel-parts-check.sh
+	counted "$art/kernel-parts-check.log" '^pass:' '^FAIL'
+	judge "$ran" "$n_pass" "$n_fail"
+}
+
 # build_deb FOLDER [OPTION...]: the package built into FOLDER, its files at
 # the commit's time; sets deb to its file.
 build_deb() {
@@ -1488,9 +1502,9 @@ check_left() {
 		done
 		# traces-check.sh's, disguise-check.sh's, credential-places-check.sh's,
 		# folder-moves-check.sh's (but for the decoys' folder, which its own last case asks for), system-places-check.sh's, evasion-check.sh's, trace-programs-check.sh's,
-		# programs-check.sh's, devices-check.sh's, behave-check.sh's and agents-found-check.sh's own: their
-		# programs, work, share and mount folders, and the system settings file
-		# and loop device that two of them make.
+		# programs-check.sh's, devices-check.sh's, behave-check.sh's, agents-found-check.sh's and kernel-parts-check.sh's own: their
+		# programs, work, share and mount folders, and the system settings file,
+		# loop device and device node that three of them make.
 		for lp in /opt/guard-traces-check-programs /tmp/guard-traces-check-work \
 			/opt/guard-disguise-check-programs /tmp/guard-disguise-check-work \
 			/opt/guard-credential-places-check-programs /opt/guard-folder-moves-check-programs \
@@ -1500,7 +1514,7 @@ check_left() {
 			/opt/guard-programs-check-programs /tmp/guard-programs-check-work /tmp/guard-programs-check-share \
 			/opt/guard-devices-check-programs /tmp/guard-devices-check-work /var/tmp/guard-devices-check-share \
 			/opt/guard-behave-check-programs /tmp/guard-behave-check-work /mnt/guard-behave-check \
-			/opt/guard-agents-found-check-programs; do
+			/opt/guard-agents-found-check-programs /opt/guard-kernel-parts-check /dev/guard-kernel-parts-check; do
 			left_case "nothing at $lp" absent "$lp"
 		done
 		left_case "no loop device holds an image of devices-check.sh's" sh -c '! losetup -a 2> /dev/null | grep -q guard-devices-check'
@@ -1508,7 +1522,7 @@ check_left() {
 		left_case "no group guard-git-helper" sh -c '! getent group guard-git-helper > /dev/null'
 		left_case "no SSH agent unit of Guard's" sh -c '! ls /etc/systemd/system/guard-ssh-agent-*.service > /dev/null 2>&1'
 		left_case "no SSH agent account of Guard's" sh -c '! getent passwd | cut -d: -f1 | grep -q "^guard-ssh-"'
-		for la in gtest gdev gdeb ci-runner guard-runner gcli1 gcli2 gsetup gout gbus1 gfoot1 gfoot2 gchain gchainfc gchainsf grem1 gremsf gexp1 gcnt1 gnet1 gtrip1 gtrip2 ginput1 gvol1 gsign gnetdef guard-dns grs1 ggf1 gph1 gph2 gphsvc gtraces1 gdis1 gcred1 gmove1 gmove2 gsp1 gev1 gtr1 gprog1 gdev1 gbhv1 gfound1; do
+		for la in gtest gdev gdeb ci-runner guard-runner gcli1 gcli2 gsetup gout gbus1 gfoot1 gfoot2 gchain gchainfc gchainsf grem1 gremsf gexp1 gcnt1 gnet1 gtrip1 gtrip2 ginput1 gvol1 gsign gnetdef guard-dns grs1 ggf1 gph1 gph2 gphsvc gtraces1 gdis1 gcred1 gmove1 gmove2 gsp1 gev1 gtr1 gprog1 gdev1 gbhv1 gfound1 gkp1; do
 			left_case "no account $la" no_account "$la"
 		done
 		left_case "dpkg has no package guard installed, nor its record" no_package

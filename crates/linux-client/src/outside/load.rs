@@ -295,6 +295,10 @@ pub enum Group {
     /// refused, a group of its own so that a kernel that refuses it costs only
     /// this check.
     Devices,
+    /// R-047's: a request by a session from outside that the kernel load a
+    /// module, told or refused; loaded only with `--module-loads` told or
+    /// refused, off by default, a group of its own as [`Group::Evade`] is.
+    Modules,
 }
 
 /// Every group, in the order the status names them, whatever order their
@@ -311,7 +315,7 @@ impl Group {
     pub fn name(self) -> &'static str {
         use ::control::protocol::{
             OUTSIDE_ATTACH, OUTSIDE_BULK, OUTSIDE_BUS_PROXY, OUTSIDE_CORE, OUTSIDE_DEVICES, OUTSIDE_EXPOSED, OUTSIDE_GUARD, OUTSIDE_GUARD_SIGNALS, OUTSIDE_HOLD, OUTSIDE_NET, OUTSIDE_NET_NAMES, OUTSIDE_NET_SENT, OUTSIDE_PLACES,
-            OUTSIDE_EVADE, OUTSIDE_PROC, OUTSIDE_READS, OUTSIDE_RECEIVED, OUTSIDE_SIGN_IN, OUTSIDE_SIGNALS, OUTSIDE_STAMPS,
+            OUTSIDE_EVADE, OUTSIDE_MODULES, OUTSIDE_PROC, OUTSIDE_READS, OUTSIDE_RECEIVED, OUTSIDE_SIGN_IN, OUTSIDE_SIGNALS, OUTSIDE_STAMPS,
         };
         match self {
             Group::Core => OUTSIDE_CORE,
@@ -334,6 +338,7 @@ impl Group {
             Group::GuardSignals => OUTSIDE_GUARD_SIGNALS,
             Group::Evade => OUTSIDE_EVADE,
             Group::Devices => OUTSIDE_DEVICES,
+            Group::Modules => OUTSIDE_MODULES,
         }
     }
 }
@@ -859,6 +864,10 @@ pub const XATTR_PROG: ProgSpec = hooked("xattr", Prog::XAttr, "BPF_MODIFY_RETURN
 /// `--device-raw` told or refused.
 pub const DEV_PROG: ProgSpec = hooked("devopen", Prog::DevOpen, "BPF_MODIFY_RETURN", "security_file_open", "bpf_lsm_file_open", Group::Devices);
 
+/// R-047's program, on `security_kernel_module_request`, in a group of its
+/// own, loaded only with `--module-loads` told or refused.
+pub const MODULE_PROG: ProgSpec = hooked("modreq", Prog::ModReq, "BPF_MODIFY_RETURN", "security_kernel_module_request", "bpf_lsm_kernel_module_request", Group::Modules);
+
 /// Every program the daemon can load, whatever the switches: the ones the
 /// loader plans from, in the order it takes them.
 pub fn every_program() -> Vec<ProgSpec> {
@@ -867,7 +876,7 @@ pub fn every_program() -> Vec<ProgSpec> {
         .chain([&EXPOSED_PROG, &HOLD_PROG, &HOLD_TRACE_PROG, &SIGNALS_PROG, &ATTACH_PROG])
         .chain(GUARD_PROGS.iter())
         .chain([&GSIG_PROG, &DEV_PROG])
-        .chain([&FD_EXEC_PROG, &XATTR_PROG])
+        .chain([&FD_EXEC_PROG, &XATTR_PROG, &MODULE_PROG])
         .chain(NET_PROGS.iter())
         .chain(NET_NAME_PROGS.iter())
         .chain(NET_SENT_PROGS.iter())
@@ -894,6 +903,8 @@ pub struct Switched {
     pub hidden_attributes: bool,
     /// R-102's program, loaded where either class of node is judged.
     pub devices: bool,
+    /// R-047's program, by its own setting.
+    pub module_loads: bool,
 }
 
 /// How a setting makes a program of R-033's judge: a refusal where it is
@@ -1059,6 +1070,13 @@ impl DevicePlan {
     }
 }
 
+impl Switched {
+    /// These, with R-047's program where its setting gives it a verdict.
+    pub fn with_modules(self, verdict: Option<Verdict>) -> Switched {
+        Switched { module_loads: verdict.is_some(), ..self }
+    }
+}
+
 /// The character majors the kernel gave NVMe's nodes at this boot, from
 /// `/proc/devices`, read to at most `policy::devices::MAX_DEVICES_TEXT` bytes;
 /// none where it cannot be read, which leaves those nodes unjudged (the
@@ -1109,6 +1127,9 @@ pub fn wanted_switched(proxy: bool, exposed: bool, switched: Switched) -> Vec<Pr
         }
     if switched.devices {
         w.push(DEV_PROG);
+    }
+    if switched.module_loads {
+        w.push(MODULE_PROG);
     }
     w
 }
@@ -1354,8 +1375,8 @@ pub fn skippable(as_tracing: &[&str], preempt: Option<&str>) -> (String, Vec<&'s
 fn groups_of(names: &[&str]) -> Vec<&'static str> {
     GROUPS
         .into_iter()
-        .chain([Group::Signals, Group::Attach, Group::Guard, Group::GuardSignals, Group::Evade])
-        .filter(|g| PROGS.iter().chain([&SIGNALS_PROG, &ATTACH_PROG, &GSIG_PROG, &FD_EXEC_PROG, &XATTR_PROG]).chain(GUARD_PROGS.iter()).any(|p| p.group == *g && names.contains(&p.name)))
+        .chain([Group::Signals, Group::Attach, Group::Guard, Group::GuardSignals, Group::Evade, Group::Modules])
+        .filter(|g| PROGS.iter().chain([&SIGNALS_PROG, &ATTACH_PROG, &GSIG_PROG, &FD_EXEC_PROG, &XATTR_PROG, &MODULE_PROG]).chain(GUARD_PROGS.iter()).any(|p| p.group == *g && names.contains(&p.name)))
         .map(Group::name)
         .collect()
 }
@@ -2303,7 +2324,7 @@ mod tests {
         assert_eq!(files.len(), wanted(false).len() + 5);
         assert_eq!(signals.len(), wanted(false).len() + 1);
         // Attached after every program on a function they share, so run before.
-        let both = wanted_switched(true, true, Switched { hold: true, signals: true, attach: true, guard_files: true, guard_signals: true, exec_by_fd: false, hidden_attributes: false, devices: false });
+        let both = wanted_switched(true, true, Switched { hold: true, signals: true, attach: true, guard_files: true, guard_signals: true, exec_by_fd: false, hidden_attributes: false, devices: false, module_loads: false });
         let at = |name: &str| both.iter().position(|p| p.name == name).expect(name);
         for (guard, others) in [
             ("gunlink", &["unlink", "bulkrm"][..]),
@@ -2607,8 +2628,8 @@ mod tests {
         assert!(!gutted(&code, task, bytes(len - margin)), "the jumps it can decide, taken out");
         assert!(gutted(&code, task, bytes(len - margin - 1)), "one instruction more than that");
         assert!(!gutted(&[], task, 0), "no program");
-        // A program cut to a half is found, in each of R-033's, R-008's, R-046's and R-102's.
-        for name in ["sigdump", "attach", "gunlink", "grmdir", "grename", "gsetattr", "gsig", "fdexec", "xattr", "devopen"] {
+        // A program cut to a half is found, in each of R-033's, R-008's, R-046's, R-047's and R-102's.
+        for name in ["sigdump", "attach", "gunlink", "grmdir", "grename", "gsetattr", "gsig", "fdexec", "xattr", "modreq", "devopen"] {
             let spec = every_program().into_iter().find(|p| p.name == name).expect(name);
             let code = crate::outside::progs::build(spec.prog, &k, &f).expect("assembled");
             assert!(gutted(&code, task, bytes(code.len() / 2)), "{name} cut to a half");
@@ -2624,7 +2645,7 @@ mod tests {
     /// program: of the programs of a hundred instructions or more, the
     /// greatest share the tests of a pointer for NULL and the no-ops are of one
     /// is what the constant names, so a program cut by more than that and what
-    /// the verifier adds back is found. Of the 68 programs in both forms.
+    /// the verifier adds back is found. Of the 69 programs in both forms.
     #[test]
     fn the_margin_for_what_the_verifier_removes_is_a_small_share_of_each_program() {
         let (mut k, f) = (crate::outside::progs::tests::kernel(), crate::outside::progs::tests::fds());
@@ -2646,7 +2667,7 @@ mod tests {
     /// hundred or more, over the programs loaded.
     const MARGIN_PER_THOUSAND_MOST: usize = 79;
 
-    /// What the margin is for each of the 68 programs, small ones too, in both
+    /// What the margin is for each of the 69 programs, small ones too, in both
     /// forms: every one is kept whole at its submitted length less its margin
     /// and found cut one instruction below that; none has a margin as long as
     /// itself; and the programs whose margin is a wider share than the most
@@ -2673,7 +2694,7 @@ mod tests {
             }
             programs += 1;
         }
-        assert_eq!(programs, 68);
+        assert_eq!(programs, 69);
         assert_eq!(wide.into_iter().collect::<Vec<_>>(), [("exited", 2, 16), ("holdcont", 2, 25), ("holdtrace", 2, 24)]);
     }
 
@@ -3412,6 +3433,54 @@ mod tests {
             let plan = evade_plan(c.exec_by_fd, c.hidden_attributes, observe);
             assert_eq!((plan.exec_by_fd, plan.hidden_attributes), (None, false));
             assert_eq!(wanted_switched(true, false, plan.switched(Switched::default())), wanted(true), "as without R-046's programs");
+        }
+    }
+
+    /// R-047's setting loads its one program and no other, none by default, in
+    /// a group of its own: a kernel that refuses it leaves every other group
+    /// standing, and a run of it skipped is a request let through.
+    #[test]
+    fn the_module_program_loads_by_its_setting_in_a_group_of_its_own() {
+        let with = |on: bool| wanted_switched(true, false, Switched::default().with_modules(on.then_some(Verdict::Told)));
+        assert_eq!((with(false).len(), with(true).len()), (wanted(true).len(), wanted(true).len() + 1));
+        assert!(with(true).iter().any(|p| p.name == "modreq") && !with(false).iter().any(|p| p.name == "modreq"));
+        assert_eq!((MODULE_PROG.target, MODULE_PROG.lsm, MODULE_PROG.attach), (Some("security_kernel_module_request"), Some("bpf_lsm_kernel_module_request"), "BPF_MODIFY_RETURN"));
+        let on = wanted_switched(true, false, Switched { module_loads: true, devices: true, ..Switched::default() });
+        let each: Vec<(ProgSpec, Result<u32, String>)> = on.into_iter().map(|p| (p, if p.group == Group::Modules { Err("refused".to_owned()) } else { Ok(0) })).collect();
+        let (kept, failed) = settle(each).expect("the core stands without it");
+        assert_eq!(failed, vec![(Group::Modules, "refused".to_owned())]);
+        assert!(kept.iter().any(|(n, _)| *n == "devopen") && kept.iter().any(|(n, _)| *n == "stream"));
+        assert_eq!(Group::Modules.name(), ::control::protocol::OUTSIDE_MODULES);
+        assert!(!GROUPS.contains(&Group::Modules), "said apart, by the status's own field");
+        assert_eq!(groups_of(&["modreq"]), [::control::protocol::OUTSIDE_MODULES]);
+        assert_eq!(skip_of("modreq"), Skip::Through);
+        let c = match crate::config::parse_args(["--enforce", "--default-roots"].map(std::ffi::OsString::from)) {
+            Ok(crate::config::Command::Run(c)) => *c,
+            other => panic!("expected a config, got {other:?}"),
+        };
+        assert!(!c.module_loads.on(), "off by default");
+    }
+
+    /// The Linux-only lines that carry R-047's setting, held by their source.
+    #[test]
+    fn the_starts_call_sites_carry_the_module_setting() {
+        let run = include_str!("run.rs");
+        for want in [
+            "let modules = load::reach_verdict(config.module_loads, config.mode == Mode::Observe);",
+            "prepared.kernel.module_loads = modules.unwrap_or(Verdict::Told);",
+            ".with_modules(modules);",
+            "load::Group::Modules => MODULES_NOT_JUDGED",
+            "if let record::Target::Module { .. } | record::Target::Evade { .. } = e.target {\n            return self.tell_evade(",
+        ] {
+            assert_eq!(run.matches(want).count(), 1, "{want}");
+        }
+        let daemon = include_str!("../daemon.rs");
+        for (want, times) in [
+            ("report::module_status(&mut status, config.module_loads,", 2),
+            ("crate::outside::tell::module_loads_started(config.module_loads, &failed, config.mode == Mode::Observe)", 1),
+            ("(config.module_loads.on(), crate::outside::run::MODULES_NOT_JUDGED)", 1),
+        ] {
+            assert_eq!(daemon.matches(want).count(), times, "{want}");
         }
     }
 

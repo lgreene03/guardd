@@ -253,6 +253,7 @@ programs          scripts/linux/programs-check.sh scripts/linux/check-lib.sh  # 
 devices           scripts/linux/devices-check.sh scripts/linux/check-lib.sh  # check_devices: check-lib.sh is sourced
 behave            scripts/linux/behave-check.sh scripts/linux/behave-judge.py  # check_behave: the judge reads the logs and the findings
 agentsfound       scripts/linux/agents-found-check.sh scripts/linux/check-lib.sh  # check_agentsfound: check-lib.sh is sourced
+kernelparts       scripts/linux/kernel-parts-check.sh scripts/linux/check-lib.sh  # check_kernelparts: check-lib.sh is sourced
 deb               scripts/linux/deb-check.sh packaging/linux/build-deb.sh  # check_deb: build_deb, then deb-check.sh inspect
 deb-life          scripts/linux/deb-check.sh packaging/linux/build-deb.sh  # check_deb_life: build_deb, then deb-check.sh life
 left              scripts/linux/daemon-check.sh        # check_left: daemon-check.sh release, then its own looking

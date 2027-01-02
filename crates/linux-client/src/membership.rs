@@ -1203,7 +1203,7 @@ mod tests {
         assert_eq!(log.iter().filter(|c| c.starts_with(&format!("procs {overflow} "))).count(), 3, "the three past it moved there");
         assert_eq!(
             crate::outside::reads::session_entry(&overflow, None)[..4],
-            (crate::outside::reads::SESSION_READS | crate::outside::reads::SESSION_ROOT_SOCKETS).to_le_bytes(),
+            (crate::outside::reads::SESSION_READS | crate::outside::reads::SESSION_ROOT_SOCKETS | crate::outside::reads::SESSION_MODULES).to_le_bytes(),
             "a script's inside another to the programs"
         );
         // Lineage's own nested session judges its processes; a process

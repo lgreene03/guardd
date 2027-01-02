@@ -628,6 +628,8 @@ R-046 putting a lot of data in a file's attributes | put a lot of data in a file
     setxattr [70000]
 R-046 running a program from memory | ran a program from memory | It was not run. | Unusual | - | -
     exec_fd
+R-047 asking for a kernel module | asked for a kernel module | Guard stopped the request. The program may find that feature missing. | Unsaid | - | -
+    module
 R-100 reading your mail | read your mail | Nothing was read. | Unsaid | - | -
     open
 R-100 reading your text messages | read your text messages | Nothing was read. | Unsaid | - | -

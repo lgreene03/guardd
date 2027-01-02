@@ -81,6 +81,7 @@ pub fn event_name(e: EventKind) -> Option<&'static str> {
         EventKind::AuthMount => "mount",
         EventKind::AuthRemount => "remount",
         EventKind::AuthUipcBind => "bind",
+        EventKind::AuthModuleRequest => "module_request",
         EventKind::NotifyExec
         | EventKind::NotifyFork
         | EventKind::NotifyOpensshLogin
@@ -396,7 +397,7 @@ mod tests {
         ] {
             assert!(!kind.is_auth() && event_name(kind).is_none(), "{kind:?}");
         }
-        for kind in [EventKind::AuthOpen, EventKind::AuthGetTask, EventKind::AuthProcSuspendResume, EventKind::AuthSignal] {
+        for kind in [EventKind::AuthOpen, EventKind::AuthGetTask, EventKind::AuthProcSuspendResume, EventKind::AuthSignal, EventKind::AuthModuleRequest] {
             assert!(kind.is_auth() && event_name(kind).is_some(), "{kind:?}");
         }
     }
