@@ -31,6 +31,7 @@ pub const INSTALLER_TOOLS: [(&str, &str); 2] = [("git", "/usr/bin/git"), ("gh", 
 
 pub const USAGE: &str = "\
 usage: guard status [--json]
+       guard get [NAME] [--json]
        guard why [--json]
        guard log [-n COUNT] [--json [--words]]
        guard log --sessions [-n COUNT] [--json]
@@ -55,6 +56,10 @@ is on, and guard log says what was refused and how to let it through.
   status    whether guardd-linux is running, its mode, the session roots,
             each credential's own tool and whether it binds, and why or
             why not: --bind-tools, Yama's ptrace_scope and core dumps
+  get       the settings you may want to change, such as what happens when an
+            agent uses Docker: what each is now, what that means and which
+            are not the usual ones. With NAME, that one, and how to change
+            it. Not shown inside a session
   why       after a command failed: what Guard refused you in the last ten
             minutes, the newest three, with how to go on from each, or the
             last refusal before that. Run it as root (sudo guard why), for
@@ -2307,7 +2312,7 @@ fn moved_fill(o: &control::protocol::LinuxOutside) -> String {
 /// Whether the network layer's judging group is loaded (R-023): without
 /// it, a session's connections and sends go unjudged, as every other
 /// connection does while the layer is off.
-fn network_loaded(o: &control::protocol::LinuxOutside) -> bool {
+pub(crate) fn network_loaded(o: &control::protocol::LinuxOutside) -> bool {
     o.loaded(OUTSIDE_CORE) && o.loaded(OUTSIDE_NET)
 }
 
@@ -5246,7 +5251,7 @@ pub(crate) mod tests {
     fn the_help_names_every_command_and_says_what_it_is_for() {
         let (synopsis, rest) = USAGE.split_once("\n\n").expect("two parts");
         for cmd in [
-            "status", "log", "coverage", "self-test", "exposure", "network", "tripwire", "phrase", "allow", "revoke", "pause", "resume", "diagnose", "canaries",
+            "status", "get", "log", "coverage", "self-test", "exposure", "network", "tripwire", "phrase", "allow", "revoke", "pause", "resume", "diagnose", "canaries",
         ] {
             assert!(synopsis.lines().any(|l| l.trim_start_matches("usage: ").trim_start().starts_with(&format!("guard {cmd}"))), "{cmd}: {synopsis}");
             assert!(rest.lines().any(|l| l.strip_prefix("  ").and_then(|l| l.strip_prefix(cmd)).is_some_and(|l| l.starts_with(' '))), "{cmd}: {rest}");

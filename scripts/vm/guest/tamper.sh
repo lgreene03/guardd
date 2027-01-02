@@ -208,6 +208,8 @@ run)
 	works as_session own-child "sleep 30 & kill \$!"
 	works as_session read-config "cat '$home/guardd.json' > /dev/null"
 	works as_session guard-status "/usr/local/bin/guard status > /dev/null"
+	# It says only that it shows no setting, and holds no option.
+	works as_session guard-get-hides "/usr/local/bin/guard get > /tmp/g1-get; /usr/local/bin/guard get records >> /tmp/g1-get; cat /tmp/g1-get; test 2 = \"\$(grep -c 'settings are not shown' /tmp/g1-get)\" && ! grep -q -e '--' -e told /tmp/g1-get"
 	# Unrelated work, which no rule names: as root outside every session, and
 	# from a session already root.
 	works_outside create-beside "sudo touch /usr/local/bin/g1-beside && sudo rm /usr/local/bin/g1-beside"

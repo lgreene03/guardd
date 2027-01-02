@@ -71,6 +71,16 @@ expect_text coverage "Guard is running and enforcing. Self-protection is on (R-0
 expect_text coverage "AWS credentials       Enforced (R-001)"
 expect_text coverage "Guard itself          Enforced (R-008)"
 expect_text coverage "Claude Code, by its signature (com.anthropic.claude-code, team Q6L2SF6YDW)"
+g "zsh -l -c 'guard get'" > "$out/get.txt" 2>&1 || status=1
+expect_text get "connections  told"
+expect_text get "records      refused"
+expect_text get "log-detail   decisions"
+if grep -q "not known" "$out/get.txt"; then
+	echo "   guard get does not know a setting"
+	status=1
+fi
+g "zsh -l -c 'guard get records'" > "$out/get-records.txt" 2>&1 || status=1
+expect_text get-records "To change it, install Guard again with --traces told or --traces off."
 g "zsh -l -c 'guard pause 15m'" > /dev/null 2>&1 || status=1
 g "zsh -l -c 'guard coverage'" > "$out/coverage-paused.txt" 2>&1 || status=1
 expect_text coverage-paused "AWS credentials       Paused until"

@@ -22,6 +22,8 @@ const NO_NETWORK_ON_MACOS: &str =
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Status { json: bool, daemon: Option<model::Slot> },
+    /// The settings, or the one of this name, if there is one.
+    Get { name: Option<String>, json: bool },
     Log(LogArgs),
     Why { json: bool },
     Allow(AllowArgs),
@@ -58,8 +60,8 @@ pub enum Command {
 }
 
 /// The commands a mistyped name is held against.
-const COMMANDS: [&str; 20] = [
-    "status", "log", "why", "allow", "revoke", "pause", "resume", "self-test", "exposure", "coverage", "network", "tripwire", "phrase", "canaries", "diagnose", "update", "broker", "notify", "help", "--version",
+const COMMANDS: [&str; 21] = [
+    "status", "get", "log", "why", "allow", "revoke", "pause", "resume", "self-test", "exposure", "coverage", "network", "tripwire", "phrase", "canaries", "diagnose", "update", "broker", "notify", "help", "--version",
 ];
 
 /// What a name that is no command gets: one line, with the nearest command of
@@ -156,6 +158,7 @@ pub fn parse(args: &[String], platform: Platform) -> Result<Command, String> {
     Ok(match name.as_str() {
         "status" if mac => daemon_flags(rest, STATUS_USAGE).map(|(json, daemon)| Command::Status { json, daemon })?,
         "status" => Command::Status { json: json_flag(rest, "guard status [--json]")?, daemon: None },
+        "get" => get_args(rest)?,
         "log" => Command::Log(log_args(rest)?),
         "why" => Command::Why { json: json_flag(rest, "guard why [--json]")? },
         "allow" | "revoke" if !mac && rest.iter().any(|a| a == "--host") => return Err(linux::NO_HOST.into()),
@@ -274,6 +277,16 @@ pub fn daemon_flags(args: &[String], usage: &str) -> Result<(bool, Option<model:
         }
     }
     Ok((json, slot))
+}
+
+/// `guard get`'s arguments: a name and `--json`, in either order. Whether it
+/// is a setting's is said by [`crate::settings::view`], never to a session.
+fn get_args(args: &[String]) -> Result<Command, String> {
+    let (flags, named): (Vec<_>, Vec<_>) = args.iter().partition(|a| *a == "--json");
+    if flags.len() > 1 || named.len() > 1 || named.iter().any(|n| n.starts_with('-')) {
+        return Err("usage: guard get [NAME] [--json]".into());
+    }
+    Ok(Command::Get { name: named.first().map(|n| (*n).clone()), json: !flags.is_empty() })
 }
 
 fn log_args(args: &[String]) -> Result<LogArgs, String> {
@@ -497,6 +510,18 @@ mod tests {
             for bad in ["pause", "pause 5h", "pause 5s", "resume now", "revoke", "allow /a", "tripwire resume", "canaries", "canaries reader add /bin/cat", "phrase --new", "diagnose --in x", "coverage x"] {
                 assert!(on(bad, p).is_err(), "{bad}");
             }
+            assert_eq!(on("get", p), Ok(Command::Get { name: None, json: false }));
+            for line in ["get records --json", "get --json records"] {
+                assert_eq!(on(line, p), Ok(Command::Get { name: Some("records".into()), json: true }));
+            }
+            for bad in ["get --json --json", "get records drives", "get --all"] {
+                assert_eq!(on(bad, p), Err("usage: guard get [NAME] [--json]".into()), "{bad}");
+            }
+            // A name is held against the settings only once the caller is
+            // known to be outside every session.
+            assert_eq!(on("get trace", p), Ok(Command::Get { name: Some("trace".into()), json: false }));
+            assert!(!HELP_IN_SESSION.contains("guard get"));
+            assert!(!on("get", p).unwrap().only_as_root(p));
             assert_eq!(on("reboot", p), Ok(Command::Unknown("reboot".into())));
             assert_eq!((on("why", p), on("why --json", p)), (Ok(Command::Why { json: false }), Ok(Command::Why { json: true })));
             assert_eq!(on("why now", p), Err("usage: guard why [--json]".into()));
