@@ -4432,7 +4432,7 @@ fn start_up_says_which_rules_are_off_without_auth_exec() {
     assert_eq!(notify, exec_rule_lines(Mode::Observe, ExecEvents::Notify), "said in either mode");
     let [line] = notify.as_slice() else { panic!("one line: {notify:?}") };
     assert!(line.starts_with("guardd: WARNING"), "{line}");
-    for rule in ["R-008's refusal of launchctl and shutdown", "R-012", "R-017", "R-018", "R-021"] {
+    for rule in ["R-008's refusal of launchctl and shutdown", "R-012", "R-017", "R-018", "R-021", "R-014"] {
         assert!(line.contains(rule), "{rule}: {line}");
     }
     assert!(!line.contains("--enforce refuses"));
@@ -4539,6 +4539,21 @@ fn each_decision_is_called_where_it_is_made() {
                 "if one_password {\n        rec.args = crate::saved::kept();",
                 "let asked_with = (asked.would == Verdict::Log).then(|| args.clone());",
                 "if let Some(a) = asked_with.filter(|_| decision.would != Verdict::Deny) {\n        told.extend(lock(&ctx.layers.saved).tells(&rec, &asked, &a));",
+            ],
+        ),
+        // An rm of a home folder: judged by its arguments read whole, on top
+        // of every other decision but a refusal, before the answer.
+        (
+            es,
+            "fn on_exec(",
+            &[
+                "let rm = judged && policy::bulk::home::given(e.path, &record::read_args(exec.args().take(2)).kept).is_some();",
+                "(judged && (by_arguments || rm))",
+                "record::read_args_for(exec.args(), rm || crate::settings::wide(settings, run))",
+                "let home = agent.as_ref().filter(|_| rm && decision.would != Verdict::Deny).and_then(|tag| {",
+                "policy::bulk::home::targets(policy::Platform::MacOs, (given, args.whole), cwd.as_deref(), str::to_owned).find(|at| !lock(&ctx.layers.trees).made_by(tag, at))",
+                "let decision = if home.is_some() { policy::bulk::home::REFUSED } else { decision };\n    let asked = ",
+                ".or_else(|| home.as_deref().map(|at| crate::feed::home_rm(&rec, at)));",
             ],
         ),
         (es, "fn saved_password(", &["lineage_of(ctx, model_token(&actor.audit_token())", "agent_own: own, dyld_env, ..code_of(actor,", "decide_saved_password(&args.kept, args.whole, Some(tag), &actor.executable().path().to_string_lossy(), &code)"]),
@@ -10270,4 +10285,7 @@ fn the_late_path_keeps_account_records_and_unseen_daemons_from_a_session() {
     }
     let late = body_of(include_str!("../es.rs"), "fn late_refused(");
     assert!(late.contains("(mutes::decide_exec(&path, Some(&late_anyone())).would == Verdict::Deny && session.shown_in_session())"));
+    // And an rm of a home folder, by the arguments read for it.
+    assert!(late.contains("|| policy::bulk::home::given(&path, &record::read_args(e.args().take(2)).kept).is_some()\n"));
+    assert!(late.contains("cwd.as_deref(), str::to_owned).next().is_some())\n                    && session.shown_in_session())"));
 }

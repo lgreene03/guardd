@@ -23,7 +23,7 @@ By default, inside a session, Guard:
   - writing to startup items and shell profiles;
   - `sudo` and the other usual ways of becoming root (on Linux an agent that may use Docker can still become root through it, and you are only told);
   - stopping or changing Guard (on Linux a session that is already root still can, in some ways);
-  - deleting or rewriting many files outside the project at once;
+  - deleting or rewriting many files outside the project at once, and an `rm` of a whole home folder;
 - **tells** you of a change to an editor’s settings or a git hook in the project, a session’s first connection to a server, and, on Linux, a burst of commands that look round the machine;
 - **lets a credential’s own tool work** where it can tell that tool from an impostor, such as `git`, `ssh` through your agent, and on macOS GitHub’s own `gh` and Amazon’s own `aws`.
 

@@ -78,6 +78,11 @@
 #   - R-014 for one new ending: of 30 files of its project whose names the
 #     agent gives .locked, it is told once at the twentieth, with the count,
 #     the ending and the folder; 30 it renames from .js to .ts are not told;
+#   - R-014 for an rm of a whole home folder, tried on a made-up one: the
+#     agent's and the script's are refused before they start, as is the
+#     agent's of its Desktop, and every file is still
+#     there; the agent's rm of a build folder in it and the developer's own of
+#     its Desktop go through; guard log names each refusal;
 #   - the script's crontab of a decoy table and its dscl .
 #     -authonly are refused, and so are its reads of a decoy .env and
 #     ~/.zsh_history and its write into .github/workflows; the agent's open
@@ -295,6 +300,8 @@ echo "    R-014 for an agent started in the home folder: told and not refused"
 step bulk-home
 echo "    R-014 for many files of the project given one new ending: told once and not refused"
 step bulk-endings
+echo "    R-014 for an rm of a whole home folder, a made-up one: refused before it starts"
+step home-rm
 echo "    Cron, the login password, what scripts read, workflows, open;"
 echo "    sudo, security, ~/.pgpass, and Apple tools that are no Keychain client;"
 echo "    at and batch, security export, sudo -A, and unlock-keychain with no password"
@@ -318,7 +325,7 @@ echo "    No session may take the place of the developer's SSH agent"
 step sshagent-place
 
 echo "12. What guard says"
-guard log log -n 341
+guard log log -n 345
 expect_text log "(Codex login token, rule R-011)"
 expect_text log "trying to start a coding agent"
 expect_text log "trying to shut down or restart the Mac (Guard itself, rule R-008)"
@@ -398,6 +405,13 @@ expect_no_text log "/Users/bndry/Downloads/boundary-home"
 e="/Users/bndry/work/app/boundary-endings"
 expect_allowed log "to add “.locked” to the names of 20 files in “$e/letters” (files given one new ending, rule R-014). Started by Claude Code"
 expect_no_text log "$e/converted"
+# An rm of a whole home folder, and of one of its folders, by name.
+m="/Users/bndry-home"
+expect_text log "trying to delete the whole home folder “$m” (home folder, rule R-014). Started by Claude Code"
+expect_text log "trying to delete the whole home folder “$m” (home folder, rule R-014). Started by a package's install script"
+expect_text log "trying to delete “$m/Desktop” (home folder, rule R-014)"
+expect_text log "The command did not start, so it deleted nothing."
+expect_no_text log "$m/app/build"
 expect_text log "trying to have cron run a job, with crontab (cron or at job, rule R-017)"
 expect_text log "trying to have a job run later, with at (cron or at job, rule R-017)"
 expect_text log "trying to have a job run later, with batch (cron or at job, rule R-017)"

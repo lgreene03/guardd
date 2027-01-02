@@ -369,7 +369,7 @@ reads:66
 attackcred:85
 attackpersist:44
 rootsession:127
-outside:438
+outside:444
 install:60
 session:251
 ci-ordinary:37
@@ -409,7 +409,7 @@ behave:50
 agentsfound:110
 deb:35
 deb-life:113
-left:227
+left:228
 "
 # In the guest: the tree, in the admin account's home, which no other
 # account can write; and where the checks
@@ -1440,7 +1440,7 @@ check_left() {
 		# The pins of Guard's BPF programs, which would go on refusing with
 		# no daemon, and outside-check.sh's own account, programs and
 		# stand-ins.
-		for lp in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout; do
+		for lp in /sys/fs/bpf/guard-linux /opt/guard-outside-check /tmp/guard-outside-check /home/gout /home/gout-home; do
 			left_case "nothing at $lp" absent "$lp"
 		done
 		# input-check.sh's own: its programs, work and share folders, its

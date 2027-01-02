@@ -615,6 +615,7 @@ pub fn block_of(rec: &Record, file_id: Option<(u64, u64)>, unix_ms: u64) -> Opti
         (policy::settings::RULE, _) => Some(policy::settings::SETTINGS),
         (policy::tools::RULE, _) => Some(policy::tools::PROGRAM),
         (policy::bulk::RULE, "rename") if rec.args.first().is_some_and(|a| policy::bulk::Renamed::read(a).is_some()) => Some(policy::bulk::RENAMED),
+        (policy::bulk::RULE, "delete") if rec.args.first().is_some_and(|a| a == policy::bulk::home::HOME) => Some(policy::bulk::home::PROTECTED),
         (policy::volume::RULE, _) if policy::volume::synced(&file).is_some() => Some(policy::volume::SYNCED),
         (policy::volume::RULE, _) => Some(policy::volume::VOLUME),
         (_, "security") if keychain => Some(policy::prompt::KEYCHAIN_ITEMS),
@@ -733,6 +734,12 @@ pub fn mount_run(exec: &Record, place: &str) -> Record {
         args: Vec::new(),
         ..exec.clone()
     }
+}
+
+/// The record a refused `rm` of a home folder is told by, as the delete of
+/// `at` it asked for ([`mount_run`]).
+pub fn home_rm(exec: &Record, at: &str) -> Record {
+    Record { event: EventKind::AuthUnlink, args: vec![policy::bulk::home::HOME.to_owned()], ..mount_run(exec, at) }
 }
 
 impl Feed {
@@ -2296,6 +2303,32 @@ pub(crate) mod tests {
         assert_eq!(b.detail.as_deref().and_then(policy::bulk::Renamed::read), Some(given));
         r.args.clear();
         assert_eq!(block_of(&r, None, 5).unwrap().what, policy::bulk::BULK.what);
+    }
+
+    /// A refused `rm` of a home folder is told as the delete it asked for, of
+    /// the target that was refused, by the process that ran it.
+    #[test]
+    fn a_refused_rm_of_a_home_is_told_as_the_delete_of_it() {
+        let mut exec = denied("800.1", 501);
+        exec.event = EventKind::AuthExec;
+        exec.rule = Some("R-014".into());
+        exec.actor.path = "/bin/zsh".into();
+        exec.target = Target::Process(ProcessInfo {
+            pid: 812,
+            token: token(501, 501, 812),
+            path: "/bin/rm".into(),
+            signing_id: Some("com.apple.rm".into()),
+            team_id: None,
+            code: None,
+        });
+        assert!(block_of(&exec, None, 5).is_none());
+        let rm = home_rm(&exec, "/Users/e2");
+        assert!(rm.validate().is_ok());
+        let b = block_of(&rm, None, 5).unwrap();
+        assert_eq!(
+            (b.event.as_str(), b.file.as_str(), b.what.as_str(), b.rule.as_str(), b.process.as_str(), b.outcome, b.detail.as_deref()),
+            ("delete", "/Users/e2", "home folder", "R-014", "/bin/zsh", Outcome::Denied, Some("home"))
+        );
     }
 
     /// The ids the tests give a move's two ends.

@@ -205,6 +205,7 @@ impl Grouper {
                 match b.outcome {
                     Outcome::Told if words::renamed_many(b).is_some() => "R-014 renamed",
                     Outcome::Told => "R-014 told",
+                    _ if b.detail.as_deref() == Some(policy::bulk::home::HOME) => "R-014 home",
                     _ => b.rule.as_str(),
                 }
             } else if let Some(a) = words::amount_sent(b) {
@@ -1426,6 +1427,10 @@ mod tests {
         b.detail = None;
         b.outcome = Outcome::Denied;
         assert!(matches!(g.decide(&b, now), Action::Post(..)));
+        // Nor an rm of a home folder after it.
+        b.detail = Some(policy::bulk::home::HOME.into());
+        assert!(matches!(g.decide(&b, now), Action::Post(..)));
+        assert_eq!(g.decide(&b, now), Action::Counted);
     }
 
     /// An agent's reach beyond its lists (R-023) is told once per session,

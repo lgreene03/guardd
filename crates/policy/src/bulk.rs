@@ -58,6 +58,11 @@
 //! there too, within the same hour and from before the session. Its own project
 //! counts, which is left out of every count above, and no count above changes
 //! by it.
+//!
+//! An `rm` of a whole home folder is refused before it starts, by its
+//! arguments and whatever the count ([`home`]).
+
+pub mod home;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
@@ -558,6 +563,9 @@ pub fn refused_as(d: &Decision) -> Option<&'static str> {
 /// What the record of `d`, a decision of this rule's, says of it: which refusal
 /// it was, or how what is told was counted.
 pub fn said_of(d: &Decision) -> Option<&'static str> {
+    if d.reason == home::REFUSED.reason {
+        return Some(home::HOME);
+    }
     refused_as(d).or_else(|| wide_reason(d))
 }
 

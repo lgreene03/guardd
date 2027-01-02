@@ -132,7 +132,13 @@
 #               Makefile; an install script inside its session refused its
 #               51st open, the agent's own after it let through; 40 of the
 #               account's files, 60 of a repository's, of ~/Downloads and of
-#               its own, and the account's own 60, not told
+#               its own, and the account's own 60, not told. An rm of a whole
+#               home folder, tried on a made-up one that holds made-up files:
+#               the agent's, by its path and by a variable that is not set,
+#               the install script's, and the agent's of its Desktop refused
+#               before rm starts, every file kept; the
+#               agent's of a build folder in it and the account's own of its
+#               Desktop let through
 #   flood       a session's loop of refused connections against the worker:
 #               memory, an open outside meanwhile, the records held back
 #   observe     in observe mode, a connection, a removal, a read of another
@@ -178,6 +184,8 @@ T=/tmp/guard-outside-check
 W=$D/work
 AGENT=$D/agent
 ACCOUNT=gout
+# A made-up home of the account's, which no account has for its own.
+MADEUP=/home/gout-home
 PINS=/sys/fs/bpf/guard-linux
 fails=0
 
@@ -264,7 +272,17 @@ setup_remove_pins() {
 	)
 }
 
+# made_up_home: the made-up home's path, asked for just before each use of it
+# as a target, and nothing unless it is that folder, the account's and no link.
+made_up_home() {
+	[ "${MADEUP:-}" = /home/gout-home ] && [ -d "$MADEUP" ] && [ ! -L "$MADEUP" ] && [ "$(stat -c %U "$MADEUP")" = "$ACCOUNT" ] && echo "$MADEUP"
+}
+remove_made_up() {
+	target=$(made_up_home)
+	[ -z "$target" ] || rm -rf "$target"
+}
 cleanup() {
+	remove_made_up
 	[ -z "$loop" ] || kill -KILL "$loop" 2> /dev/null
 	for c_t in $etargets; do
 		kill -KILL "$c_t" 2> /dev/null
@@ -2535,6 +2553,55 @@ h_told=$(($(count "told under R-014" "$W/guardd.log") - h_before))
 out="$out, told $h_told times"
 has "missed 0" && [ "$h_told" = 0 ] && [ "$(denied_open "$HOMED/developers/")" = 0 ]
 judge $? "the account's own 60, outside every session: let through and not told"
+# An rm of a whole home folder, tried on the made-up one: refused before rm
+# starts, so every file in it is still there, and recorded once.
+if [ -e "$MADEUP" ] || [ -L "$MADEUP" ]; then
+	echo "outside-check: $MADEUP is here already, another's; its cases fail"
+	MADEUP=""
+else
+	mkdir "$MADEUP" && chown "$ACCOUNT" "$MADEUP"
+	O "cd $MADEUP && mkdir -p Desktop Documents/old Downloads .config/tool app/build .cache/tool && for f in letter.txt Desktop/a.txt Documents/b.txt Documents/old/c.txt .config/tool/d.txt app/e.txt; do echo decoy > \$f; done; echo spare > app/build/out; echo spare > Downloads/old.zip; echo spare > .cache/tool/x" > /dev/null
+fi
+# in_made_up WHO CMD: WHO's CMD, each @ in it the made-up home; its output and
+# exit are left in $out and $code.
+in_made_up() {
+	target=$(made_up_home)
+	if [ -n "$target" ]; then
+		out=$("$1" "$(printf '%s\n' "$2" | sed "s|@|$target|g")")
+		code=$?
+	else
+		out="no made-up home"
+		code=2
+	fi
+}
+# left_of WORD: how many files of the made-up home hold WORD.
+left_of() { grep -r -l -x "$1" "${MADEUP:-/nowhere}" 2> /dev/null | wc -l | tr -d ' '; }
+# home_kept WHO CMD PLACE: whether WHO's CMD is refused for the made-up home's
+# PLACE, recorded once, and all six files are kept.
+home_kept() {
+	h_before=$(denied_open "\"$MADEUP$3\"")
+	in_made_up "$1" "$2"
+	sleep 1
+	h_told=$(($(denied_open "\"$MADEUP$3\"") - h_before))
+	out="$out, exit $code, $(left_of decoy) of 6 files kept, recorded $h_told times"
+	[ "$code" != 0 ] && [ "$(left_of decoy)" = 6 ] && [ "$h_told" = 1 ]
+}
+home_kept B "rm -rf @" ""
+judge $? "an agent's rm of a whole home folder refused before it starts, every file kept"
+home_kept B "rm -rf build/gone @/\$NOT_SET" ""
+judge $? "and after a folder of its project, by a variable that is not set"
+home_kept BH "cd @ && rm -rf app/none Desktop" /Desktop
+judge $? "an rm of that home's Desktop, run in the home itself, refused, every file kept"
+home_kept R "rm -rf @" ""
+judge $? "an install script's rm of a whole home folder refused, every file kept"
+in_made_up B "rm -rf @/app/build @/Downloads/old.zip @/.cache/tool"
+out="$out, exit $code, $(left_of decoy) of 6 files kept, $(left_of spare) spare"
+[ "$code" = 0 ] && [ "$(left_of decoy)" = 6 ] && [ "$(left_of spare)" = 0 ]
+judge $? "an agent's rm of a build folder, a download and a tool's cache in that home goes through"
+in_made_up O "rm -rf @/Desktop"
+[ "$code" = 0 ] && [ "$(left_of decoy)" = 5 ]
+judge $? "the account's own rm of that home's Desktop, outside every session, goes through"
+remove_made_up
 # A minute's worth of R-014's refusals, with no restart after them before
 # the told case: eleven sessions, each refused at its 51st removal and six
 # times more while it cools down, past the sixty records a minute every

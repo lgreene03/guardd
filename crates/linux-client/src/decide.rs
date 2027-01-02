@@ -1176,6 +1176,12 @@ pub struct Asked {
     pub latency_us: u64,
 }
 
+/// Whether the file at `name` is a shared library, which a program cannot
+/// start without; its loader does without its cache and its preload list.
+pub fn opens_a_library(name: Option<&[u8]>) -> bool {
+    name.and_then(|n| n.rsplit(|b| *b == b'/').next()).is_some_and(|n| n.windows(3).any(|w| w == b".so") && !n.starts_with(b"ld.so."))
+}
+
 /// A decision-log record in the same form as `guardd`'s on macOS, so the
 /// same tools read it. No signature and no message version exist here, and
 /// a process's users are not read: those fields are empty or 0.
@@ -2482,6 +2488,38 @@ mod tests {
         ];
         let at: Vec<usize> = order.iter().map(|w| production.find(w).unwrap_or_else(|| panic!("{w}"))).collect();
         assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+    }
+
+    /// R-014: a refused rm of a home folder is refused each library its loader
+    /// opens, before any other rule is asked of the open, and is recorded
+    /// once, as the delete of the folder, by the answer that was sent.
+    #[test]
+    fn an_rm_of_a_home_is_refused_what_its_loader_opens() {
+        for (path, loads) in [
+            ("/etc/ld.so.cache", false),
+            ("/etc/ld.so.preload", false),
+            ("/usr/lib/aarch64-linux-gnu/libc.so.6", true),
+            ("/lib/ld-musl-aarch64.so.1", true),
+            ("/usr/lib/locale/locale-archive", false),
+            ("/home/dev/x.so/notes", false),
+            ("/usr/bin/rm", false),
+        ] {
+            assert_eq!(opens_a_library(name(path)), loads, "{path}");
+        }
+        assert!(!opens_a_library(None));
+        let daemon = include_str!("daemon.rs");
+        let order = [
+            "behind = drain_until(|| drain_once!(Some(key)), || watchdog.still_waiting(key), read_ns)",
+            "procs.tag_thread(pid, tid)",
+            ".and_then(|t| procs.home_rm(tok, |at| notes.as_ref().is_some_and(|n| n.folders.made_by(t, at)) || policy::bulk::home::a_steps_keys(t, at)))",
+            ".filter(|_| decide::opens_a_library(path_of(fd).as_deref().map(OsStrExt::as_bytes)))",
+            "(Some(_), false) if let Some((at, said)) = &home_rm => {",
+            "decide::open_bound(",
+            "if ours && home_rm.is_some() {\n            procs.say_home_rm(tok);",
+        ];
+        let at: Vec<usize> = order.iter().map(|w| daemon.find(w).unwrap_or_else(|| panic!("{w}"))).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+        assert!(daemon.contains("procs.use_homes(Arc::clone(&reads_homes));"));
     }
 
     /// What `guard-setup.sh status`, `guard coverage` and the pages say of R-100's
