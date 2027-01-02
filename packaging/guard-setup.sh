@@ -1221,6 +1221,7 @@ EOF
 		echo "--analyse"
 		installed_analyse_states | sed -e '/=shadow$/d' -e 's/^/--analyse-detector /'
 	fi
+	[ "$(installed_value on bool "$home/canaries.json")" != true ] || echo "--canaries"
 }
 # What an install says at its end of those BEFORE holds, from
 # unusual_settings, that are so still.
@@ -1230,7 +1231,7 @@ unusual_kept() {
 	done)"
 	[ -n "$uk_all" ] || return 0
 	echo "   kept from before, and not the usual setting: $(clean "${uk_all%, }")"
-	echo "   for the usual settings throughout, uninstall Guard, which deletes its logs, then install it again"
+	echo "   for the usual settings throughout, uninstall Guard, which deletes its logs and exceptions, then install it again"
 }
 # Whether the guardd being installed takes LINE as a content handler's
 # line, as its configuration would, saying why not if not (guardd
@@ -3353,7 +3354,7 @@ remote_last() {
 		echo "   NOTE: a login's TCP forwarding is not judged, as Guard sees no network; sshd's AllowTcpForwarding is ${rl_tcp:-not known}, and AllowTcpForwarding no in a file of /etc/ssh/sshd_config.d closes it"
 		return 0
 	fi
-	echo "   ${sa_why:-guardd did not answer with the remote switch on}, so it is off again"
+	echo "   ${sa_why:-guardd did not answer with the remote switch on}, so it is off again; to have it on, install again with --remote-sessions $remote"
 	write_config off
 	commit_write "$config"
 	start_again || echo "   NOTE: $sa_why"
@@ -4597,8 +4598,8 @@ EOF
 	case "$only_gh/$found_consumers" in
 	?*/*gh:cdhash:*) echo "   Homebrew's gh stays bound, as it was installed; --no-bind-tools unbinds it" ;;
 	esac
-	for co_was in $(installed_consumers | grep -e '^kubectl:' -e '^docker:'); do
-		printf '%s\n' "$found_consumers$extra_consumers" | grep -q -x -F -e "$co_was" || echo "   NOTE: $(clean "$co_was") is no longer bound, since that build is not found now; --consumer $(clean "$co_was") binds it"
+	installed_consumers | grep -e '^kubectl:' -e '^docker:' | while IFS= read -r co_was; do
+		printf '%s\n' "$found_consumers" "$extra_consumers" | grep -q "^${co_was%%:*}:" || echo "   NOTE: $(clean "$co_was") is no longer bound, since no ${co_was%%:*} that Guard binds is found now"
 	done
 	# ssh is bound for the SSH agent alone: from a session it may connect
 	# to the developer's agent (R-007) and link its multiplexing sockets in

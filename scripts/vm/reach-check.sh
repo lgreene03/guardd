@@ -132,9 +132,9 @@ set -eu
 # four launchers, that its sudo was answered inside the hold and that it ended as
 # wanted, two, and for the developer's two that no refusal was recorded, one
 # more, ten. The stops step has eight: two for each of its first two rounds
-# and four for the third. A whole run has 187, the stop line's case among them, so
-# the floor is one less.
-FLOOR=186
+# and four for the third. The host adds one, of the default install. A whole
+# run has 188, the stop line's case among them, so the floor is one less.
+FLOOR=187
 
 usage="usage: reach-check.sh VM OUT"
 vm="${1:?$usage}"
@@ -197,10 +197,11 @@ install() {
 	installed=yes
 	tail -n 3 "$out/install-$tag.txt"
 }
-# result LINE: a case of the host's own, in the guest's results.
+# result LINE: a case of the host's own, in the guest's results. tart exec
+# passes its input on only with -i.
 result() {
 	echo "   $1"
-	printf '%s\n' "$1" | t sh -c "cat >> $base/results"
+	printf '%s\n' "$1" | tart exec -i "$vm" sh -c "cat >> $base/results"
 }
 step() { t sh "$guest/reach.sh" "$@" || status=1; }
 # over_ssh COMMAND: what COMMAND printed over SSH, standard error with it, and
@@ -222,10 +223,10 @@ t sh "$guest/reach.sh" setup || {
 	echo "STOP: setup failed"
 	exit 1
 }
-if grep -q '"other_process' "$out/install-default.txt"; then
-	result "FAIL: the default install writes an other_process key, so the compiled default is not what runs"
+if grep -q '"other_process": "refused", "other_process_read": "refused"' "$out/install-default.txt"; then
+	result "pass: the default install writes both ports refused"
 else
-	result "pass: the default install writes no other_process key: the compiled default is what runs"
+	result "FAIL: the default install does not write both ports refused"
 fi
 
 echo "   What the defaults refuse, and ps and top"

@@ -586,7 +586,7 @@ l6_run() {
 		journalctl() { :; }
 		wait_started() {
 			echo x >> "$tmp/l6.starts"
-			[ "$(wc -l < "$tmp/l6.starts")" -gt 1 ]
+			[ "$(wc -l < "$tmp/l6.starts")" -gt "${l6_fails:-1}" ]
 		}
 		remote_last
 	) 2>&1
@@ -599,6 +599,8 @@ want "$(grep -c -e '--remote-sessions' "$tmp/l6.unit")" 0 "the unit written agai
 want "$(grep -x 'remote=.*' "$tmp/l6.conf")" "remote=" "setup.conf records no choice for remote logins, not a choice of off"
 want "$(grep -x 'exposed=.*' "$tmp/l6.conf")" "exposed=told" "and keeps every other choice"
 want "$(wc -l < "$tmp/l6.starts" | tr -d ' ')" 2 "guardd-linux started twice, the second time without the switch"
+has "$l6_out" "an install again with --remote-sessions told" "and the option to give again is named"
+has "$(l6_fails=2; l6_run)" "nor without it; setup.conf records no choice for remote logins, so give --remote-sessions told again" "and so where it starts neither way"
 
 echo "== the remote switch: when it is written, and what counts as an SSH login"
 # An upgrade, or an install again, whose unit gives the switch already
@@ -4755,11 +4757,15 @@ done << 'EOF'
 EOF
 # No setting recorded and no option install takes is without a case, but what
 # is no setting, and what turns one back.
-for ki_k in $(un_sandbox && sed -n 's/^\([a-z0-9_]*\)=.*/\1/p' "$CONF"); do
+ki_found=$(un_sandbox && sed -n 's/^\([a-z0-9_]*\)=.*/\1/p' "$CONF")
+has "$ki_found" bind_tools "the settings recorded are found"
+for ki_k in $ki_found; do
 	case $ki_k in decision_dir_made | network_hosts) continue ;; esac
 	case $ki_seen in *"~$ki_k="*) ;; *) bad "no case keeps $ki_k" ;; esac
 done
-for ki_k in $(sed -n '/^install_choices() {$/,/^}$/p' "$here/guard-setup.sh" | sed -n 's/^		\(--[a-z|  -]*\)).*/\1/p' | tr -d '|'); do
+ki_found=$(sed -n '/^install_choices() {$/,/^}$/p' "$here/guard-setup.sh" | sed -n 's/^		\(--[a-z|  -]*\)).*/\1/p' | tr -d '|')
+has "$ki_found" --tripwire "the options install takes are found"
+for ki_k in $ki_found; do
 	case $ki_k in --programs | --remote-over-ssh | --canaries | --no-canaries | --no-volume | --no-volume-own | --no-bind-tools | --ssh-agent | --ssh-protection | --git-helper) continue ;; esac
 	case $ki_opts in *" $ki_k "*) ;; *) bad "no case keeps what $ki_k sets" ;; esac
 done
@@ -4774,7 +4780,10 @@ done << 'EOF'
 EOF
 want "$(ki_box; ki_run > /dev/null; grep "^Kept" "$un_dir/said"; ki_run > /dev/null; grep "^Kept" "$un_dir/said")" "" "usual settings alone: nothing is said of what was kept"
 want "$(ki_box; ki_run --traces told > /dev/null; grep "^Kept" "$un_dir/said"; ki_run --traces off > /dev/null; grep "^Kept" "$un_dir/said")" "" "nor of a setting the install itself is given"
-has "$(ki_box; ki_run --traces told > /dev/null; ki_run > /dev/null; cat "$un_dir/said")" "For the usual settings throughout, take Guard off, then install it again." "and how to have the usual ones is said"
+has "$(ki_box; ki_run --traces told > /dev/null; ki_run > /dev/null; cat "$un_dir/said")" "For the usual settings throughout, take Guard off, which deletes its logs and exceptions, then install it again." "and how to have the usual ones is said, with what it costs"
+want "$(ki_box; ki_run --traces told > /dev/null; (cmd_upgrade --programs "$programs") 2>&1 | grep "^Kept")" "Kept from before, and not the usual setting: --traces told." "an upgrade names what it kept too"
+want "$(ki_box; network_hosts="npm=a.example npm=b.example"; ki_run > /dev/null; unset network_hosts; ki_run > /dev/null; grep "^Kept" "$un_dir/said")" "Kept from before, and not the usual setting: network add npm=a.example, network add npm=b.example." "the hosts network add gave are named"
+want "$(ki_box; ki_run > /dev/null; for ki_v in true false; do printf '{\n  "on": %s,\n}\n' "$ki_v" > "$REGISTER"; ki_run > /dev/null; grep "^Kept" "$un_dir/said"; done)" "Kept from before, and not the usual setting: --canaries." "decoys are named while they are on"
 want "$(ki_box; ki_run > /dev/null; ki_was=$(cat "$CONF"); ki_run --traces off --no-ssh-agent --tripwire off > /dev/null; rm "$CONF"; ki_run > /dev/null; ki_diff "$ki_was")" "" "an install after an uninstall: every default"
 want "$(ki_box; ki_run > /dev/null; sed 's/^ssh_agent=.*/ssh_agent=1001/' "$CONF" > "$un_dir/edited"; cat "$un_dir/edited" > "$CONF"; ki_was=$(cat "$CONF"); ki_run --developer dev > /dev/null; ki_diff "$ki_was")" "ssh_agent=1000~" "--developer names whose agent it is"
 want "$(ki_box; ki_run > /dev/null; sed 's/^ssh_agent=.*/ssh_agent=1001/' "$CONF" > "$un_dir/edited"; cat "$un_dir/edited" > "$CONF"; ki_was=$(cat "$CONF"); ki_run > /dev/null; ki_diff "$ki_was")" "" "an agent made for another account than the developer's: kept"
@@ -4807,6 +4816,20 @@ want "$(ud_case 1000)" "developer: dev, by the install's record;node: dev;bus: 1
 want "$(ud_case 1000 --developer eve)" "developer: eve, by --developer;node: eve;bus: 1001;" "unless --developer names another"
 want "$(ud_case "")" "developer: eve, by sudo's caller;node: eve;bus: 1001;" "with none recorded, they are sudo's caller's"
 want "$(ud_case 1002)" "developer: eve, by sudo's caller;node: eve;bus: 1001;" "and so where the one recorded is gone"
+# Node.js's settings stay the account's they were made for, whoever setup.conf
+# records.
+nd_case() {
+	(
+		NODE_RECORD=$tmp/node-record
+		[ -z "$1" ] || echo "user=$1" > "$NODE_RECORD"
+		[ -n "$1" ] || NODE_RECORD=$tmp/none
+		getent() { case "$2" in dev | eve) ;; *) return 1 ;; esac; }
+		developer=$2 developer_by=$3 SUDO_USER=eve
+		node_developer
+	)
+}
+want "$(nd_case dev "" --developer) $(nd_case dev eve "the install's record") $(nd_case dev eve --developer)" "dev dev eve" "Node.js's settings stay dev's, run by eve, unless --developer names another"
+want "$(nd_case gone "" --developer) $(nd_case "" "" --developer) $(nd_case "" dev "the install's record")" "eve eve dev" "and with the account gone or none recorded, they are the developer's, or sudo's caller's"
 
 echo "== guardd-linux's restarts"
 has "$daemon_unit" "Restart=always

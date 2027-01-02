@@ -506,6 +506,8 @@ ip) echo 192.0.2.10; exit 0 ;;
 exec) ;;
 *) exit 0 ;;
 esac
+# As tart does, the command has this one's input only with -i.
+if [ "$2" = -i ]; then shift; else exec < /dev/null; fi
 shift 2
 {
 	printf 'tart'

@@ -33,10 +33,11 @@
 #               off; an upgrade and an install from gsetup keep it off. The
 #               group guard-ssh-client is kept throughout, and after
 #               uninstall, with no member, so its number is never reused
-#   upgrade     install --ssh-agent with none named, then an upgrade through sudo
-#               from gsetup makes gsetup's agent; install through sudo from
-#               gsetup then changes nothing, and nor does an install with
-#               none named
+#   again       an upgrade through sudo from gsetup, over the install with
+#               none named, makes gsetup's agent; after disable, install
+#               --ssh-agent with none named makes it again; install through
+#               sudo from gsetup then changes nothing, and nor does an
+#               install with none named
 #   uninstall   left: none, the account and its runtime folder gone
 #
 # Each case prints "pass:" or "FAIL:"; the last line counts the failures.
@@ -143,6 +144,14 @@ judge $? "with no agent, ssh's protection is not made: ssh as found, no override
 out=$(sh "$BIN_SETUP" status 2>&1)
 says "ssh's protection: on, but made only once Guard's SSH agent is"
 judge $? "status says ssh's protection waits for the agent"
+
+echo "== an upgrade makes the default agent once an account is named"
+out=$(env SUDO_UID="$guid" sh "$SETUP" upgrade --programs "$P" 2>&1)
+[ $? = 0 ] && [ "$(conf_agent)" = "$guid" ] && systemctl is-active --quiet "guard-ssh-agent-$guid.service"
+judge $? "an upgrade through sudo from $ACCOUNT makes $ACCOUNT's agent"
+# The refusals below start with no agent made, and fail if this leaves one.
+"$BIN_SETUP" uninstall > /dev/null 2>&1
+env -u SUDO_UID -u SUDO_USER sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper > /dev/null 2>&1
 
 echo "== ssh-agent enable refused"
 out=$("$BIN_SETUP" ssh-agent enable --user root 2>&1)
@@ -309,13 +318,10 @@ out=$(env SUDO_UID="$guid" sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" 2>
 [ $? = 0 ] && [ "$(conf_agent)" = no ] && [ "$(agent_accounts)" = 0 ]
 judge $? "and so does an install through sudo from $ACCOUNT that does not name it"
 
-echo "== an upgrade makes the default agent once an account is named"
-out=$(env -u SUDO_UID sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper --ssh-agent 2>&1)
-[ $? = 0 ] && [ "$(conf_agent)" = unnamed ]
-judge $? "install --ssh-agent with none named: on again, none made"
-out=$(env SUDO_UID="$guid" sh "$SETUP" upgrade --programs "$P" 2>&1)
+echo "== --ssh-agent turns it on again, for the developer recorded"
+out=$(env -u SUDO_UID -u SUDO_USER sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper --ssh-agent 2>&1)
 [ $? = 0 ] && [ "$(conf_agent)" = "$guid" ] && systemctl is-active --quiet "guard-ssh-agent-$guid.service"
-judge $? "an upgrade through sudo from $ACCOUNT makes $ACCOUNT's agent"
+judge $? "install --ssh-agent with none named: $ACCOUNT's agent again, as the install was for $ACCOUNT"
 pid1=$(systemctl show -p MainPID --value "guard-ssh-agent-$guid.service")
 out=$(env SUDO_UID="$guid" sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P" --no-git-helper 2>&1)
 rc=$?

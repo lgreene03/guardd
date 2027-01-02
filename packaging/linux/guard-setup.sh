@@ -368,11 +368,14 @@ fi
 #             recorded.
 #
 # An install again keeps every setting setup.conf records that it is not given,
-# and says at its end which of them are not the usual ones. A setting with none
+# and says at its end, as upgrade does, which of them are not the usual ones,
+# decoys and the hosts of network add among them. A setting with none
 # recorded is its default. --no-bind-tools, --ssh-agent, --ssh-protection and
 # --git-helper turn back what --bind-tools, --no-ssh-agent,
-# --no-ssh-protection and --no-git-helper chose. To have the default of every
-# setting, uninstall and install. Turning a part off drops what only it uses:
+# --no-ssh-protection and --no-git-helper chose. --ssh-agent is for the
+# developer recorded, unless --developer names another. To have the default of
+# every setting, uninstall, which deletes Guard's logs and exceptions, and
+# install. Turning a part off drops what only it uses:
 # --content-sessions off its handlers, --analyser-action off its detectors and
 # number, and --analyse off the model and the detectors' states. Turning the
 # analyser on or off sets the decision log's level that goes with it, unless
@@ -5505,17 +5508,19 @@ unusual_settings() {
 		*) for us_one in $us_v; do echo "--$us_k $us_one"; done ;;
 		esac
 	done
+	for us_one in $(conf_value network_hosts); do echo "network add $us_one"; done
+	! grep -q '^  "on": true' "$REGISTER" 2> /dev/null || echo "--canaries"
 }
 
-# unusual_kept BEFORE: what an install says at its end of those BEFORE holds,
-# from unusual_settings, that are so still.
+# unusual_kept BEFORE: what an install or upgrade says at its end of those
+# BEFORE holds, from unusual_settings, that are so still.
 unusual_kept() {
 	uk_all=$(unusual_settings | while IFS= read -r uk_line; do
 		! printf '%s\n' "$1" | grep -q -x -F -e "$uk_line" || printf '%s, ' "$uk_line"
 	done)
 	[ -n "$uk_all" ] || return 0
 	echo "Kept from before, and not the usual setting: ${uk_all%, }."
-	echo "For the usual settings throughout, take Guard off, then install it again."
+	echo "For the usual settings throughout, take Guard off, which deletes its logs and exceptions, then install it again."
 }
 
 # bpf_flags: guardd-linux's unit's flag for each program that is on, nothing
@@ -6300,6 +6305,15 @@ recorded_developer() {
 # What named the account in developer: --developer, unless the record did.
 developer_by=--developer
 
+# The account Node.js's settings are for: --developer's, or else the one they
+# were made for while it is there, so that no other's run moves them.
+node_developer() {
+	nd_user=""
+	[ -n "${developer:-}" ] && [ "$developer_by" = --developer ] || [ ! -f "$NODE_RECORD" ] || nd_user=$(sed -n 's/^user=//p' "$NODE_RECORD" | head -n 1)
+	[ -z "$nd_user" ] || getent passwd "$nd_user" > /dev/null || nd_user=""
+	echo "${nd_user:-${developer:-${SUDO_USER:-}}}"
+}
+
 # What install and upgrade say of the developer.
 say_developer() {
 	sd_who=${developer:-${SUDO_USER:-}}
@@ -6863,7 +6877,7 @@ EOF
 	tell_root_groups say
 
 	# Node.js's flag, for an agent installed by npm (node-flag, above).
-	node_flag "${developer:-${SUDO_USER:-}}"
+	node_flag "$(node_developer)"
 	canaries_step
 	case ${exposed:-off} in told | refused) say "$(exposed_on_text "$exposed" "${listing_interval:-60}")" ;; esac
 	case ${root_sockets:-$ROOT_SOCKETS_DEFAULT} in scripts | all) say "$(root_sockets_text "$root_sockets")" ;; esac
@@ -6915,8 +6929,8 @@ remote_last() {
 			wait_started
 			case $? in
 			0) ;;
-			2) die "guardd-linux did not start with --remote-sessions $remote; without it, it is alive, but has not said within $START_WAIT s that it started" ;;
-			*) die "guardd-linux did not start with --remote-sessions $remote, nor without it" ;;
+			2) die "guardd-linux did not start with --remote-sessions $remote; without it, it is alive, but has not said within $START_WAIT s that it started; setup.conf records no choice for remote logins, so give --remote-sessions $remote again" ;;
+			*) die "guardd-linux did not start with --remote-sessions $remote, nor without it; setup.conf records no choice for remote logins, so give --remote-sessions $remote again" ;;
 			esac
 			die "guardd-linux did not start with --remote-sessions $remote, so it runs without it, remote logins off; setup.conf records no choice for them, so an install again with --remote-sessions $remote tries again"
 		}
@@ -7832,11 +7846,13 @@ cmd_upgrade() {
 	if [ "$cu_ssh_unrecorded" = yes ] && agent_on "$ssh_agent"; then
 		say "this install recorded no choice for ssh's protection, so it is turned on, as install's default is: it makes $SSH_CLIENT set-group-ID to $SSH_GROUP through dpkg-statoverride and sets fs.suid_dumpable to 0 for the whole machine; to go without it, run install --no-ssh-protection"
 	fi
+	cu_unusual=$(unusual_settings)
 	note_before
 	package_record
 	install_all
 	say "upgraded"
 	last_screen
+	unusual_kept "$cu_unusual"
 }
 
 # network add LIST=HOST or network remove LIST=HOST: Guard's own lists for

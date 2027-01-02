@@ -116,8 +116,8 @@ To change one, at the console:
 
 An install again keeps every setting it is not given, this one and all the
 others, and names at its end those that are not the usual ones. An upgrade of
-the package keeps them all. For the usual settings throughout, remove the
-package and install it again.
+the package does the same. For the usual settings throughout, remove the
+package, which deletes Guard’s logs and exceptions, and install it again.
 
 Turning the analyser on or off also sets the decision log’s level that goes
 with it, unless --log-level is given.

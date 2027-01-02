@@ -2369,7 +2369,7 @@ fi
 # One launchd did not start again has not read the switch, though it answers.
 fresh_root
 s1="$(KICK_FAILS=system fake_install)"
-if [ "$s1" = 1 ] && grep -qF "launchctl could not start guardd again: stub: not started, so it is off again" "$here/out" \
+if [ "$s1" = 1 ] && grep -qF "launchctl could not start guardd again: stub: not started, so it is off again; to have it on, install again with --remote-sessions told" "$here/out" \
 	&& grep -qF "NOTE: launchctl could not start guardd again" "$here/out" && ! grep -q '"remote"' "$fr/Guard/guardd.json"; then
 	ok "a guardd launchd did not start again with the remote switch on is said so, and the switch is off again"
 else
@@ -5493,7 +5493,9 @@ EOF
 # case, but what is no setting, what is for the one run, and what turns one back.
 km_root
 km_s="$(SUDO_UID="$me" fake_install)"
-for km_k in $(sed -n 's/^  "\([a-z_]*\)".*/\1/p' "$fr/Guard/guardd.json"); do
+km_found="$(sed -n 's/^  "\([a-z_]*\)".*/\1/p' "$fr/Guard/guardd.json")"
+case "$km_found" in *log_level*traces*) ;; *) bad "guardd's configuration shows no keys: $km_found" ;; esac
+for km_k in $km_found; do
 	case "$km_k" in version | mode | log | history | guards | control_socket | control_service | network_service | quiet | guard_cdhash) continue ;; esac
 	case "$km_keys" in *" $km_k "*) ;; *) bad "no case keeps $km_k" ;; esac
 done
@@ -5501,7 +5503,9 @@ for km_k in $km_keys; do
 	case "$km_k" in content | exposed | detectors | backend | broker_cdhash) continue ;; esac
 	grep -q "^  \"$km_k\":" "$fr/Guard/guardd.json" || bad "a first install does not write $km_k at its default"
 done
-for km_k in $(sed -n '/^cmd_install() {$/,/^}$/p' "$repo/packaging/guard-setup.sh" | sed -n 's/^		\(--[a-z|  -]*\)).*/\1/p' | tr -d '|'); do
+km_found="$(sed -n '/^cmd_install() {$/,/^}$/p' "$repo/packaging/guard-setup.sh" | sed -n 's/^		\(--[a-z|  -]*\)).*/\1/p' | tr -d '|')"
+case "$km_found" in *--log-level*--disguise* | *--disguise*--log-level*) ;; *) bad "cmd_install shows no options: $km_found" ;; esac
+for km_k in $km_found; do
 	case "$km_k" in
 	--from | --release | --expect-sums | --allow-older | --handover | --grant-full-disk-access-in-vm | --remote-over-ssh | --developer) continue ;;
 	--run | --broker-cdhash | --filter-cdhash | --canaries | --no-canaries) continue ;;
@@ -5536,8 +5540,36 @@ km_s="$(fake_install --no-root --traces told)"
 km_got="$(km_said)"
 km_s="$km_s$(fake_install)"
 [ "$km_s" = 00 ] && [ -z "$km_got" ] && [ "$(km_said)" = "   kept from before, and not the usual setting: --traces told" ] \
-	&& grep -qxF "   for the usual settings throughout, uninstall Guard, which deletes its logs, then install it again" "$here/out" \
+	&& grep -qxF "   for the usual settings throughout, uninstall Guard, which deletes its logs and exceptions, then install it again" "$here/out" \
 	&& ok "an install names what it kept, not what it was given, and says how to have the usual settings" || bad "what is said to be kept: $km_s, $km_got / $(km_said)"
+# Decoys are named while their register has them on, and not once it has not.
+printf '{\n  "version": 1,\n  "on": true\n}\n' > "$fr/Guard/canaries.json"
+km_s="$(fake_install)"
+km_got="$(km_said)"
+printf '{\n  "version": 1,\n  "on": false\n}\n' > "$fr/Guard/canaries.json"
+km_s="$km_s$(fake_install)"
+rm "$fr/Guard/canaries.json"
+[ "$km_s" = 00 ] && [ "$km_got" = "   kept from before, and not the usual setting: --traces told, --canaries" ] && [ "$(km_said)" = "   kept from before, and not the usual setting: --traces told" ] \
+	&& ok "decoys that are on are named as kept" || bad "decoys kept: $km_s, $km_got / $(km_said)"
+# Homebrew's kubectl, upgraded since: the build found is bound, and nothing is
+# said of the one before; with none found, that it is no longer bound is said,
+# and no advice to bind a build that is gone.
+km_root
+mkdir -p "$BREW/kubernetes-cli/1.0/bin"
+adhoc "$BREW/kubernetes-cli/1.0/bin/kubectl"
+ln -s "$BREW/kubernetes-cli/1.0/bin/kubectl" "$fr/tools/kubectl"
+km_k="$(cdhash_of "$BREW/kubernetes-cli/1.0/bin/kubectl")"
+km_old=1111111111111111111111111111111111111111
+km_s="$(fake_install)"
+sed "s/kubectl:cdhash:$km_k/kubectl:cdhash:$km_old/" "$fr/Guard/guardd.json" > "$here/km.json"
+cat "$here/km.json" > "$fr/Guard/guardd.json"
+km_s="$km_s$(grep -c "kubectl:cdhash:$km_old" "$fr/Guard/guardd.json")$(fake_install)"
+[ "$km_s" = 010 ] && grep -qF "kubectl:cdhash:$km_k" "$fr/Guard/guardd.json" && ! grep -qF "$km_old" "$fr/Guard/guardd.json" && ! grep -q "no longer bound" "$here/out" \
+	&& ok "an upgraded kubectl is bound anew, with nothing said of the build before" || bad "an upgraded kubectl: $km_s, $(grep kubectl "$here/out" "$fr/Guard/guardd.json")"
+rm "$fr/tools/kubectl"
+km_s="$(fake_install)"
+[ "$km_s" = 0 ] && grep -qxF "   NOTE: kubectl:cdhash:$km_k is no longer bound, since no kubectl that Guard binds is found now" "$here/out" && ! grep -q -e "--consumer kubectl" "$here/out" \
+	&& ok "a kubectl that is gone is said to be no longer bound" || bad "a kubectl that is gone: $km_s, $(grep kubectl "$here/out")"
 # A configuration that holds none of the keys is read as the defaults, but for
 # the network layer, which is off where it was never on.
 km_root

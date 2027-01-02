@@ -1169,7 +1169,7 @@ FILL="export HOME=$H GIT_TERMINAL_PROMPT=0; $GIT_ASK | git credential fill"
 out=$(in_session "$FILL")
 shown "$out"
 check "before Guard, the session's git credential fill, through git's own store, gives the stand-in" sh -c 'printf "%s\n" "$1" | grep -q -x -F -- "$2"' _ "$out" "$GIT_SAID"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
 rc=$?
 shown "$out"
 check "install, the git helper on by default: exit 0" [ "$rc" = 0 ]
@@ -1225,14 +1225,14 @@ says "the git helper on" "git helper: recorded, $HELPER" "fs.suid_dumpable: 0, $
 judge $? "status: the helper on and recorded, the setting and its files, the configuration changed, binding now"
 pid=$(main_pid)
 listed=$(snapshot)
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
 rc=$?
 shown "$out"
 [ "$rc" = 0 ] && says_none ": wrote " ": replaced " ": made " "set fs.suid_dumpable" && says "git helper: unchanged" "was changed by an earlier install, and is left as it is" && [ "$pid" = "$(main_pid)" ] && [ "$listed" = "$(snapshot)" ]
 judge $? "install again: exit 0, nothing written, the configuration left, the daemon not restarted"
 
 echo "== --no-git-helper puts every piece back"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-git-helper --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-git-helper --no-ssh-protection 2>&1)
 rc=$?
 shown "$out"
 [ "$rc" = 0 ] && says "the git helper is off, so what an earlier install changed for it is put back" "git configuration: put $GITCONFIG back exactly as it was" "put fs.suid_dumpable back to $found_suid; it was 0" "removed $HELPER" "removed the group $HELPER_GROUP" "removed $HELPER_RESTORE"
@@ -1299,7 +1299,7 @@ judge $? "uninstall: exit 0, left: none, ssh as found with no override"
 as_found "the machine is as found"
 
 echo "== uninstall after $ACCOUNT changed the configuration Guard changed"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --no-ssh-protection 2>&1)
 check "install with the helper: exit 0" [ "$?" = 0 ]
 shown "$out"
 runuser -u "$ACCOUNT" -- env -i HOME="$H" git config --file "$GITCONFIG" alias.st status
@@ -1327,7 +1327,7 @@ judge $? "--developer naming no account: refused before anything changed"
 as_found "the machine is as found"
 
 echo "== the git helper beside --bind-tools"
-out=$(SUDO_USER=$ACCOUNT sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --bind-tools 2>&1)
+out=$(SUDO_USER=$ACCOUNT SUDO_UID=$(id -u "$ACCOUNT") sh "$SETUP" install $FOOTHOLDS_OFF --programs "$P1" --bind-tools 2>&1)
 rc=$?
 shown "$out"
 [ "$rc" = 0 ] && grep -q -x "suid_dumpable=$found_suid" "$RESTORE" && grep -q -x "suid_dumpable=$found_suid" "$HELPER_RESTORE" && [ "$(cat "$SUID")" = 0 ]
