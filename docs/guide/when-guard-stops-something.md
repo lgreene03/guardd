@@ -1,5 +1,44 @@
 # When Guard stops something
 
+## A command failed with “Permission denied” or “Operation not permitted”
+
+```sh
+guard why
+```
+
+Run it in your own terminal. When Guard stops a program, the program prints only its own error, such as `Permission denied`, `EACCES`, `Operation not permitted` or `EPERM`, and nothing there names Guard. Over SSH you see no notification either. `guard why` shows what Guard refused in the last ten minutes, the newest three, each with how to go on or why there is no way:
+
+> Stopped “python3” from reading “~/.aws/credentials” (AWS credentials, rule R-001). Started by Claude Code, session 800.2. Why: only the AWS CLI may open it.
+>
+> To let it through for 8 hours: guard allow ~/.aws/credentials --tool python3
+
+It covers every session of your account, and does not show which terminal or folder a session began in. So check that what it shows is what failed.
+
+Each line begins with the day and time. The same refusal made again is shown once, with how many times it came.
+
+A long build can be refused something early and fail only at its end. So where there is nothing from the last ten minutes, `guard why` shows the last refusal before that, and how long ago it was.
+
+Your own account cannot see everything, so for you alone it never rules Guard out. Some refusals are only in a log that an administrator reads. To check that log and every account, run:
+
+```sh
+sudo guard why
+```
+
+If Guard refused nothing, that says so:
+
+> Guard refused nothing in the last 10 minutes. If what you ran failed in that time, no refusal of Guard’s caused it.
+
+It says that only where it knows of nothing that could hide a refusal. Otherwise it lists what it may have missed, for instance because Guard started a moment ago or some of its records are missing. Guard counts missing records from when it started and not by the time, so on a busy machine it may stay unsure until Guard starts again.
+
+On Linux, `--bind-tools` makes debuggers such as `gdb` and `strace` need `sudo`. They then fail with the same words, and Guard has no record of it, so `guard why` says that this is so on your machine.
+
+Guard can also leave a program without something it needs, which is no refusal and which `guard why` does not show:
+
+- On macOS, `guard-launch` takes the variables that hold credentials out of a program’s environment, so `npm publish` or `gh` in it may say that you are not logged in. `guard-launch --print` lists them, and `guard-launch --keep TEST_PASS claude` passes one on.
+- On Linux, a CI step run with `guard-session` goes without those variables too. It cannot use `sudo`, finds a folder closed to it empty, and cannot write in a folder it was given to read only.
+
+Inside an agent’s session it shows that session’s own refusals, as `guard log` does, and never rules Guard out.
+
 ## Read the alert
 
 A notification’s title says who did what:

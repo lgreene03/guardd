@@ -37,6 +37,7 @@ pub mod sshagent;
 pub mod time;
 pub mod timeline;
 pub mod update;
+pub mod why;
 pub mod windows;
 pub mod words;
 pub mod writes;

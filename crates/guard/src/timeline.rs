@@ -249,8 +249,11 @@ fn numbered(path: &Path, n: usize) -> PathBuf {
 /// (`crates/analyse/src/run.rs`), so a rotation meanwhile can show one file
 /// twice, which is dropped, but never hide one. A missing `PATH` is no
 /// error; the numbered files end at the first missing.
-fn open_rotated(path: &Path, open: Open<'_>, read: &mut LogRead) -> Vec<File> {
+/// A numbered file last changed before `since_ms`, and those older still, are
+/// left out.
+fn open_rotated(path: &Path, open: Open<'_>, since_ms: u64, read: &mut LogRead) -> Vec<File> {
     let mut found: Vec<(File, (u64, u64))> = Vec::new();
+    let since = std::time::UNIX_EPOCH + std::time::Duration::from_millis(since_ms);
     for n in 0..=MAX_NUMBERED {
         let name = if n == 0 { path.to_path_buf() } else { numbered(path, n) };
         if let Err(e) = std::fs::symlink_metadata(&name)
@@ -259,6 +262,9 @@ fn open_rotated(path: &Path, open: Open<'_>, read: &mut LogRead) -> Vec<File> {
             if n == 0 {
                 continue;
             }
+            break;
+        }
+        if n > 0 && std::fs::metadata(&name).and_then(|m| m.modified()).is_ok_and(|at| at < since) {
             break;
         }
         match open(&name).and_then(|f| f.metadata().map(|m| (f, (m.dev(), m.ino()))).map_err(|e| e.to_string())) {
@@ -308,9 +314,9 @@ fn lines(mut input: impl BufRead, read: &mut LogRead, each: &mut dyn FnMut(&[u8]
 
 /// Read every file of a rotated log, oldest first, giving each line to
 /// `each`.
-fn read_rotated(path: &Path, open: Open<'_>, each: &mut dyn FnMut(&[u8]) -> bool) -> LogRead {
+fn read_rotated(path: &Path, open: Open<'_>, since_ms: u64, each: &mut dyn FnMut(&[u8]) -> bool) -> LogRead {
     let mut read = LogRead::default();
-    for f in open_rotated(path, open, &mut read) {
+    for f in open_rotated(path, open, since_ms, &mut read) {
         if let Err(e) = lines(BufReader::new(f), &mut read, each) {
             read.errors.push(format!("{}: {e}", path.display()));
         }
@@ -330,7 +336,13 @@ fn record(text: &[u8]) -> Option<(Record, u64)> {
 /// Read the decision log at `path` and its rotated files, giving each
 /// record, with its time, to `each`.
 pub fn read_decisions(path: &Path, open: Open<'_>, each: &mut dyn FnMut(&Record, u64)) -> LogRead {
-    read_rotated(path, open, &mut |text| match record(text) {
+    read_decisions_since(path, open, 0, each)
+}
+
+/// [`read_decisions`], passing over each rotated file last changed before
+/// `since_ms`.
+fn read_decisions_since(path: &Path, open: Open<'_>, since_ms: u64, each: &mut dyn FnMut(&Record, u64)) -> LogRead {
+    read_rotated(path, open, since_ms, &mut |text| match record(text) {
         Some((r, ms)) => {
             each(&r, ms);
             true
@@ -503,7 +515,7 @@ fn not_written(text: &[u8]) -> bool {
 /// Read the findings log at `path` and its rotated files for the alerts on
 /// programs outside every session, giving each, with its time, to `each`.
 pub fn read_outside(path: &Path, open: Open<'_>, each: &mut dyn FnMut(OutsideLine, u64)) -> LogRead {
-    read_rotated(path, open, &mut |text| match outside(text) {
+    read_rotated(path, open, 0, &mut |text| match outside(text) {
         Some((a, ms)) => {
             each(a, ms);
             true
@@ -516,7 +528,7 @@ pub fn read_outside(path: &Path, open: Open<'_>, each: &mut dyn FnMut(OutsideLin
 /// it, giving each, with its time, to `each`. A line another reader takes is
 /// not counted as skipped here, as an alert is not by [`read_findings`].
 pub fn read_alerts(path: &Path, open: Open<'_>, each: &mut dyn FnMut(AlertLine, u64)) -> LogRead {
-    read_rotated(path, open, &mut |text| match alert(text) {
+    read_rotated(path, open, 0, &mut |text| match alert(text) {
         Some((a, ms)) => {
             each(a, ms);
             true
@@ -539,7 +551,7 @@ fn finding(text: &[u8]) -> Option<(Finding, u64)> {
 /// Read the findings log at `path` and its rotated files, giving each
 /// finding, with its window's end, to `each`.
 pub fn read_findings(path: &Path, open: Open<'_>, each: &mut dyn FnMut(Finding, u64)) -> LogRead {
-    read_rotated(path, open, &mut |text| match finding(text) {
+    read_rotated(path, open, 0, &mut |text| match finding(text) {
         Some((f, ms)) => {
             each(f, ms);
             true
@@ -604,8 +616,11 @@ pub struct Run {
 pub struct Recorded {
     pub ts: String,
     pub unix_ms: u64,
+    /// The session, and what started it; neither for a program in none.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub session: String,
-    pub kind: AgentKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<AgentKind>,
     pub outcome: Outcome,
     pub rule: String,
     pub event: EventKind,
@@ -618,6 +633,103 @@ pub struct Recorded {
     /// for R-023, one line naming why its destination was classed so.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+}
+
+impl Recorded {
+    fn of(r: &Record, tag: Option<&AgentTag>, outcome: Outcome, unix_ms: u64) -> Recorded {
+        Recorded {
+            ts: r.ts.clone(),
+            unix_ms,
+            session: tag.map(|t| t.session.clone()).unwrap_or_default(),
+            kind: tag.map(|t| t.kind),
+            outcome,
+            rule: r.rule.clone().unwrap_or_default(),
+            event: r.event,
+            program: r.actor.path.clone(),
+            pid: r.actor.pid,
+            target: r.target.clone(),
+            // R-023's own argument is its destination's class, or how much
+            // was sent, never a secret; every other rule's argv (R-008's, R-017's, R-018's)
+            // can carry one, so it is kept out of this view.
+            args: if r.rule.as_deref() == Some(policy::net::RULE) { r.args.clone() } else { Vec::new() },
+        }
+    }
+}
+
+/// What the decision log holds of a stretch of time that no block `guardd`
+/// gave stands for. Root's alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unmatched {
+    /// The newest refusals, the newest first.
+    pub newest: Vec<Recorded>,
+    /// How many there were.
+    pub refused: u64,
+    /// Apple's `ssh` refused a key file, which is told once in a session
+    /// (`policy::told_once_by_open`).
+    pub ssh_keys: u64,
+    /// The newest refusal before that time, in the files read.
+    pub before: Option<Recorded>,
+    pub read: LogRead,
+}
+
+/// What `guardd` records and tells no one of, or tells once, since it seldom
+/// breaks anything.
+enum Quiet {
+    /// `ps` or `top` listing Guard's processes, which still list.
+    Lists,
+    SshKey,
+    SelfTest,
+}
+
+fn quiet(r: &Record) -> Option<Quiet> {
+    if r.agent.as_ref().is_some_and(|a| crate::selftest::probes_own(a.kind, a.outer.as_ref(), a.root_token.key == r.actor.token.key, &r.actor.path)) {
+        return Some(Quiet::SelfTest);
+    }
+    let (platform, id) = (r.actor.code.as_ref().is_some_and(|c| c.platform), r.actor.signing_id.as_deref());
+    match (r.rule.as_deref()?, r.event) {
+        (policy::tamper::RULE, EventKind::AuthGetTask) if policy::reach::lists(platform, id) => Some(Quiet::Lists),
+        (rule, EventKind::AuthOpen) if rule == policy::SSH.rule && policy::apple_ssh(id, platform) => Some(Quiet::SshKey),
+        _ => None,
+    }
+}
+
+/// The refusals in the decision log since `since_ms` that none of `blocks`
+/// stands for, the newest `keep` of them whole.
+pub fn unmatched_since(since_ms: u64, keep: usize, blocks: &[Block], source: &Source<'_>) -> Unmatched {
+    let held: Vec<&Block> = blocks.iter().collect();
+    let index = by_record(&held);
+    let mut matched: Vec<Option<String>> = vec![None; held.len()];
+    let mut out = Unmatched::default();
+    let read = read_decisions_since(&source.decisions, source.open, since_ms, &mut |r, ms| {
+        if r.sent != Answer::Deny {
+            return;
+        }
+        if let Some(i) = block_for(&index, &held, &matched, r) {
+            matched[i] = Some(r.run.clone());
+            return;
+        }
+        match quiet(r) {
+            Some(Quiet::Lists | Quiet::SelfTest) => return,
+            Some(Quiet::SshKey) => {
+                out.ssh_keys += u64::from(ms >= since_ms);
+                return;
+            }
+            None => {}
+        }
+        let recorded = || Recorded::of(r, r.agent.as_ref(), Outcome::Denied, ms);
+        if ms < since_ms {
+            if out.before.as_ref().is_none_or(|b| b.unix_ms <= ms) {
+                out.before = Some(recorded());
+            }
+            return;
+        }
+        out.refused += 1;
+        let at = out.newest.partition_point(|n| n.unix_ms > ms);
+        out.newest.insert(at, recorded());
+        out.newest.truncate(keep);
+    });
+    out.read = read;
+    out
 }
 
 /// One thing in a session's timeline.
@@ -887,22 +999,7 @@ impl Timeline {
     fn add_recorded(&mut self, r: &Record, tag: &AgentTag, outcome: Outcome, unix_ms: u64) {
         self.note(&tag.session, tag.kind, tag.outer.as_ref());
         self.tally.recorded.add(outcome);
-        self.push(Entry::Recorded(Box::new(Recorded {
-            ts: r.ts.clone(),
-            unix_ms,
-            session: tag.session.clone(),
-            kind: tag.kind,
-            outcome,
-            rule: r.rule.clone().unwrap_or_default(),
-            event: r.event,
-            program: r.actor.path.clone(),
-            pid: r.actor.pid,
-            target: r.target.clone(),
-            // R-023's own argument is its destination's class, or how much
-            // was sent, never a secret; every other rule's argv (R-008's, R-017's, R-018's)
-            // can carry one, so it is kept out of this view.
-            args: if r.rule.as_deref() == Some(policy::net::RULE) { r.args.clone() } else { Vec::new() },
-        })));
+        self.push(Entry::Recorded(Box::new(Recorded::of(r, Some(tag), outcome, unix_ms))));
     }
 
     /// A finding of the analyser's, if it is of this session or a script
@@ -1589,6 +1686,122 @@ mod tests {
             build_env: None,
             args: Vec::new(),
         }
+    }
+
+    /// The decision log's refusals in a stretch of time, each one a block
+    /// stands for left out, the newest kept whole and all counted.
+    #[test]
+    fn the_decision_logs_refusals_with_no_block_are_found_and_counted() {
+        let d = dir("unmatched");
+        let at = |secs: u64| (1_794_259_000 + secs) * 1000;
+        let refused = |seq, secs, tag| {
+            let mut r = exec(seq, secs, tag, process(820, 1, "/bin/launchctl"));
+            (r.would, r.sent, r.rule) = (Verdict::Deny, model::Answer::Deny, Some("R-017".into()));
+            r
+        };
+        let records = [refused(1, 5, Some(agent())), refused(2, 20, Some(agent())), refused(3, 21, Some(other())), refused(4, 22, None), refused(5, 23, Some(script())), exec(6, 24, Some(agent()), process(810, 4, "/bin/zsh"))];
+        let lines: Vec<String> = records.iter().map(|r| serde_json::to_string(r).unwrap()).collect();
+        let path = d.join("decisions.jsonl");
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        let source = Source { decisions: path, findings: d.join("none"), open: &plain };
+        let mut b = block();
+        (b.ts, b.pid, b.rule, b.session) = (records[2].ts.clone(), 1, "R-017".into(), "700.9".into());
+        let found = unmatched_since(at(10), 1, &[b], &source);
+        assert_eq!((found.refused, found.ssh_keys, found.read.files, found.read.records), (3, 0, 1, 6));
+        assert_eq!(found.newest.iter().map(|r| (r.unix_ms, r.session.as_str())).collect::<Vec<_>>(), [(at(23), "950.1")]);
+        assert_eq!(found.before.map(|r| r.unix_ms), Some(at(5)));
+        let all = unmatched_since(at(10), 9, &[], &source).newest;
+        assert_eq!(all.iter().map(|r| (r.session.as_str(), r.kind.is_some())).collect::<Vec<_>>(), [("950.1", true), ("", false), ("700.9", true), ("800.2", true)]);
+        let none = unmatched_since(at(10), 3, &[], &no_logs());
+        assert_eq!((none.refused, none.read.files), (0, 0));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The self-test's refusals are left out, and not those of a probe a
+    /// script or an agent ran, nor of another program.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn the_self_tests_refusals_in_the_decision_log_are_left_out() {
+        let d = dir("self-test");
+        let probe = || process(950, 1, control::paths::PROBE);
+        let tag = |kind| AgentTag { kind, session: "950.1".into(), root_token: probe().token, outer: None };
+        let inside = AgentTag { outer: script().outer, ..tag(AgentKind::InstallScript) };
+        assert!(inside.outer.is_some());
+        let refused = |seq, secs, tag: AgentTag, actor| {
+            let mut r = exec(seq, secs, Some(tag), process(1, 1, "/bin/ls"));
+            (r.would, r.sent, r.rule, r.event) = (Verdict::Deny, model::Answer::Deny, Some("R-009".into()), EventKind::AuthOpen);
+            r.actor = actor;
+            r
+        };
+        let records = [
+            refused(1, 5, tag(AgentKind::SelfTest), probe()),
+            refused(2, 20, tag(AgentKind::SelfTest), probe()),
+            refused(3, 21, tag(AgentKind::InstallScript), probe()),
+            refused(4, 22, tag(AgentKind::InstallScript), process(951, 1, control::paths::PROBE)),
+            refused(5, 23, inside, probe()),
+            refused(6, 24, tag(AgentKind::InstallScript), process(950, 1, "/bin/sh")),
+            refused(7, 25, agent(), probe()),
+        ];
+        let lines: Vec<String> = records.iter().map(|r| serde_json::to_string(r).unwrap()).collect();
+        let path = d.join("decisions.jsonl");
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        let at = |secs: u64| (1_794_259_000 + secs) * 1000;
+        let found = unmatched_since(at(10), 9, &[], &Source { decisions: path, findings: d.join("none"), open: &plain });
+        assert_eq!((found.read.records, found.refused, found.before), (7, 4, None));
+        assert_eq!(found.newest.iter().map(|r| r.unix_ms).collect::<Vec<_>>(), [at(25), at(24), at(23), at(22)]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// An agent's `ps` is refused Guard's processes each time and still lists
+    /// the rest, and `ssh` is refused a key it may not need, so neither stands
+    /// among the refusals. Another program of either name does.
+    #[test]
+    fn what_guard_refuses_and_tells_no_one_of_is_not_among_the_refusals() {
+        let d = dir("quiet");
+        let refused = |seq, id: &str, platform, event, rule: &str| {
+            let mut r = exec(seq, 20, Some(agent()), process(820, 1, "/bin/x"));
+            (r.would, r.sent, r.rule, r.event) = (Verdict::Deny, model::Answer::Deny, Some(rule.into()), event);
+            r.actor.signing_id = Some(id.into());
+            r.actor.code = Some(model::CodeInfo { cdhash: "0".repeat(40), platform, cs_flags: 0 });
+            r.target = match event {
+                EventKind::AuthOpen => Target::File { path: "/Users/e2/.ssh/id_ed25519".into(), alias_of: None },
+                _ => r.target,
+            };
+            r
+        };
+        let (task, open) = (EventKind::AuthGetTask, EventKind::AuthOpen);
+        let records = [
+            refused(1, "com.apple.ps", true, task, policy::tamper::RULE),
+            refused(2, "com.apple.top", true, task, policy::tamper::RULE),
+            refused(3, "com.apple.ps", false, task, policy::tamper::RULE),
+            refused(4, "com.apple.ssh", true, open, policy::SSH.rule),
+            refused(5, "com.apple.ssh", false, open, policy::SSH.rule),
+        ];
+        let lines: Vec<String> = records.iter().map(|r| serde_json::to_string(r).unwrap()).collect();
+        let path = d.join("decisions.jsonl");
+        std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+        let found = unmatched_since(0, 9, &[], &Source { decisions: path, findings: d.join("none"), open: &plain });
+        assert_eq!((found.read.records, found.read.bad_lines, found.refused, found.ssh_keys), (5, 0, 2, 1));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A rotated file last changed before the time asked of holds nothing of
+    /// it, so what is wrong with one does not count against the answer.
+    #[test]
+    fn a_rotated_file_from_before_the_time_asked_of_is_not_read() {
+        let d = dir("rotated-old");
+        let path = d.join("decisions.jsonl");
+        std::fs::write(&path, format!("{}\n", serde_json::to_string(&exec(1, 20, None, process(1, 1, "/bin/ls"))).unwrap())).unwrap();
+        for n in [1, 2] {
+            std::fs::write(d.join(format!("decisions.jsonl.{n}")), "not a record\n").unwrap();
+        }
+        let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_794_250_000);
+        File::options().write(true).open(d.join("decisions.jsonl.2")).unwrap().set_modified(long_ago).unwrap();
+        let source = Source { decisions: path, findings: d.join("none"), open: &plain };
+        let read = unmatched_since(1_794_259_000_000, 9, &[], &source).read;
+        assert_eq!((read.files, read.records, read.bad_lines), (2, 1, 1));
+        assert_eq!(unmatched_since(0, 9, &[], &source).read.files, 3);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// What the command of a session's own first program does is a telling of

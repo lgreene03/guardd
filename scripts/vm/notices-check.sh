@@ -15,6 +15,12 @@
 #     ends it; guard pause lets agent reads through, recorded, but not an
 #     install script's, nor a file with a second name, a hard link; guard
 #     resume ends it;
+#   - guard why: just after the install root is not told that nothing was
+#     refused, and ten quiet minutes later it is, while the developer is sent
+#     to sudo guard why; a refusal made in no session, of the preferences
+#     daemon, clears Guard for neither; a refused read is shown with its path
+#     and a guard allow line, which run as printed lets that session read, until
+#     guard revoke; inside a session it gives that session's refusals alone;
 #   - from inside an agent session, guard cannot change the guards;
 #   - the Claude Code hook explains a block once, inside the session only,
 #     and Claude Code itself reads Guard's managed settings;
@@ -81,8 +87,13 @@ check() { g "sh $guest/notices.sh $*" || status=1; }
 guard() {
 	name="$1"
 	shift
-	echo "\$ guard $*" > "$out/$name.txt"
-	if g "zsh -l -c 'guard $*'" >> "$out/$name.txt" 2>&1; then
+	typed "$name" "guard $*"
+}
+# typed NAME LINE: the developer types LINE there.
+typed() {
+	name="$1"
+	echo "\$ $2" > "$out/$name.txt"
+	if g "zsh -l -c '$2'" >> "$out/$name.txt" 2>&1; then
 		echo "exit 0" >> "$out/$name.txt"
 	else
 		echo "exit $?" >> "$out/$name.txt"
@@ -99,10 +110,40 @@ expect_text() {
 		status=1
 	fi
 }
+# expect_no_text NAME TEXT: the saved output NAME does not hold TEXT.
+expect_no_text() {
+	if grep -q -F "$2" "$out/$1.txt"; then
+		g "echo '$1: says \"$2\", and should not' >> $base/results"
+		status=1
+	else
+		g "echo '$1: does not say \"$2\", as it should not' >> $base/results"
+	fi
+}
 
 echo "4. guard status"
 guard status status
 expect_text status "Guard is running and enforcing"
+
+echo "4b. guard why with nothing refused, then with a refusal made in no session"
+cleared="Guard refused nothing in the last 10 minutes."
+typed why-start "sudo guard why"
+expect_text why-start "Guard started at "
+expect_no_text why-start "$cleared"
+echo "   ten minutes with nothing refused"
+sleep 610
+typed why-quiet-root "sudo guard why"
+expect_text why-quiet-root "$cleared If what you ran failed in that time, no refusal of Guard"
+guard why-quiet why
+expect_text why-quiet "To check everything: sudo guard why"
+expect_no_text why-quiet "$cleared"
+check why-outside outside-refused
+guard why-outside why
+expect_text why-outside "To check everything: sudo guard why"
+expect_no_text why-outside "$cleared"
+typed why-outside-root "sudo guard why"
+expect_text why-outside-root "cfprefsd"
+expect_text why-outside-root "It was made in no session"
+expect_no_text why-outside-root "$cleared"
 
 echo "5. guard self-test"
 guard self-test self-test
@@ -141,6 +182,21 @@ echo "9. guard revoke"
 guard revoke revoke /Users/e2/.aws/credentials
 check session-revoked held-revoked
 check expect revoked agent cat refused
+
+echo "9b. guard why, and the guard allow line it prints, run as printed"
+check session-start why-blocked
+guard why-fresh why
+expect_text why-fresh "Stopped “cat” from reading “/Users/e2/.aws/credentials” (AWS credentials, rule R-001)"
+line="$(sed -n 's/^To let it through for [^:]*: \(guard allow [A-Za-z0-9~/._ -]*\)$/\1/p' "$out/why-fresh.txt" | head -n 1)"
+expect_text why-fresh "${line:-a guard allow line}"
+if [ -n "$line" ]; then
+	typed why-allow "$line"
+	expect_text why-allow "Done. Any program in the Claude Code session "
+fi
+check session-allowed why-allowed
+guard why-revoke revoke /Users/e2/.aws/credentials
+check session-revoked why-revoked
+check why-inside why-inside
 
 echo "10. guard pause, which does not cover an install script, then guard resume"
 guard pause pause 15m

@@ -297,8 +297,8 @@ fn homebrews_own(b: &Block) -> Option<&'static str> {
 /// agent holds the key, so the words presume no failure: if ssh still
 /// worked, nothing is needed. The real ssh's refusal of a key is told once
 /// per session and key file (`policy::told_once_by_open`).
-const SSH_KEYS_KEPT: &str = "SSH keys are kept from sessions";
-const SSH_AGENT_WAY: &str =
+pub(crate) const SSH_KEYS_KEPT: &str = "SSH keys are kept from sessions";
+pub(crate) const SSH_AGENT_WAY: &str =
     "which use them through your SSH agent. If ssh still worked, the agent holds this key and nothing is needed; if it failed, load the key with ssh-add";
 
 /// Whether the block is a session's open of an SSH private key, which no
@@ -315,7 +315,7 @@ fn real_ssh(b: &Block) -> bool {
 
 /// Whether the block is the real ssh refused an SSH key, for which the user
 /// is told to load the key into their agent instead.
-fn ssh_refused_key(b: &Block) -> bool {
+pub(crate) fn ssh_refused_key(b: &Block) -> bool {
     ssh_key_read(b) && real_ssh(b) && b.outcome == Outcome::Denied
 }
 
@@ -2147,7 +2147,8 @@ fn log_line_of(b: &Block, when: &str, home: Option<&str>, in_session: bool) -> S
 /// characters, so a hint pasted into a shell runs as shown.
 fn shell_word(s: &str) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_./+@%:,=-".contains(c);
-    if !s.is_empty() && s.chars().all(plain) {
+    // zsh reads a word that begins with = as the path of a program.
+    if !s.is_empty() && !s.starts_with('=') && s.chars().all(plain) {
         return s.to_owned();
     }
     format!("'{}'", s.replace('\'', "'\\''"))
@@ -2808,8 +2809,13 @@ pub const CHECK_ADDRESS: &str = "First check that you expect that address.";
 
 /// How `guard log` offers `hint`, the command that lets `b` through.
 pub fn offered(b: &Block, hint: &str, how_long: &str) -> String {
+    offered_of(b, "the latest one", hint, how_long)
+}
+
+/// [`offered`], with `which` for the one let through.
+pub fn offered_of(b: &Block, which: &str, hint: &str, how_long: &str) -> String {
     let check = if b.rule == policy::net::RULE { format!("{CHECK_ADDRESS} ") } else { String::new() };
-    format!("{check}To let the latest one through for {how_long}: {hint}")
+    format!("{check}To let {which} through for {how_long}: {hint}")
 }
 
 /// [`Worry::Unusual`] for what an install or an opened file seldom does, and
@@ -4995,7 +5001,7 @@ pub(crate) mod tests {
                 ts: "2026-12-08T10:00:00.000000Z".into(),
                 unix_ms: 1_794_000_000_000,
                 session: "900.1".into(),
-                kind: AgentKind::ClaudeCode,
+                kind: Some(AgentKind::ClaudeCode),
                 outcome: Outcome::Told,
                 rule: policy::net::RULE.into(),
                 event: EventKind::NotifySent,
@@ -5051,7 +5057,7 @@ pub(crate) mod tests {
             ts: "2026-12-08T10:00:00.000000Z".into(),
             unix_ms: 1_794_000_000_000,
             session: "900.1".into(),
-            kind: AgentKind::ClaudeCode,
+            kind: Some(AgentKind::ClaudeCode),
             outcome: Outcome::WouldDeny,
             rule: policy::net::RULE.into(),
             event: EventKind::AuthUipcConnect,
@@ -5114,7 +5120,7 @@ pub(crate) mod tests {
             ts: "2026-12-07T10:00:00.000000Z".into(),
             unix_ms: 1_794_000_000_000,
             session: "900.1".into(),
-            kind: AgentKind::ClaudeCode,
+            kind: Some(AgentKind::ClaudeCode),
             outcome: Outcome::Denied,
             rule: policy::net::RULE.into(),
             event: EventKind::AuthUipcConnect,
@@ -5953,7 +5959,8 @@ pub(crate) mod tests {
         assert_eq!(clean_path(&format!("/{}", "a".repeat(200))).chars().count(), PATH_LEN);
         assert_eq!(shell_path("~/Library/Application Support/x"), "~/'Library/Application Support/x'");
         assert_eq!(shell_word("it's"), "'it'\\''s'");
-        assert_eq!(shell_word("python3"), "python3");
+        assert_eq!((shell_word("python3"), shell_word("a=b")), ("python3".into(), "a=b".into()));
+        assert_eq!(shell_word("=ls"), "'=ls'", "zsh reads =ls as the path of ls");
     }
 
     /// Text hidden in invisible characters, such as an instruction spelt in

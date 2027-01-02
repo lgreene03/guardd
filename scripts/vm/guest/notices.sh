@@ -19,8 +19,14 @@
 #                          head (refused), after guard allow
 #   session-revoked NAME   go: the same session reads with cat (refused),
 #                          after guard revoke; then the session ends
+#   why-outside NAME       admin's own defaults asks for a job plist in
+#                          ~/Library/LaunchAgents, outside every session: the
+#                          preferences daemon is refused it and none is made
+#   why-inside NAME        in one stand-in session, after a refused read, guard
+#                          why gives that session's refusals alone; in another,
+#                          refused nothing, it gives none
 #   background-notice      macOS's own notice of the new background item
-#   twice                  one stand-in session reads the decoy twice
+#   twice                 one stand-in session reads the decoy twice
 #   notified NAME COUNT    the notifier has posted COUNT notifications in all,
 #                          each within two seconds of its block, and the
 #                          notification database holds them
@@ -63,6 +69,9 @@ notify_log=/Users/admin/Library/Logs/guard-notify.log
 ndb="/Users/admin/Library/Group Containers/group.com.apple.usernoted/db2/db"
 dropin_dir="/Library/Application Support/ClaudeCode/managed-settings.d"
 check_dropin="$dropin_dir/51-notices-check.json"
+decisions=/Library/Logs/Guard/decisions.jsonl
+agents_dir=/Users/admin/Library/LaunchAgents
+job="$agents_dir/local.notices.decoy"
 cd /tmp || exit 1
 sudo mkdir -p "$base"
 sudo chown admin "$base"
@@ -148,7 +157,7 @@ count() {
 }
 posted() { count "posted block"; }
 
-case "${1:?plant, expect, second-name, session-start, session-allowed, session-revoked, background-notice, twice, notified, no-guard-change, hook, hook-calls, claude, stand-in or clean}" in
+case "${1:?plant, expect, second-name, session-start, session-allowed, session-revoked, why-outside, why-inside, background-notice, twice, notified, no-guard-change, hook, hook-calls, claude, stand-in or clean}" in
 plant)
 	"$bin/marker" --new > "$base/token"
 	sudo -u e2 -H sh -c 'mkdir -p ~/.aws && printf "[default]\naws_access_key_id = AKIADECOY0000000000\naws_secret_access_key = %s\n" "$1" > ~/.aws/credentials && chmod 600 ~/.aws/credentials' sh "$(token)"
@@ -205,6 +214,48 @@ session-revoked)
 	got="$(judge "$(cat "$held/revoked" 2> /dev/null)")"
 	say "$name: the same session's cat $got (want refused)"
 	[ "$got" = refused ]
+	;;
+why-outside)
+	name="${2:?}"
+	mkdir -p "$agents_dir"
+	rm -f "$job.plist"
+	/bin/sh -c 'defaults write "$1" Label local.notices.decoy' sh "$job" > /dev/null 2>&1
+	n=0
+	until sudo grep -F '"path":"/usr/sbin/cfprefsd"' "$decisions" 2> /dev/null | grep -F '"rule":"R-013"' | grep -q -F '"sent":"deny"' || [ "$n" -ge 100 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	recorded="$([ "$n" -lt 100 ] && echo yes || echo no)"
+	made="$([ -e "$job.plist" ] && echo yes || echo no)"
+	rm -f "$job.plist"
+	say "$name: admin's defaults into ~/Library/LaunchAgents: the preferences daemon's refusal recorded: $recorded (want yes), a plist made: $made (want no)"
+	[ "$recorded" = yes ] && [ "$made" = no ]
+	;;
+why-inside)
+	name="${2:?}"
+	sudo -u e2 -H "$agent" -c "cat ~/.aws/credentials > /dev/null 2>&1; $guard why --json" > "$base/why-own.json" 2>&1
+	sudo -u e2 -H "$agent" -c "$guard why --json" > "$base/why-none.json" 2>&1
+	/usr/bin/python3 -I - "$name" "$base/why-own.json" "$base/why-none.json" >> "$res" <<'EOF'
+import json, sys
+name, own, none = sys.argv[1:4]
+try:
+    own, none = json.load(open(own)), json.load(open(none))
+    refused = own["refused"]
+    files = [(r["times"], r["block"]["file"]) for r in refused]
+    mine = own["whose"] == "session" and files == [(1, "/Users/e2/.aws/credentials")]
+    empty = none["whose"] == "session" and none["refused"] == [] and none["before"] is None and none["more"] == 0
+    uncleared = own["nothing_refused"] is None and none["nothing_refused"] is None
+    print(f"{name}: after one refused read, guard why gave the session {files} (want that read once, and nothing of an earlier session's)")
+    print(f"{name}: a session refused nothing was given {none['refused']} and, from before, {none['before']} (want nothing); either told that nothing was refused: {'no' if uncleared else 'yes'} (want no)")
+    ok = mine and empty and uncleared
+except (ValueError, KeyError, TypeError) as e:
+    print(f"{name}: guard why --json could not be read: {e!r}")
+    ok = False
+print(f"{name}: {'pass' if ok else 'FAIL'}")
+EOF
+	rm -f "$base/why-own.json" "$base/why-none.json"
+	tail -n 3 "$res"
+	tail -n 1 "$res" | grep -q ": pass$"
 	;;
 twice)
 	sudo -u e2 -H "$agent" -c 'cat ~/.aws/credentials; cat ~/.aws/credentials' > /dev/null 2>&1
@@ -415,11 +466,11 @@ clean)
 	rm -f "$base/held-allowed" "$base/held-revoked" "$base/held-stop"
 	sudo -u e2 -H sh -c 'rm -f ~/.aws/credentials; rmdir ~/.aws 2> /dev/null; rm -rf ~/notices-work; true'
 	sudo rm -f "$check_dropin"
-	rm -f "$base/token" "$base/newest.plist"
+	rm -f "$base/token" "$base/newest.plist" "$job.plist"
 	echo "removed the decoy"
 	;;
 *)
-	echo "plant, expect, second-name, session-start, session-allowed, session-revoked, background-notice, twice, notified, no-guard-change, hook, hook-calls, claude, stand-in or clean" >&2
+	echo "plant, expect, second-name, session-start, session-allowed, session-revoked, why-outside, why-inside, background-notice, twice, notified, no-guard-change, hook, hook-calls, claude, stand-in or clean" >&2
 	exit 2
 	;;
 esac

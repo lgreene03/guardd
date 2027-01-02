@@ -68,6 +68,8 @@ Licensed under the MIT licence or the Apache License 2.0, at your choice.
 ### Commands and app
 
 - `guard status`, `log`, `coverage`, `self-test`, `exposure`, `tripwire` and `diagnose`.
+- `guard why`, for a command that failed: what Guard refused in the last ten minutes and how to go on, or the last refusal before that. `sudo guard why` reads the decision log too, and says so where Guard refused nothing in that time.
+- `guard --version`, and for a mistyped command one line that names the nearest.
 - `guard allow` for one file for up to eight hours, and `guard pause` for up to four.
 - A phrase of four words that marks Guard’s own password prompts.
 - Notifications on both systems, and a menu bar app on macOS.

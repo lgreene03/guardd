@@ -31,6 +31,7 @@ pub const INSTALLER_TOOLS: [(&str, &str); 2] = [("git", "/usr/bin/git"), ("gh", 
 
 pub const USAGE: &str = "\
 usage: guard status [--json]
+       guard why [--json]
        guard log [-n COUNT] [--json [--words]]
        guard log --sessions [-n COUNT] [--json]
        guard log --session ID [--run RUN] [-n COUNT] [--json]
@@ -46,6 +47,7 @@ usage: guard status [--json]
        guard resume
        guard diagnose [--out DIR]
        guard canaries list | on | off | reader add|remove IDENTITY
+       guard --version
 
 New here? guard self-test shows Guard refusing, guard status says whether it
 is on, and guard log says what was refused and how to let it through.
@@ -53,6 +55,11 @@ is on, and guard log says what was refused and how to let it through.
   status    whether guardd-linux is running, its mode, the session roots,
             each credential's own tool and whether it binds, and why or
             why not: --bind-tools, Yama's ptrace_scope and core dumps
+  why       after a command failed: what Guard refused you in the last ten
+            minutes, the newest three, with how to go on from each, or the
+            last refusal before that. Run it as root (sudo guard why), for
+            every account, to have the refusals that only the decision log
+            holds, and to be told where Guard refused nothing in that time
   log       recent blocks, in plain words (default the last 20); --json for
             the blocks themselves, and --words with it for the words of
             each. --sessions lists the sessions you may see, most recently
@@ -2401,7 +2408,7 @@ fn network_line(st: &Status) -> Option<String> {
 
 /// What a stopped part of Guard's BPF layer leaves, by its name in the
 /// status (`control`'s `OUTSIDE_STOPPED_*`).
-fn stopped_words(part: &str) -> String {
+pub(crate) fn stopped_words(part: &str) -> String {
     match part {
         OUTSIDE_STOPPED_TABLES => "the tables of Guard's BPF programs are no longer kept, so they judge by the tables as they last were".into(),
         OUTSIDE_STOPPED_RECORDS => "the records of Guard's BPF programs are no longer read, so their refusals go on untold, a CI step's count and its on-block among them".into(),
@@ -2843,7 +2850,7 @@ pub fn binds(t: &ToolBinding, l: &LinuxStatus) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The view on a machine with neither agent's hook.
@@ -2868,7 +2875,7 @@ mod tests {
     };
     use model::AgentKind;
 
-    fn linux() -> LinuxStatus {
+    pub(crate) fn linux() -> LinuxStatus {
         LinuxStatus {
             ptrace_scope: Some("2".into()),
             scope_seen_low: false,
@@ -2896,7 +2903,7 @@ mod tests {
 
     /// Every group of Guard's BPF programs loaded, the session bus refused
     /// to sessions, which reach it through Guard's bus proxy.
-    fn loaded() -> LinuxOutside {
+    pub(crate) fn loaded() -> LinuxOutside {
         LinuxOutside {
             groups: [OUTSIDE_CORE, OUTSIDE_RECEIVED, OUTSIDE_SIGN_IN, OUTSIDE_BUS_PROXY, OUTSIDE_PLACES, OUTSIDE_READS, OUTSIDE_STAMPS, OUTSIDE_PROC, OUTSIDE_BULK, OUTSIDE_KEPT]
                 .map(str::to_owned)
