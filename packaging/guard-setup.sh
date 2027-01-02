@@ -4057,6 +4057,9 @@ cmd_install() {
 	if [ "$grant" = yes ] && ! sip_off; then
 		die "--grant-full-disk-access-in-vm is only for test VMs with System Integrity Protection off; grant it in System Settings instead"
 	fi
+	# A setting that cannot be read would be taken for one never made.
+	[ ! -f "$config" ] || valid_json "$config" \
+		|| die "$config is damaged, so the settings in it cannot be kept. Nothing was changed. Put the file back from a backup, or remove Guard and install it again with the settings you want"
 	forward_kept=no
 	if [ -z "$forward" ]; then
 		forward="$(installed_forward)"
